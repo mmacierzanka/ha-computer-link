@@ -1,0 +1,319 @@
+# Home Assistant protocol v1
+
+The contract between the service on the computer (the *agent*) and the Home Assistant integration. The local API for desktop programs and the terminal is in [api.md](api.md).
+
+The agent opens one WebSocket to Home Assistant and keeps it open. Home Assistant never connects to the computer, so the computer needs no open port, firewall rule or certificate. Wake-on-LAN is the only thing outside this connection: Home Assistant sends the magic packet itself.
+
+Nothing here needs a desktop, a logged-in user or a network card that can be woken.
+
+## Addresses
+
+The user enters the address of Home Assistant on the computer, e.g. `https://ha.example.com` or `http://homeassistant.local:8123`. It may have a port and a path. The agent removes trailing slashes and appends:
+
+| Request | Purpose | Authentication |
+|---|---|---|
+| `POST <address>/api/ha_computer_link/pair` | pairing | one-time code in the body |
+| `GET <address>/api/ha_computer_link/connect` | WebSocket | `Authorization: Bearer <key>` |
+
+Both views have `requires_auth = False` and check the code or the key themselves. The key never goes into the address, because reverse proxies log addresses.
+
+For both requests the agent:
+
+- **never follows redirects.** A redirect is the error `redirected`. Following it could send the code or the key to another server or over plain HTTP.
+- **always verifies the certificate** with the system's CA list. There is no option to ignore errors.
+- gives up after 10 seconds.
+
+Errors before the WebSocket is open have a JSON body. `code` is stable, `message` is English text for logs:
+
+```json
+{ "error": { "code": "invalid_key", "message": "Unknown key" } }
+```
+
+## Versions
+
+A version is written `ha-computer-link.v1`. The agent lists every version it supports, in `protocols` when pairing and in `Sec-WebSocket-Protocol` when connecting. Home Assistant uses the highest one it also supports and returns it in `Sec-WebSocket-Protocol`. If there is none, it answers `agent_outdated` when all versions of the agent are lower than its own, otherwise `integration_outdated`. The computer shows which side to update, and Home Assistant creates a repair issue once the key has been accepted.
+
+Within a version changes are only additive:
+
+- Unknown fields and unknown message types are ignored.
+- An unknown `action` gets a `result` with `unknown_action`, an unknown `bye` reason counts as `shutdown`.
+- An unknown error code is shown with its `message`.
+
+## Pairing
+
+1. In Home Assistant the user adds the integration, which shows a code.
+2. On the computer an administrator enters the address and the code.
+3. The agent sends:
+
+   ```json
+   {
+     "code": "12345678",
+     "agent_id": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+     "hostname": "my-pc",
+     "protocols": ["ha-computer-link.v1"]
+   }
+   ```
+
+4. Home Assistant answers `200`, and the agent saves the address and the key and connects at once:
+
+   ```json
+   { "key": "pX3v...43 characters..." }
+   ```
+
+**Code.** 8 random digits, shown as `1234-5678`. The agent accepts spaces and hyphens anywhere and sends only the digits. A code works once, for 10 minutes, and only while its config flow is open. It is kept only in memory. A wrong code counts against every active code, and the fifth wrong one ends their flows, so that nobody can go on guessing. Wrong, used and expired codes all get the same `invalid_code`.
+
+**Key.** 32 random bytes in base64url without padding. It isn't a Home Assistant token: it only allows reporting the state of one computer and receiving commands for it. Home Assistant stores the SHA-256 hash of its text in the config entry. The agent stores the key in its configuration file with mode 0600 and never logs it or returns it from the local API.
+
+**`agent_id`** tells whether a computer is already known, also after its MAC address or host name has changed or the agent has been reinstalled. It is the lowercase hex HMAC-SHA256 with the 16 bytes of `/etc/machine-id` as the key and `ha-computer-link` as the message, because the machine ID itself shouldn't leave the computer. For Home Assistant it is an opaque string and the unique ID of the config entry.
+
+Home Assistant checks the request in this order. Only step 3 counts as a wrong code, and only success uses the code up.
+
+1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`.
+2. A common version, otherwise `400 agent_outdated` or `400 integration_outdated`.
+3. The code, otherwise `403 invalid_code`.
+4. The computer has no other entry, otherwise `409 already_paired` (see the table).
+
+| Code from | `agent_id` | Result |
+|---|---|---|
+| **Add integration** | unknown | new entry titled with the host name |
+| **Add integration** | of an entry | that entry gets the new key, no second entry is created |
+| **Reconfigure** or reauthentication of an entry | of the same entry | the entry gets the new key |
+| **Reconfigure** or reauthentication of an entry | unknown | the entry gets the new key and `agent_id`: the system was reinstalled or the computer replaced |
+| **Reconfigure** or reauthentication of an entry | of another entry | `already_paired` |
+
+An entry has one key. A new one replaces the old one, and the connection that used it is closed.
+
+**Pairing a computer that is already paired** keeps the old address and key working until the new key has been saved. The agent then sends `bye` with `unpaired` on the old connection, which matters if it leads to another Home Assistant.
+
+**Disconnecting on the computer** sends `bye` with `unpaired` and deletes the address and the key, also when Home Assistant can't be reached.
+
+## Connecting
+
+Home Assistant checks in this order, then opens the WebSocket:
+
+1. The key, otherwise `401 invalid_key`.
+2. The entry is loaded, otherwise `503 not_ready`. This includes an entry disabled by the user and a key whose config flow hasn't finished yet.
+3. A common version, otherwise `400 agent_outdated` or `400 integration_outdated`.
+4. The request is a WebSocket handshake, otherwise `400 websocket_blocked`: a proxy removed the `Upgrade` header.
+
+Right after that both sides speak without waiting for each other: Home Assistant sends `hello`, the agent sends `status`. The agent counts as connected after `hello`, for Home Assistant the computer is connected after the first `status`. A side that doesn't get this message within 10 seconds closes the connection with `protocol_error`.
+
+**Second connection with the same key.** The new one wins and the old one is closed with `replaced`. An agent never has two connections, so one that sees `replaced` knows that something else uses its key, e.g. a clone of the disk.
+
+**Retrying.** The first attempt after the start, pairing or waking up is immediate. After that the agent waits a random time between half of and the whole of 1, 2, 4, 8, 16, 30, 30… seconds, but at least 1. A connection that lasted 30 seconds starts the series again. After an error marked *slow* in the [list](#error-codes) it waits 4–6 minutes instead: only the user can fix it, and frequent `401` responses may get the computer blocked by a proxy.
+
+**Liveness.** Both sides send a WebSocket ping every 15 seconds and drop the connection when the pong doesn't come within 7.5–10 seconds, so a dead connection is noticed after at most 25 seconds.
+
+**Closing.** `1001` when Home Assistant stops, or the entry is reloaded, disabled or removed: the agent retries and learns the reason from the answer. `4000` is `replaced`, `4001` is `protocol_error`. Any other code means a retry.
+
+## Messages
+
+Every message is one JSON object in a text frame, at most 32 KiB, with a string `type`. Timestamps are RFC 3339 in UTC. Invalid JSON, a binary frame, or a known type with a missing or wrong field closes the connection with `protocol_error`.
+
+### `hello` (from Home Assistant)
+
+```json
+{
+  "type": "hello",
+  "version": "0.2.0",
+  "device_path": "/config/devices/device/0123456789abcdef0123456789abcdef"
+}
+```
+
+- `version`: of the integration.
+- `device_path`: the page of the computer in Home Assistant, or `null`. A click on the tray icon opens it.
+
+The agent appends `device_path` to the address entered by the user. It accepts only a path that matches `^(/[A-Za-z0-9_-]+)+$` and has at most 256 characters, and treats anything else as `null`. So `//host`, `\`, a scheme, `@`, `..`, `%`, a query and a fragment are all rejected, and the path can't lead to another server.
+
+### `status` (from the agent)
+
+```json
+{
+  "type": "status",
+  "time": "2026-12-22T20:15:12.345Z",
+  "version": "0.2.0",
+  "hostname": "my-pc",
+  "shutdown": { "at": "2026-12-22T20:15:30Z" },
+  "mac": "aa:bb:cc:dd:ee:ff"
+}
+```
+
+Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds.
+
+- `time`: the computer's clock when the message was sent.
+- `version`: of the agent.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off scheduled in logind, also one scheduled outside the agent (`shutdown +5`). Scheduled reboots are not reported.
+- `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
+
+Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
+
+**Clocks.** When `time` differs from Home Assistant's clock by more than 2 seconds, Home Assistant adds the difference to `shutdown.at` and rounds it to a second. It does so once for each new value of `shutdown.at`, so that the sensor doesn't flicker. Nothing else depends on equal clocks, except the validity of the certificate.
+
+### `command` (from Home Assistant)
+
+```json
+{ "type": "command", "id": 7, "action": "shutdown" }
+```
+
+`id` is a positive integer, unique within the connection. Home Assistant sends no command before the first `status`.
+
+- `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A scheduled reboot is replaced.
+- `cancel_shutdown`: cancels the pending power-off, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled reboot is left alone.
+
+The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it.
+
+### `result` (from the agent)
+
+```json
+{ "type": "result", "id": 7, "ok": true }
+```
+
+```json
+{
+  "type": "result",
+  "id": 7,
+  "ok": false,
+  "error": { "code": "blocked", "message": "Another program is blocking shutdown" }
+}
+```
+
+The agent carries out commands one at a time in the order they came, keeps answering pings meanwhile, and answers each one within 8 seconds, with `internal` if logind doesn't respond. When a command changed the state, **the new `status` is sent before the `result`**, so Home Assistant is up to date when its action finishes.
+
+### `bye` (from the agent)
+
+```json
+{ "type": "bye", "reason": "shutdown" }
+```
+
+The last message before the agent closes the connection with `1000`. Home Assistant ignores anything after it.
+
+| `reason` | When | Home Assistant |
+|---|---|---|
+| `shutdown` | the computer is powering off or rebooting | disconnected at once |
+| `sleep` | the computer is going to sleep | disconnected at once |
+| `unpaired` | disconnected or paired elsewhere by the user | disconnected at once; deletes the key and starts reauthentication, unless the entry has another key by now or a new one is waiting for its config flow |
+
+When only the service stops, e.g. for an update, it closes the connection with `1001` and no `bye`.
+
+## No late commands
+
+- Home Assistant never queues a command. Without a connection it fails at once with `not_connected`.
+- Home Assistant waits 10 seconds for a `result`, then fails with `no_response`. Losing the connection does the same immediately. The computer may have received the command, so the text must not claim that nothing happened. The next `status` shows the truth.
+- After a lost connection nothing is repeated.
+- **Sleep.** The agent holds a logind delay inhibitor for `sleep`. On `PrepareForSleep(true)` it sends `bye`, closes the connection and releases the inhibitor within 2 seconds. On `PrepareForSleep(false)` it opens a new connection.
+- **Sleep without that signal.** For every received message the agent compares `CLOCK_BOOTTIME` − `CLOCK_MONOTONIC` with its value at the time of connecting. If it grew by more than a second, the computer has slept: the agent drops the connection without carrying out the command and opens a new one.
+- The agent closes the old connection before it opens another and carries out nothing more from the old one.
+
+A command can therefore be late only by a network failure shorter than 25 seconds.
+
+## Home Assistant
+
+One config entry is one computer. Removing it invalidates the key.
+
+| State | From | To |
+|---|---|---|
+| unknown | the entry is set up | the first `status`, or 60 seconds |
+| connected | the first `status` | see below |
+| disconnected | no connection for 60 seconds after the setup; `bye`; a missing pong; 10 seconds after any other loss | the first `status` of a new connection |
+
+The 10 seconds keep the last state through a short interruption, such as an update of the agent. Commands sent meanwhile fail with `not_connected`, or wake the computer as described below.
+
+| Entity | State | Action |
+|---|---|---|
+| Switch, named after the computer | on when connected with no pending shutdown, off when disconnected or during a countdown, otherwise unknown | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
+| Binary sensor **Connectivity** | on when connected, also during a countdown | – |
+| Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
+| Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
+| Sensor **Scheduled shutdown** | `shutdown.at`, unknown when there is none or no connection | – |
+
+All but **Cancel shutdown** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
+
+An entry without a key (after `unpaired`) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it.
+
+The integration has to take care of these, all checked with Home Assistant 2026.10:
+
+- **Register both views from the config flow too.** Before the first entry exists Home Assistant doesn't run the integration's `async_setup`.
+- **Return `401` and `403` as a response.** Raising `HTTPUnauthorized` counts as a failed login: it notifies the user, and with `login_attempts_threshold` set Home Assistant blocks the address of the computer.
+- **Show the code in a progress step.** Its last step runs only when the browser asks for it, so the agent may connect before the entry exists. Until then its key is accepted with `not_ready`. When the flow is removed unfinished, the key is dropped.
+- **Clean up in `finally`.** Home Assistant cancels the handler of a WebSocket when the connection breaks.
+- **Don't wait for the old connection** when replacing it: closing a dead one takes seconds.
+- `WebSocketResponse(heartbeat=15)` is the whole liveness check. A missing pong leaves a `TimeoutError` in `exception()`.
+- Close the connections when Home Assistant stops.
+
+## The agent
+
+- **WebSocket library:** `github.com/coder/websocket` v1.8.15. It is the last version that builds with Go 1.24 of Debian 13, v1.8.16 and later need Go 1.26.
+- **Build with cgo.** Without it Go doesn't resolve `.local` names through Avahi, and `homeassistant.local` is the default address of Home Assistant.
+- Go reads the system's CA list once per process, so a newly added CA works after a restart of the service.
+- `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
+- No failure of the connection stops the service or affects the local API.
+
+## Security
+
+- With `http://` anyone who can read the traffic can take over the code or the key, and anyone who can change it can shut down the computer. The settings window warns about it before pairing and as long as such an address is used.
+- Whoever has the key can pretend to be the computer, but can't log in to Home Assistant.
+- Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means starting the pairing again.
+- The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
+
+## Error codes
+
+The only list, also for the local API. `home_assistant.error` there has the codes of the first table.
+
+### Pairing and connection
+
+HA is Home Assistant with the HTTP status or close code. The agent recognizes the other errors itself. A response with `error.code` in the body takes precedence over the rules in this table.
+
+| `code` | From | Retry | Meaning |
+|---|---|---|---|
+| `invalid_url` | agent | – | the address isn't `http://` or `https://` with a host, or has a user name, a query or a fragment |
+| `invalid_code` | agent, HA 403 | – | not 8 digits, or a wrong, used or expired code |
+| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this one has its own |
+| `invalid_request` | HA 400 | – | malformed pairing request |
+| `invalid_key` | HA 401 | slow | the computer was removed from Home Assistant or paired again: pair it once more |
+| `not_ready` | HA 503 | normal | the integration is starting, or the computer is disabled in Home Assistant |
+| `agent_outdated` | HA 400 | slow | update the program on the computer |
+| `integration_outdated` | HA 400 | slow | update the integration in Home Assistant |
+| `websocket_blocked` | HA 400 | normal | a proxy in front of Home Assistant doesn't pass WebSocket connections |
+| `replaced` | HA 4000 | slow | another computer uses the same key, e.g. a clone: pair this one again |
+| `protocol_error` | either side, 4001 | normal | an invalid message, or none within 10 seconds |
+| `connection_lost` | agent | normal | an open connection ended for any other reason |
+| `cannot_resolve` | agent | normal | the host name is unknown |
+| `cannot_connect` | agent | normal | nothing answers, or a proxy answers 502, 503 or 504 |
+| `certificate_untrusted` | agent | normal | self-signed or from an unknown CA. After adding the CA to the system, restart the service |
+| `certificate_expired` | agent | normal | expired or not valid yet, or the computer's clock is wrong |
+| `certificate_name` | agent | normal | issued for a different name than the one in the address |
+| `not_https` | agent | normal | `https://` was entered, but the server doesn't speak TLS or the handshake failed |
+| `redirected` | agent | normal | the address answers with a redirect (3xx): enter the final one, often with `https://` |
+| `integration_not_found` | agent | normal | 404: the integration isn't installed, Home Assistant is starting, or the address is wrong |
+| `address_blocked` | agent | normal | 403: Home Assistant (`ip_bans.yaml`) or a proxy blocks this computer |
+| `unexpected_response` | agent | normal | anything else that isn't Home Assistant with the integration |
+
+### Command results
+
+| `code` | Meaning |
+|---|---|
+| `blocked` | another program is blocking shutdown, e.g. a running system update |
+| `unknown_action` | the agent doesn't know the `action`: update it |
+| `internal` | anything else, e.g. logind is unavailable |
+
+### Only in Home Assistant
+
+| Translation key | Meaning |
+|---|---|
+| `not_connected` | the computer isn't connected |
+| `no_response` | the computer didn't confirm the command in time |
+| `no_mac` | the MAC address isn't known |
+| `wake_failed` | the magic packet couldn't be sent |
+
+A config flow that ends without pairing aborts with `code_expired` or `too_many_attempts`.
+
+### Only in the local API
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null` |
+| 403 | `forbidden` | the administrator authorization was refused or dismissed |
+| 404 | `not_found` | unknown endpoint |
+| 405 | `method_not_allowed` | |
+| 422 | `invalid_delay` | the delay is outside 5–600 |
+| 500 | `internal` | anything else, e.g. logind is unavailable |
