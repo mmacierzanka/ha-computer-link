@@ -100,6 +100,8 @@ private Q_SLOTS:
 
     void init()
     {
+        while (const QMessageBox *left = messageBox()) // by a test that failed
+            delete left;
         m_daemon.reset(); // removes its socket, so it has to go first
         m_daemon = std::make_unique<FakeDaemon>(socketPath());
         m_daemon->responses = {{u"GET /v1/settings"_s, {200, Settings}}, {u"DELETE /v1/shutdown"_s, {204, {}}}};
@@ -388,16 +390,24 @@ private Q_SLOTS:
         QFETCH(const QString, refuse);
         QFETCH(const QString, error);
         m_systemd->refuse = refuse;
-        if (refuse.isEmpty()) {
+        if (refuse.isEmpty())
             m_daemon->setStatus(pending(60));
-            m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
-        }
+        m_daemon->hold = true;
         Fixture app;
         Tray tray(&app.client, &app.service);
         QTRY_VERIFY(app.client.isConnected());
         quitAction(tray)->trigger();
         messageBox()->checkBox()->click();
-        QVERIFY(!quits([] { button(messageBox(), u"Quit"_s)->click(); }, 500ms));
+        button(messageBox(), u"Quit"_s)->click();
+        QTRY_VERIFY(journal.contains(u"DELETE /v1/shutdown"));
+
+        // Another question, opened while it waits, offers the checkbox again after the failure.
+        quitAction(tray)->trigger();
+        QMessageBox *question = messageBox();
+        QVERIFY(!question->checkBox()->isEnabled());
+        QVERIFY(!quits([&] { m_daemon->release({refuse.isEmpty() ? 500 : 204, {}}); }, 500ms));
+        QVERIFY(question->checkBox()->isEnabled());
+        question->close();
         QVERIFY(messageBox());
         QVERIFY(shows(messageBox(), u"didn't quit"_s));
         QVERIFY(shows(messageBox(), error));
@@ -417,10 +427,17 @@ private Q_SLOTS:
         m_systemd->setUnit(u"failed"_s, u"enabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"isn't running now"_s));
         QVERIFY(messageBox()->checkBox()->isEnabled());
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->stop(); // logind counts down without the service too
+        QTRY_VERIFY(!shows(messageBox(), u"stays on"_s));
+        QVERIFY(shows(messageBox(), u"will still shut down"_s));
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        m_daemon->start();
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"The service is disabled"_s));
         QVERIFY(!messageBox()->checkBox()->isEnabled());
-        m_daemon->setStatus(pending(60)); // logind counts down without the service too
+        m_daemon->setStatus(pending(60));
         QTRY_VERIFY(shows(messageBox(), u"will still shut down"_s));
         QVERIFY(quits([] { button(messageBox(), u"Quit"_s)->click(); }));
         QCOMPARE(systemdCalls(), QStringList());
