@@ -1,0 +1,31 @@
+name: Daemon
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
+      - .github/workflows/daemon.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build -o build/ha-pc-agentd ./cmd/ha-pc-agentd
+        env:
+          CGO_ENABLED: 0
