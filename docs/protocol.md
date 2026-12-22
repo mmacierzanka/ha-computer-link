@@ -233,13 +233,15 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 
 | Entity | State | Action |
 |---|---|---|
-| Switch, named after the computer | on when connected with no pending shutdown, off when disconnected or during a countdown, otherwise unknown | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
+| Switch, named after the computer | on when connected with no pending shutdown or while starting, off when disconnected or during a countdown, otherwise unknown | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
 | Binary sensor **Connectivity** | on when connected, also during a countdown | – |
 | Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
 | Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
 | Sensor **Scheduled shutdown** | `shutdown.at`, unknown when there is none or when disconnected | – |
 
 All but **Cancel shutdown** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
+
+**Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. The other entities keep showing the actual state, and turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
 
 An entry without a key (after `unpaired`) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it. When that code expires or becomes invalid, it returns to the form instead of aborting: the end of the flow would also remove the request from the user's sight.
 
