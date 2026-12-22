@@ -40,8 +40,12 @@ void call(QObject *context, const QString &path, const QString &interface, const
 
 bool ServiceInfo::inUse() const
 {
-    return unitFileState.startsWith(u"enabled")
-        || (activeState != u"inactive" && activeState != u"failed");
+    return unitFileState.startsWith(u"enabled") || !stopped();
+}
+
+bool ServiceInfo::stopped() const
+{
+    return activeState == u"inactive" || activeState == u"failed";
 }
 
 ServiceControl::ServiceControl(AgentClient *client, QObject *parent)

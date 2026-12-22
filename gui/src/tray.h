@@ -8,6 +8,7 @@
 
 class AgentClient;
 class KNotification;
+class KStatusNotifierItem;
 class QMessageBox;
 class QUrl;
 class ServiceControl;
@@ -29,6 +30,7 @@ private:
     QUrl page() const;
     void openPage();
     void update();
+    void updateRelevance();
     void updateNotification(const QDateTime &now);
     void notify(const QDateTime &at, qint64 seconds);
     void cancelShutdown();
@@ -42,13 +44,18 @@ private:
     QMenu m_menu;
     QAction *m_cancel;
     QAction *m_openPage;
-    QSystemTrayIcon m_icon{this};
+    QSystemTrayIcon m_icon{this}; // not shown in Plasma
+    // Plasma hides an icon only if it says that it isn't relevant now, which QSystemTrayIcon can't. Null elsewhere,
+    // because other panels may hide such an icon completely, with its menu.
+    KStatusNotifierItem *m_plasmaIcon = nullptr;
+    QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
     QPointer<KNotification> m_notification;
     QPointer<KNotification> m_cancelFailed;
+    const bool m_inPlasma =
+        qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE"));
     // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,
     // and lose a click on Cancel at that moment. Other desktops are unknown, so they get a text without a countdown.
-    const bool m_notificationCountsDown =
-        qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE"));
+    const bool m_notificationCountsDown = m_inPlasma;
     QDateTime m_notifiedAt;
     int m_countdown = 0; // tells the current one from earlier ones, even with the same time
     qint64 m_total = 0; // seconds that were left when the countdown was first seen

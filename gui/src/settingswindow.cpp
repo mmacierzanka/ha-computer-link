@@ -89,6 +89,10 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(&m_clock, &QTimer::timeout, this, &SettingsWindow::updateTimes);
     connect(client, &AgentClient::changed, this, &SettingsWindow::updateState);
     connect(service, &ServiceControl::changed, this, &SettingsWindow::updateState);
+    m_launch.setSingleShot(true);
+    connect(&m_launch, &QTimer::timeout, this, &SettingsWindow::present);
+    connect(client, &AgentClient::changed, this, &SettingsWindow::decideLaunch);
+    connect(service, &ServiceControl::changed, this, &SettingsWindow::decideLaunch);
 
     clearMessage();
     updateState();
@@ -197,11 +201,30 @@ QWidget *SettingsWindow::createWakeOnLanSection()
 
 void SettingsWindow::present()
 {
+    m_launch.stop();
     setWindowState(windowState() & ~Qt::WindowMinimized);
     if (!isVisible()) // Qt 6.8 would send another show event to an open window, which resets the fields and the tab
         show();
     raise();
     activateWindow();
+}
+
+void SettingsWindow::presentUnlessPaired()
+{
+    m_launch.start(3s);
+    decideLaunch();
+}
+
+void SettingsWindow::decideLaunch()
+{
+    if (!m_launch.isActive())
+        return;
+    if (m_client->isConnected() && m_client->status()[u"home_assistant"][u"url"].isString()) {
+        m_launch.stop();
+        qunsetenv("XDG_ACTIVATION_TOKEN"); // a window opened later would use it in vain
+    } else if (m_client->isConnected() || m_service->info().stopped()) {
+        present();
+    }
 }
 
 void SettingsWindow::showEvent(QShowEvent *event)

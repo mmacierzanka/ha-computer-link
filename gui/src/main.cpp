@@ -97,8 +97,12 @@ int main(int argc, char *argv[])
     QObject::connect(&tray, &Tray::settingsRequested, &window, &SettingsWindow::present);
 
     client.connectToAgent();
-    if (!parser.isSet(background))
-        window.present();
+    if (!parser.isSet(background)) {
+        if (QSystemTrayIcon::isSystemTrayAvailable())
+            window.presentUnlessPaired();
+        else
+            window.present();
+    }
     return QApplication::exec();
 }
 
