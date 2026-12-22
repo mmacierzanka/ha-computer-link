@@ -219,6 +219,7 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_pairFocused = false;
     m_close->setFocus(); // not on the first button, which disables the service
     m_wasConnected = false; // loads the settings again
+    m_unencrypted->clear(); // announces the warning again
     updateState();
 }
 
@@ -299,7 +300,7 @@ void SettingsWindow::updateState()
     m_connection->setText(connection);
     m_connectionError->setText(error);
     m_homeAssistantForm->setRowVisible(m_connectionError, !error.isEmpty());
-    if (isNews && connected && wasConnected)
+    if (connected && (wasConnected ? isNews : !error.isEmpty()))
         announce(m_connection, connection + u' ' + error);
     const QString url = homeAssistant[u"url"].toString();
     if (url != m_address->text()) {

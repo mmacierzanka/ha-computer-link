@@ -35,14 +35,15 @@ PairingDialog::PairingDialog(const QString &url, QWidget *parent)
     };
     m_url = addField(tr("&Address:"), u"https://ha.example.com"_s,
                      tr("The address that opens Home Assistant in a browser, without the page after it."));
-    m_code = addField(tr("&Code:"), u"1234-5678"_s,
+    m_code = addField(tr("Co&de:"), u"1234-5678"_s,
                       tr("In Home Assistant, go to Settings > Devices & services > Add integration and choose HA "
                          "Computer Link. The code it shows works once, for 10 minutes."));
     m_url->setText(url);
 
     m_warning = new MessageArea;
     m_message = new MessageArea;
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    // Not Cancel, because a request that is waiting for the authorization goes on.
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     m_pair = buttons->addButton(tr("&Pair"), QDialogButtonBox::AcceptRole);
     connect(buttons, &QDialogButtonBox::accepted, this, &PairingDialog::submit);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -65,13 +66,10 @@ bool PairingDialog::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
     // Qt doesn't follow the height of wrapped text in a window.
-    if (event->type() == QEvent::Show) {
+    if (event->type() == QEvent::Show)
         resize(width(), layout()->totalHeightForWidth(width()));
-        if (!m_warning->text().isEmpty()) // screen readers skip what is announced before the window is visible
-            announce(m_warning, m_warning->text());
-    } else if (event->type() == QEvent::LayoutRequest) {
+    else if (event->type() == QEvent::LayoutRequest)
         resize(width(), qMax(height(), layout()->totalHeightForWidth(width())));
-    }
     return result;
 }
 
@@ -85,17 +83,20 @@ void PairingDialog::submit()
 void PairingDialog::showError(const QString &code, const QString &text)
 {
     setWaiting(false);
-    QLineEdit *field = code == u"invalid_url" ? m_url : m_code;
-    field->setFocus();
-    if (code == u"invalid_url" || code == u"invalid_code")
-        field->selectAll();
+    static const QStringList wrongAddress{
+        u"invalid_url"_s, u"cannot_resolve"_s, u"cannot_connect"_s, u"certificate_name"_s,
+        u"not_https"_s, u"redirected"_s, u"integration_not_found"_s, u"unexpected_response"_s};
+    if (wrongAddress.contains(code))
+        m_url->setFocus();
+    else if (code == u"invalid_code")
+        m_code->selectAll();
     m_message->showMessage(MessageArea::Warning, text);
 }
 
 void PairingDialog::setWaiting(bool waiting)
 {
     m_waiting = waiting;
-    // Not disabled: the focus would move to Cancel, where another Enter would close the dialog.
+    // Not disabled: the focus would move to Close, where another Enter would close the dialog.
     m_code->setFocus();
     m_url->setReadOnly(waiting);
     m_code->setReadOnly(waiting);

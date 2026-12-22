@@ -5,6 +5,7 @@
 #include "tray.h"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -24,6 +25,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWindow>
 
 using namespace std::chrono_literals;
 
@@ -1407,6 +1409,26 @@ private Q_SLOTS:
         app.window.present();
         QTRY_VERIFY(shows(&app.window, u"isn't encrypted"_s));
         screenshot(&app.window, u"connected-http"_s);
+
+        // Both windows announce it each time they open, once they are on the screen.
+        const auto announced = [] {
+            return std::count_if(m_announced.cbegin(), m_announced.cend(),
+                                 [](const QString &text) { return text.contains(u"isn't encrypted"); });
+        };
+        app.window.close();
+        QAccessible::setActive(true);
+        const auto previous = QAccessible::installUpdateHandler([](QAccessibleEvent *event) {
+            const auto *widget = qobject_cast<QWidget *>(event->object());
+            if (event->type() == QAccessible::Announcement && widget->window()->windowHandle()->isVisible())
+                m_announced << static_cast<QAccessibleAnnouncementEvent *>(event)->message();
+        });
+        app.window.present();
+        QTRY_COMPARE(announced(), 1);
+        button(&app.window, u"Pair again…"_s)->click();
+        QTRY_COMPARE(announced(), 2);
+        pairingDialog(app.window)->close();
+        QAccessible::installUpdateHandler(previous);
+        QAccessible::setActive(false);
         m_daemon->setStatus(homeAssistant(u"connected"_s));
         QTRY_VERIFY(!shows(&app.window, u"isn't encrypted"_s));
     }
@@ -1613,6 +1635,7 @@ private:
     std::unique_ptr<FakeSystemd> m_systemd;
     std::unique_ptr<FakeDaemon> m_daemon;
     QStringList m_opened; // in the browser
+    inline static QStringList m_announced; // to screen readers
 };
 
 int main(int argc, char *argv[])

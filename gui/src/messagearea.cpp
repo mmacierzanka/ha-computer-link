@@ -19,8 +19,14 @@ QLabel *createValueLabel()
 
 void announce(QWidget *source, const QString &text)
 {
-    QAccessibleAnnouncementEvent announcement(source, text);
-    QAccessible::updateAccessibility(&announcement);
+    // Later, because a window that is just opening isn't visible to screen readers yet, not even in its show event.
+    QMetaObject::invokeMethod(
+        source,
+        [source, text] {
+            QAccessibleAnnouncementEvent announcement(source, text);
+            QAccessible::updateAccessibility(&announcement);
+        },
+        Qt::QueuedConnection);
 }
 
 MessageArea::MessageArea(QWidget *parent)
