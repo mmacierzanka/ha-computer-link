@@ -186,12 +186,25 @@ public:
                  {u"SubState"_s, QString()}, {u"Result"_s, u"success"_s}, {u"ExecMainStatus"_s, 0}});
     }
 
+    // Answers the LoadUnit call that `hold` left waiting.
+    void release()
+    {
+        hold = false;
+        handleMessage(std::exchange(m_held, {}), m_bus);
+    }
+
+    bool isHolding() const { return m_held.type() == QDBusMessage::MethodCallMessage; }
+
     QString introspect(const QString &) const override { return {}; }
 
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
     {
         const QString member = message.member();
-        if (member == u"LoadUnit") {
+        if (member == u"LoadUnit" && member == refuse) {
+            connection.send(message.createErrorReply(QDBusError::AccessDenied, u"Access denied"_s));
+        } else if (member == u"LoadUnit" && hold) {
+            m_held = message;
+        } else if (member == u"LoadUnit") {
             connection.send(message.createReply(QVariant::fromValue(QDBusObjectPath(UnitPath))));
         } else if (member == u"GetAll") {
             // Like systemd, give each property only with its own interface.
@@ -238,11 +251,13 @@ public:
     }
 
     QString refuse; // This method is answered as if the user had dismissed the password prompt.
+    bool hold = false; // Leave LoadUnit without an answer until release().
 
 private:
     inline static const QString UnitPath = u"/org/freedesktop/systemd1/unit/ha_2dpc_2dagentd_2eservice"_s;
     QDBusConnection m_bus;
     QVariantMap m_unit;
+    QDBusMessage m_held;
 };
 
 // org.freedesktop.Notifications, remembers what is on the screen.

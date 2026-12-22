@@ -68,6 +68,8 @@ Keep the directory: uninstalling uses it.
 
 With the GUI: start **HA PC Agent** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
 
+From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
+
 Without the GUI, enable the service:
 
 ```sh
