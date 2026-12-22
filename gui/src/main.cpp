@@ -22,7 +22,7 @@ const QString TokenKey = u"activation-token"_s;
 // Whether the icon is of any use after login. When systemd doesn't tell, assume it is.
 bool needsIcon(const ServiceInfo &service)
 {
-    return service.loadState.isEmpty() || service.unitFileState.startsWith(u"enabled")
+    return service.unitFileState.startsWith(u"enabled")
         || (service.activeState != u"inactive" && service.activeState != u"failed");
 }
 }
@@ -64,7 +64,8 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption background(u"background"_s,
-                                        QApplication::translate("main", "Start only the tray icon, without a window. Quit if the service is disabled."));
+                                        QApplication::translate("main", "Start only the tray icon, without a window. "
+                                                                        "Quit if the service is disabled."));
     parser.addOption(background);
     parser.process(app);
 
