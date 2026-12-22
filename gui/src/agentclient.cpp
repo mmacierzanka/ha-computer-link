@@ -106,9 +106,15 @@ void AgentClient::changeSettings(const QJsonObject &changes, const Callback &don
     send("PATCH", u"/v1/settings"_s, QJsonDocument(changes).toJson(QJsonDocument::Compact), AdministratorTimeout, done);
 }
 
-void AgentClient::createToken(const Callback &done)
+void AgentClient::pair(const QString &url, const QString &code, const Callback &done)
 {
-    send("POST", u"/v1/token"_s, {}, AdministratorTimeout, done);
+    const QJsonObject body{{u"url"_s, url}, {u"code"_s, code}};
+    send("POST", u"/v1/pairing"_s, QJsonDocument(body).toJson(QJsonDocument::Compact), AdministratorTimeout, done);
+}
+
+void AgentClient::unpair(const Callback &done)
+{
+    send("DELETE", u"/v1/pairing"_s, {}, AdministratorTimeout, done);
 }
 
 void AgentClient::cancelShutdown(const Callback &done)

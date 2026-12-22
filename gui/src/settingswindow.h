@@ -1,13 +1,15 @@
 #pragma once
 
+#include "agentclient.h"
+#include "messagearea.h"
 #include "texts.h"
 
 #include <QDeadlineTimer>
 #include <QDialog>
 #include <QPointer>
 
-class AgentClient;
-class QCheckBox;
+class PairingDialog;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -32,7 +34,6 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
-    enum class MessageKind { Information, Warning };
     enum Tab { General, Power };
 
     QScrollArea *createTab(const QList<QWidget *> &sections);
@@ -40,16 +41,15 @@ private:
     QWidget *createHomeAssistantSection();
     QWidget *createShutdownSection();
     QWidget *createWakeOnLanSection();
-    QWidget *createHttpsSection();
 
     void updateState();
     void updateTimes();
     void updateButtons();
     void focusNextStep();
-    void showField(const QString &errorCode);
     void growToFit();
 
-    void showMessage(MessageKind kind, const QString &text);
+    void showMessage(MessageArea::Kind kind, const QString &text);
+    void showRequestError(const AgentClient::Reply &reply);
     void clearMessage();
     // Between these two an administrator's request is waiting for its answer.
     void startWaiting();
@@ -57,8 +57,9 @@ private:
 
     void changeService();
     void cancelShutdown();
-    void createToken();
-    void showToken(const QString &token);
+    void openPairing();
+    void pair(const QString &url, const QString &code);
+    void disconnectFromHomeAssistant();
 
     void loadSettings();
     // `keepEdits` leaves the fields that the user has changed.
@@ -77,17 +78,21 @@ private:
     int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
     bool m_enableFocused = false;
-    bool m_tokenFocused = false;
+    bool m_pairFocused = false;
     QTimer m_clock;
 
     QTabWidget *m_tabs;
     QList<QScrollArea *> m_scrolls; // one in each tab
     QLabel *m_serviceState;
     QPushButton *m_serviceButton;
-    QLabel *m_lastContact;
-    QLabel *m_port;
-    QLabel *m_tokenState;
-    QPushButton *m_newToken;
+    QFormLayout *m_homeAssistantForm;
+    QLabel *m_connection;
+    QLabel *m_connectionError;
+    QLineEdit *m_address;
+    MessageArea *m_unencrypted;
+    QPushButton *m_pair;
+    QPushButton *m_disconnect;
+    QPointer<PairingDialog> m_pairing;
     QLabel *m_pending;
     QPushButton *m_cancel;
     QSpinBox *m_delay;
@@ -95,14 +100,7 @@ private:
     QLabel *m_interface;
     QLabel *m_mac;
     QPushButton *m_copyMac;
-    QCheckBox *m_https;
-    QLineEdit *m_certificate;
-    QPushButton *m_browseCertificate;
-    QLineEdit *m_key;
-    QPushButton *m_browseKey;
-    QWidget *m_messageArea;
-    QLabel *m_messageIcon;
-    QLabel *m_message;
+    MessageArea *m_message;
     QPushButton *m_apply;
     QPushButton *m_close;
 };

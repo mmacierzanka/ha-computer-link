@@ -1,18 +1,21 @@
 #include "agentclient.h"
 #include "fakes.h"
+#include "pairingdialog.h"
 #include "settingswindow.h"
 #include "tray.h"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
-#include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -22,16 +25,14 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWindow>
 
 using namespace std::chrono_literals;
 
 namespace
 {
-const QByteArray Settings =
-    R"({"shutdown_delay_seconds":15,"https":{"enabled":false,"cert_file":"","key_file":""}})";
-constexpr auto Token = "EXAMPLE-token-that-is-43-characters-long-00";
-const QByteArray TokenReply =
-    R"({"token":"EXAMPLE-token-that-is-43-characters-long-00","created_at":"2026-12-22T18:00:00Z"})";
+const QByteArray Settings = R"({"shutdown_delay_seconds":15})";
+const QString Url = u"https://ha.example.com"_s;
 
 QAbstractButton *button(const QWidget *window, const QString &text)
 {
@@ -69,9 +70,39 @@ QJsonObject pending(int seconds)
     return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}}}};
 }
 
+// The `home_assistant` field of the status.
+QJsonObject homeAssistant(const QString &state, const QString &url = Url, const QString &error = {},
+                          const QString &message = u"For the log"_s)
+{
+    const QJsonValue problem =
+        error.isEmpty() ? QJsonValue() : QJsonObject{{u"code"_s, error}, {u"message"_s, message}};
+    return {{u"home_assistant"_s, QJsonObject{{u"state"_s, state},
+                                              {u"since"_s, u"2026-12-22T18:00:00Z"_s},
+                                              {u"url"_s, url},
+                                              {u"page_url"_s, url},
+                                              {u"error"_s, problem}}}};
+}
+
+const QJsonObject NotPaired{{u"home_assistant"_s, QJsonObject{{u"state"_s, u"not_paired"_s},
+                                                             {u"since"_s, QJsonValue::Null},
+                                                             {u"url"_s, QJsonValue::Null},
+                                                             {u"page_url"_s, QJsonValue::Null},
+                                                             {u"error"_s, QJsonValue::Null}}}};
+
 QByteArray apiError(const QByteArray &code)
 {
     return R"({"error":{"code":")" + code + R"(","message":"For the log"}})";
+}
+
+// The field with this label.
+QLineEdit *field(const QWidget *window, const QString &label)
+{
+    const auto labels = window->findChildren<QLabel *>();
+    for (const QLabel *candidate : labels) {
+        if (candidate->text().remove(u'&') == label)
+            return qobject_cast<QLineEdit *>(candidate->buddy());
+    }
+    return nullptr;
 }
 
 // Set SCREENSHOT_DIR to keep pictures of the main states.
@@ -88,6 +119,9 @@ void screenshot(QWidget *window, const QString &name)
 class TestGui : public QObject
 {
     Q_OBJECT
+
+public:
+    Q_INVOKABLE void openUrl(const QUrl &url) { m_opened << url.toString(); }
 
 private Q_SLOTS:
     void initTestCase()
@@ -217,7 +251,7 @@ private Q_SLOTS:
         QVERIFY(notification.text.contains(Texts::shutdownTime(client.shutdownAt())));
 
         // Neither other changes nor a reconnect show it again.
-        m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
+        m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
         m_daemon->drop();
         QTRY_VERIFY(!client.isConnected());
         QCOMPARE(m_notifications->visible.size(), 1);
@@ -425,9 +459,18 @@ private Q_SLOTS:
         QVERIFY(!cancel->isEnabled());
 
         client.connectToAgent();
-        QTRY_VERIFY(icon->toolTip().contains(u"Ready"));
+        QTRY_VERIFY(icon->toolTip().contains(u"Connected to Home Assistant"));
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
         QVERIFY(!cancel->isEnabled());
+
+        // The connection to Home Assistant changes only the tooltip.
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"unknown"_s, u"<b>From the server</b>"_s));
+        QTRY_VERIFY(icon->toolTip().endsWith(u"Not connected to Home Assistant"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        m_daemon->setStatus(NotPaired);
+        QTRY_VERIFY(icon->toolTip().endsWith(u"Not paired with Home Assistant"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        QCOMPARE(m_notifications->shown, 0U);
 
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(icon->toolTip().contains(u"Shutting down"));
@@ -437,6 +480,57 @@ private Q_SLOTS:
         QTRY_VERIFY(icon->toolTip().contains(u"not running"));
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
+    }
+
+    void trayOpensHomeAssistant_data()
+    {
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<bool>("opens");
+        QTest::newRow("https") << u"https://ha.example.com/config/devices/device/0123"_s << true;
+        QTest::newRow("http") << u"http://ha.example.com:8123"_s << true;
+        QTest::newRow("null") << QString() << false;
+        QTest::newRow("file") << u"file:///etc/passwd"_s << false;
+        QTest::newRow("script") << u"javascript:alert(1)"_s << false;
+        QTest::newRow("no host") << u"https:/config"_s << false;
+        QTest::newRow("no scheme") << u"ha.example.com"_s << false;
+    }
+
+    void trayOpensHomeAssistant()
+    {
+        QFETCH(const QString, page);
+        QFETCH(const bool, opens);
+        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
+            QDesktopServices::setUrlHandler(scheme, this, "openUrl");
+        m_opened.clear();
+        QJsonObject status = m_daemon->status[u"home_assistant"].toObject();
+        status[u"page_url"] = page.isEmpty() ? QJsonValue() : page;
+        m_daemon->status[u"home_assistant"_s] = status;
+
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        QSignalSpy settings(&tray, &Tray::settingsRequested);
+        auto *icon = tray.findChild<QSystemTrayIcon *>();
+        QAction *open = nullptr;
+        const auto actions = icon->contextMenu()->actions();
+        for (QAction *action : actions) {
+            if (action->text().remove(u'&') == u"Open Home Assistant")
+                open = action;
+        }
+        QVERIFY(open);
+        QVERIFY(!open->isEnabled());
+        Q_EMIT icon->activated(QSystemTrayIcon::Trigger); // the service isn't running
+        QCOMPARE(settings.count(), 1);
+
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QCOMPARE(open->isEnabled(), opens);
+        Q_EMIT icon->activated(QSystemTrayIcon::Trigger);
+        QCOMPARE(settings.count(), opens ? 1 : 2);
+        open->trigger();
+        QCOMPARE(m_opened, opens ? QStringList({page, page}) : QStringList());
+        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
+            QDesktopServices::unsetUrlHandler(scheme);
     }
 
     void trayCountsDown()
@@ -627,9 +721,9 @@ private Q_SLOTS:
                 QTest::mouseClick(messageBox()->windowHandle(), Qt::LeftButton, {},
                                   quit->mapTo(messageBox(), quit->rect().center()));
             });
-            button(&app.window, u"New token…"_s)->click();
+            button(&app.window, u"Disconnect…"_s)->click();
         }));
-        QVERIFY(!journal.contains(u"POST /v1/token"));
+        QVERIFY(!journal.contains(u"DELETE /v1/pairing"));
     }
 
     // Texts
@@ -682,13 +776,28 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("text");
         QTest::newRow("invalid_delay") << u"between 5 and 600"_s;
-        QTest::newRow("certificate_missing") << u"both a certificate and a key"_s;
-        QTest::newRow("certificate_unreadable") << u"certificate file. The ha-computer-link account must be able"_s;
-        QTest::newRow("key_unreadable") << u"key file. The ha-computer-link account must be able"_s;
-        QTest::newRow("certificate_invalid") << u"not a valid PEM"_s;
-        QTest::newRow("key_mismatch") << u"doesn't belong"_s;
-        QTest::newRow("certificate_expired") << u"expired"_s;
-        QTest::newRow("listen_failed") << u"another program"_s;
+        QTest::newRow("invalid_url") << u"https://ha.example.com"_s;
+        QTest::newRow("invalid_code") << u"8 digits"_s;
+        QTest::newRow("already_paired") << u"another computer"_s;
+        QTest::newRow("invalid_request") << u"Update"_s;
+        QTest::newRow("invalid_key") << u"Pair it once more"_s;
+        QTest::newRow("not_ready") << u"still starting"_s;
+        QTest::newRow("agent_outdated") << u"on this computer"_s;
+        QTest::newRow("integration_outdated") << u"Update HA Computer Link there"_s;
+        QTest::newRow("websocket_blocked") << u"WebSocket"_s;
+        QTest::newRow("replaced") << u"/etc/machine-id"_s;
+        QTest::newRow("protocol_error") << u"update"_s;
+        QTest::newRow("connection_lost") << u"interrupted"_s;
+        QTest::newRow("cannot_resolve") << u"no server with this name"_s;
+        QTest::newRow("cannot_connect") << u"doesn't answer"_s;
+        QTest::newRow("certificate_untrusted") << u"disable and enable the service"_s;
+        QTest::newRow("certificate_expired") << u"clock"_s;
+        QTest::newRow("certificate_name") << u"another name"_s;
+        QTest::newRow("not_https") << u"HTTPS"_s;
+        QTest::newRow("redirected") << u"final address"_s;
+        QTest::newRow("integration_not_found") << u"is installed"_s;
+        QTest::newRow("address_blocked") << u"ip_bans.yaml"_s;
+        QTest::newRow("unexpected_response") << u"isn't Home Assistant"_s;
         QTest::newRow("internal") << u"For the log"_s;
     }
 
@@ -698,8 +807,7 @@ private Q_SLOTS:
         const QString code = QString::fromLatin1(QTest::currentDataTag());
         const QString message = Texts::error(code, u"For the log"_s);
         QVERIFY2(message.contains(text), qPrintable(message));
-        if (code.endsWith(u"unreadable"))
-            QVERIFY(message.contains(u"/etc/ha-computer-link/tls/"));
+        QCOMPARE(message.contains(u"For the log"), code == u"internal");
     }
 
     void shutdownTime_data()
@@ -737,15 +845,18 @@ private Q_SLOTS:
     void statusTexts()
     {
         const QDateTime now = QDateTime::fromString(u"2026-12-22T20:15:20Z"_s, Qt::ISODate);
-        const auto contact = [&now](qint64 seconds) {
-            return Texts::lastContact({{u"last_contact"_s, now.addSecs(-seconds).toString(Qt::ISODate)}}, now);
+        const auto connection = [](const QJsonObject &status) {
+            return Texts::connection(status[u"home_assistant"].toObject());
         };
-        QCOMPARE(contact(8), u"8 s ago"_s);
-        QCOMPARE(contact(-3), u"0 s ago"_s); // the clock was set back
-        QCOMPARE(contact(61), u"1 min ago"_s);
-        QCOMPARE(contact(7300), u"2 h ago"_s);
-        const QString never = Texts::lastContact({{u"last_contact"_s, QJsonValue::Null}}, now);
-        QVERIFY(never.contains(u"firewall") && never.contains(u"token"));
+        QCOMPARE(connection(NotPaired), u"Not paired"_s);
+        QCOMPARE(connection(homeAssistant(u"connecting"_s)), u"Connecting…"_s);
+        QVERIFY(connection(homeAssistant(u"connecting"_s, Url, u"cannot_connect"_s)).startsWith(u"Not connected"));
+        QVERIFY(connection(homeAssistant(u"connected"_s)).startsWith(u"Connected since"));
+
+        QVERIFY(Texts::isUnencrypted(u"http://ha.example.com"_s));
+        QVERIFY(Texts::isUnencrypted(u" HTTP://ha.example.com"_s));
+        QVERIFY(!Texts::isUnencrypted(u"https://ha.example.com"_s));
+        QVERIFY(!Texts::isUnencrypted(u"http"_s));
 
         QVERIFY(Texts::countdown(now.addSecs(12), now).endsWith(u"in 12 s"));
         QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
@@ -766,10 +877,6 @@ private Q_SLOTS:
         QVERIFY(wake(u"ethernet"_s, u"unknown"_s).startsWith(u"Unknown"));
         QVERIFY(wake(u"wifi"_s, u"enabled"_s).contains(u"cable"));
         QVERIFY(Texts::wakeOnLan({{u"network"_s, QJsonValue::Null}}).contains(u"no network connection"));
-
-        const QJsonObject failed{{u"port"_s, 8127}, {u"https"_s, false},
-                                 {u"error"_s, QJsonObject{{u"code"_s, u"listen_failed"_s}}}};
-        QVERIFY(Texts::networkPort({{u"listener"_s, failed}}).startsWith(u"8127 is closed"));
     }
 
     // Settings window
@@ -777,13 +884,13 @@ private Q_SLOTS:
     void firstRun()
     {
         m_daemon->stop();
-        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_daemon->setStatus(NotPaired);
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         Fixture app;
         app.window.present();
         QTRY_VERIFY(button(&app.window, u"Enable service"_s));
         QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
-        QVERIFY(!button(&app.window, u"New token…"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Pair…"_s)->isEnabled());
         screenshot(&app.window, u"service-disabled"_s);
 
         m_daemon->start();
@@ -792,20 +899,21 @@ private Q_SLOTS:
         QVERIFY(!button(&app.window, u"Enable service"_s)->isEnabled());
         QTRY_VERIFY(button(&app.window, u"Disable service"_s));
         QTRY_VERIFY(app.client.isConnected());
-        QTRY_VERIFY(button(&app.window, u"New token…"_s)->hasFocus());
-        QVERIFY(shows(&app.window, u"create a token"_s));
+        QTRY_VERIFY(button(&app.window, u"Pair…"_s)->hasFocus());
+        QVERIFY(shows(&app.window, u"Next step: pair"_s));
+        QVERIFY(!button(&app.window, u"Disconnect…"_s));
         QCOMPARE(systemdCalls(), (QStringList{u"EnableUnitFiles"_s, u"Reload"_s, u"StartUnit"_s}));
+        screenshot(&app.window, u"not-paired"_s);
 
-        // The first token needs no confirmation.
-        m_daemon->responses[u"POST /v1/token"_s] = {201, TokenReply};
-        button(&app.window, u"New token…"_s)->click();
-        QTRY_VERIFY(tokenDialog(app.window));
-        checkTokenDialog(app.window);
+        // Paired from the terminal.
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        QVERIFY(!shows(&app.window, u"Next step"_s));
     }
 
     void focusStaysWhereTheUserPutIt()
     {
-        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_daemon->setStatus(NotPaired);
         m_systemd->setUnit(u"active"_s, u"disabled"_s);
         Fixture app;
         app.window.present();
@@ -829,7 +937,7 @@ private Q_SLOTS:
         QTRY_VERIFY(app.client.isConnected());
         QTest::qWait(100);
         app.window.resize(1, app.window.height());
-        const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"New token…"_s, u"Browse…"_s}},
+        const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"Pair again…"_s, u"Disconnect…"_s}},
                                               {u"Power"_s, {u"Cancel shutdown"_s, u"Copy"_s}}};
         for (auto tab = tabs.begin(); tab != tabs.end(); ++tab) {
             openTab(&app.window, tab.key());
@@ -907,7 +1015,7 @@ private Q_SLOTS:
 
     void focusStaysInTheVisibleTab()
     {
-        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_daemon->setStatus(NotPaired);
         m_daemon->setStatus(pending(60));
         Fixture app;
         app.window.present();
@@ -919,8 +1027,8 @@ private Q_SLOTS:
         close->setFocus();
         QTest::keyClick(close, Qt::Key_Tab, Qt::ControlModifier);
         QCOMPARE(currentTab(&app.window), u"General"_s);
-        QTRY_VERIFY(button(&app.window, u"New token…"_s)->hasFocus());
-        QVERIFY(shows(&app.window, u"create a token"_s));
+        QTRY_VERIFY(button(&app.window, u"Pair…"_s)->hasFocus());
+        QVERIFY(shows(&app.window, u"Next step: pair"_s));
         QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(currentTab(&app.window), u"Power"_s);
         QVERIFY(app.window.focusWidget()->isVisible());
@@ -933,9 +1041,11 @@ private Q_SLOTS:
         // The answer comes after the user has gone to the other tab.
         openTab(&app.window, u"General"_s);
         m_daemon->hold = true;
-        button(&app.window, u"New token…"_s)->setFocus();
-        button(&app.window, u"New token…"_s)->click();
-        QTRY_VERIFY(journal.contains(u"POST /v1/token"));
+        button(&app.window, u"Disable service"_s)->setFocus();
+        button(&app.window, u"Pair…"_s)->click();
+        submitPairing(app.window, Url, u"12345678"_s);
+        QTRY_VERIFY(m_daemon->isHolding());
+        pairingDialog(app.window)->reject();
         openTab(&app.window, u"Power"_s);
         m_daemon->release({403, apiError("forbidden")});
         QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
@@ -944,41 +1054,18 @@ private Q_SLOTS:
 
     void rejectedFieldInTheOtherTab()
     {
-        m_daemon->responses[u"GET /v1/settings"_s].body =
-            R"({"shutdown_delay_seconds":15,"https":{"enabled":true,"cert_file":"/a","key_file":"/b"}})";
-        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("key_unreadable")};
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_delay")};
         Fixture app;
         app.window.present();
-        QLineEdit *key = nullptr;
-        const auto findKey = [&] {
-            const auto fields = app.window.findChildren<QLineEdit *>();
-            for (QLineEdit *field : fields) {
-                if (field->text() == u"/b")
-                    key = field;
-            }
-            return key != nullptr;
-        };
-        QTRY_VERIFY(findKey());
-        app.window.resize(1, 300); // a small screen
-        key->setText(u"/c"_s);
-        openTab(&app.window, u"Power"_s);
-        app.window.findChild<QSpinBox *>()->setValue(30);
-        journal.clear();
-        button(&app.window, u"Apply"_s)->click();
-        QTRY_VERIFY(shows(&app.window, u"can't read the key file"_s));
-        QCOMPARE(journal, QStringList{
-                              u"PATCH /v1/settings {\"https\":{\"key_file\":\"/c\"},\"shutdown_delay_seconds\":30}"_s});
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        delay->setValue(30);
         QCOMPARE(currentTab(&app.window), u"General"_s);
-        QVERIFY(key->hasFocus());
-        QTest::qWait(100);
-        QCOMPARE(key->visibleRegion().boundingRect(), key->rect());
-        QCOMPARE(app.window.findChild<QSpinBox *>()->value(), 30);
-
-        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_delay")};
         button(&app.window, u"Apply"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"between 5 and 600"_s));
         QCOMPARE(currentTab(&app.window), u"Power"_s);
-        QVERIFY(app.window.findChild<QSpinBox *>()->hasFocus());
+        QVERIFY(delay->hasFocus());
+        QCOMPARE(delay->value(), 30);
     }
 
     void refusedAuthorization()
@@ -1072,10 +1159,9 @@ private Q_SLOTS:
     {
         Fixture app;
         app.window.present();
-        QTRY_VERIFY(shows(&app.window, u"Never since"_s));
-        m_daemon->setStatus(
-            {{u"last_contact"_s, QDateTime::currentDateTimeUtc().addSecs(-8).toString(Qt::ISODate)}});
-        QTRY_VERIFY(shows(&app.window, u" s ago"_s));
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        QCOMPARE(field(&app.window, u"Address:"_s)->text(), Url);
+        QVERIFY(!shows(&app.window, u"Last error:"_s));
         QTRY_VERIFY(app.window.findChild<QSpinBox *>()->value() == 15);
         screenshot(&app.window, u"ready-general"_s);
         openTab(&app.window, u"Power"_s);
@@ -1119,14 +1205,14 @@ private Q_SLOTS:
         m_daemon->setStatus({{u"network"_s, QJsonObject{{u"interface"_s, u"wlan0"_s},
                                                        {u"mac"_s, u"aa:bb:cc:dd:ee:ff"_s},
                                                        {u"type"_s, u"wifi"_s},
-                                                       {u"wake_on_lan"_s, u"disabled"_s}}},
-                             {u"listener"_s, QJsonObject{{u"port"_s, 8127},
-                                                         {u"https"_s, false},
-                                                         {u"error"_s, QJsonObject{{u"code"_s, u"listen_failed"_s}}}}}});
+                                                       {u"wake_on_lan"_s, u"disabled"_s}}}});
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"certificate_untrusted"_s));
         Fixture app;
         app.window.present();
-        QTRY_VERIFY(shows(&app.window, u"8127 is closed"_s));
-        screenshot(&app.window, u"warnings-general"_s);
+        QTRY_VERIFY(shows(&app.window, u"doesn't trust the certificate"_s));
+        QVERIFY(shows(&app.window, u"Last error:"_s));
+        QVERIFY(!shows(&app.window, u"isn't encrypted"_s));
+        screenshot(&app.window, u"certificate-error"_s);
         openTab(&app.window, u"Power"_s);
         QVERIFY(shows(&app.window, u"Warning: disabled"_s));
         QVERIFY(shows(&app.window, u"needs a cable"_s));
@@ -1138,14 +1224,13 @@ private Q_SLOTS:
         Fixture app;
         app.window.present();
         auto *delay = app.window.findChild<QSpinBox *>();
-        auto *https = app.window.findChild<QCheckBox *>();
         QTRY_VERIFY(delay->isEnabled());
         QAbstractButton *apply = button(&app.window, u"Apply"_s);
         journal.clear();
 
         // Only what changed is sent. Updates from the daemon don't touch the fields.
         delay->setValue(30);
-        m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
+        m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
         m_daemon->hold = true;
         openTab(&app.window, u"Power"_s);
         delay->setFocus();
@@ -1161,64 +1246,10 @@ private Q_SLOTS:
         QVERIFY(delay->hasFocus());
         QVERIFY(apply->isEnabled());
 
-        m_daemon->responses[u"PATCH /v1/settings"_s] = {
-            200, R"({"shutdown_delay_seconds":30,"https":{"enabled":false,"cert_file":"","key_file":""}})"};
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":30})"};
         apply->click();
         QTRY_VERIFY(shows(&app.window, u"Saved."_s));
         QVERIFY(!apply->isEnabled());
-
-        // HTTPS
-        openTab(&app.window, u"General"_s);
-        const auto paths = app.window.findChildren<QLineEdit *>();
-        const auto field = [&paths](const QString &label) {
-            for (QLineEdit *path : paths) {
-                const auto labels = path->window()->findChildren<QLabel *>();
-                for (const QLabel *candidate : labels) {
-                    if (candidate->buddy() == path && candidate->text().remove(u'&') == label)
-                        return path;
-                }
-            }
-            return static_cast<QLineEdit *>(nullptr);
-        };
-        QVERIFY(!field(u"Certificate:"_s)->isEnabled());
-        https->click();
-        QVERIFY(field(u"Certificate:"_s)->isEnabled());
-        field(u"Certificate:"_s)->setText(u"/etc/ha-computer-link/tls/fullchain.pem"_s);
-        field(u"Key:"_s)->setText(u"/etc/ha-computer-link/tls/privkey.pem"_s);
-        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("key_unreadable")};
-        apply->click();
-        QTRY_VERIFY(shows(&app.window, u"can't read the key file"_s));
-        QVERIFY(https->isChecked());
-        screenshot(&app.window, u"https-error"_s);
-
-        m_daemon->responses[u"PATCH /v1/settings"_s] = {
-            200, R"({"shutdown_delay_seconds":30,"https":{"enabled":true,)"
-                 R"("cert_file":"/etc/ha-computer-link/tls/fullchain.pem","key_file":"/etc/ha-computer-link/tls/privkey.pem"}})"};
-        journal.clear();
-        apply->click();
-        QTRY_VERIFY(shows(&app.window, u"turn HTTPS on"_s));
-        const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-computer-link/tls/fullchain.pem",)"
-                                    R"("enabled":true,"key_file":"/etc/ha-computer-link/tls/privkey.pem"}})";
-        QCOMPARE(journal, QStringList{u"PATCH /v1/settings "_s + QString::fromUtf8(expected)});
-    }
-
-    void pathsAreNotSentWithoutHttps()
-    {
-        m_daemon->responses[u"GET /v1/settings"_s].body =
-            R"({"shutdown_delay_seconds":15,"https":{"enabled":true,"cert_file":"/a","key_file":"/b"}})";
-        Fixture app;
-        app.window.present();
-        auto *https = app.window.findChild<QCheckBox *>();
-        QTRY_VERIFY(https->isChecked());
-        journal.clear();
-        const auto fields = app.window.findChildren<QLineEdit *>();
-        for (QLineEdit *field : fields) {
-            if (field->text() == u"/a")
-                field->setText(u"relative.pem"_s);
-        }
-        https->click();
-        button(&app.window, u"Apply"_s)->click();
-        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"https\":{\"enabled\":false}}"_s});
     }
 
     void keepsEditsAcrossReconnect()
@@ -1231,12 +1262,11 @@ private Q_SLOTS:
         journal.clear();
         // Changed elsewhere, by a daemon that knows a field more.
         m_daemon->responses[u"GET /v1/settings"_s].body =
-            R"({"shutdown_delay_seconds":20,"https":{"enabled":true,"cert_file":"/a","key_file":"/b","new":1}})";
+            R"({"shutdown_delay_seconds":20,"new":1})";
         m_daemon->drop();
         QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
         QTRY_VERIFY(delay->isEnabled());
         QCOMPARE(delay->value(), 45);
-        QTRY_VERIFY(app.window.findChild<QCheckBox *>()->isChecked());
 
         journal.clear();
         button(&app.window, u"Apply"_s)->click();
@@ -1252,35 +1282,186 @@ private Q_SLOTS:
         QVERIFY(!app.window.isMinimized());
     }
 
-    void replacesToken()
+    void pairs()
     {
-        m_daemon->responses[u"POST /v1/token"_s] = {201, TokenReply};
+        m_daemon->setStatus(NotPaired);
         Fixture app;
         app.window.present();
         QTRY_VERIFY(app.client.isConnected());
+        QTRY_VERIFY(button(&app.window, u"Pair…"_s)->isEnabled());
+        button(&app.window, u"Pair…"_s)->click();
+        QPointer<PairingDialog> dialog = pairingDialog(app.window);
+        QVERIFY(dialog);
+        QLineEdit *url = field(dialog, u"Address:"_s);
+        QLineEdit *code = field(dialog, u"Code:"_s);
+        QAbstractButton *pair = button(dialog, u"Pair"_s);
+        QTRY_VERIFY(url->hasFocus());
+        QVERIFY(!pair->isEnabled());
+        QVERIFY(shows(dialog, u"Add integration"_s));
+        QVERIFY(!url->accessibleDescription().isEmpty() && !code->accessibleDescription().isEmpty());
+        screenshot(dialog, u"pairing"_s);
 
+        // The warning comes before anything is sent.
+        url->setText(u"http://homeassistant.local:8123"_s);
+        QVERIFY(shows(dialog, u"isn't encrypted"_s));
+        code->setText(u"1234-5678"_s);
+        screenshot(dialog, u"pairing-http"_s);
+        url->setText(u" https://ha.example.com "_s);
+        QVERIFY(!shows(dialog, u"isn't encrypted"_s));
+
+        // Enter pressed twice sends one request and doesn't close the dialog.
+        journal.clear();
+        m_daemon->hold = true;
+        QTest::keyClick(url, Qt::Key_Return);
+        QTest::keyClick(dialog->focusWidget(), Qt::Key_Return);
+        QTRY_VERIFY(m_daemon->isHolding());
+        QCOMPARE(journal, QStringList{
+                              u"POST /v1/pairing {\"code\":\"1234-5678\",\"url\":\"https://ha.example.com\"}"_s});
+        QVERIFY(dialog && dialog->isVisible());
+        QVERIFY(shows(dialog, u"Waiting for authorization"_s));
+        QVERIFY(!pair->isEnabled());
+        QVERIFY(code->isReadOnly());
+
+        // An error keeps what has been entered.
+        m_daemon->release({422, apiError("invalid_code")});
+        QTRY_VERIFY(shows(dialog, u"This code is wrong"_s));
+        QCOMPARE(url->text().trimmed(), Url);
+        QCOMPARE(code->text(), u"1234-5678"_s);
+        QVERIFY(code->hasFocus() && !code->isReadOnly());
+        QCOMPARE(code->selectedText(), code->text());
+        screenshot(dialog, u"pairing-invalid-code"_s);
+        m_daemon->responses[u"POST /v1/pairing"_s] = {422, apiError("invalid_url")};
+        pair->click();
+        QTRY_VERIFY(shows(dialog, u"This address isn't valid"_s));
+        QVERIFY(url->hasFocus());
+        m_daemon->responses[u"POST /v1/pairing"_s] = {403, apiError("forbidden")};
+        pair->click();
+        QTRY_VERIFY(shows(dialog, u"Not changed"_s));
+
+        m_daemon->responses[u"POST /v1/pairing"_s] = {204, {}};
+        pair->click();
+        QTRY_VERIFY(!dialog);
+        QVERIFY(shows(&app.window, u"Paired with Home Assistant"_s));
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        QVERIFY(button(&app.window, u"Pair again…"_s));
+    }
+
+    void pairingDialogClosedWhileWaiting()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        button(&app.window, u"Pair again…"_s)->click();
+        QPointer<PairingDialog> dialog = pairingDialog(app.window);
+        QCOMPARE(field(dialog, u"Address:"_s)->text(), Url);
+        QTRY_VERIFY(field(dialog, u"Code:"_s)->hasFocus());
+        m_daemon->hold = true;
+        submitPairing(app.window, Url, u"12345678"_s);
+        QTRY_VERIFY(m_daemon->isHolding());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog);
+        QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
+        QVERIFY(!button(&app.window, u"Pair again…"_s)->isEnabled());
+        m_daemon->release({502, apiError("certificate_name")});
+        QTRY_VERIFY(shows(&app.window, u"for another name"_s));
+        QVERIFY(button(&app.window, u"Pair again…"_s)->isEnabled());
+    }
+
+    void disconnects()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
         const auto answerQuestion = [&app](const QString &text) {
             QTimer::singleShot(100, &app.window, [&app, text] {
                 auto *question = app.window.findChild<QMessageBox *>();
                 QVERIFY(question);
+                QVERIFY(question->defaultButton() == button(question, u"Cancel"_s));
+                screenshot(question, u"disconnect"_s);
                 button(question, text)->click();
             });
-            button(&app.window, u"New token…"_s)->click();
+            button(&app.window, u"Disconnect…"_s)->click();
         };
         answerQuestion(u"Cancel"_s);
         QTest::qWait(100);
-        QVERIFY(!journal.contains(u"POST /v1/token"));
+        QVERIFY(!journal.contains(u"DELETE /v1/pairing"));
 
-        answerQuestion(u"Replace token"_s);
-        QTRY_VERIFY(tokenDialog(app.window));
-        QVERIFY(journal.contains(u"POST /v1/token"));
-        screenshot(tokenDialog(app.window), u"new-token"_s);
-        checkTokenDialog(app.window);
-
-        m_daemon->responses[u"POST /v1/token"_s] = {403, apiError("forbidden")};
-        answerQuestion(u"Replace token"_s);
+        m_daemon->responses[u"DELETE /v1/pairing"_s] = {403, apiError("forbidden")};
+        answerQuestion(u"Disconnect"_s);
         QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
-        QVERIFY(!tokenDialog(app.window));
+
+        m_daemon->responses[u"DELETE /v1/pairing"_s] = {204, {}};
+        answerQuestion(u"Disconnect"_s);
+        QTRY_VERIFY(shows(&app.window, u"Disconnected from"_s));
+        m_daemon->setStatus(NotPaired);
+        QTRY_VERIFY(button(&app.window, u"Pair…"_s));
+        // The offscreen platform doesn't activate the window again after the question.
+        QCOMPARE(app.window.focusWidget(), button(&app.window, u"Pair…"_s));
+        QVERIFY(!button(&app.window, u"Disconnect…"_s));
+        QVERIFY(shows(&app.window, u"Disconnected from"_s));
+    }
+
+    void unencryptedAddress()
+    {
+        m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"isn't encrypted"_s));
+        screenshot(&app.window, u"connected-http"_s);
+
+        // Both windows announce it each time they open, once they are on the screen.
+        const auto announced = [] {
+            return std::count_if(m_announced.cbegin(), m_announced.cend(),
+                                 [](const QString &text) { return text.contains(u"isn't encrypted"); });
+        };
+        app.window.close();
+        QAccessible::setActive(true);
+        const auto previous = QAccessible::installUpdateHandler([](QAccessibleEvent *event) {
+            const auto *widget = qobject_cast<QWidget *>(event->object());
+            if (event->type() == QAccessible::Announcement && widget->window()->windowHandle()->isVisible())
+                m_announced << static_cast<QAccessibleAnnouncementEvent *>(event)->message();
+        });
+        app.window.present();
+        QTRY_COMPARE(announced(), 1);
+        button(&app.window, u"Pair again…"_s)->click();
+        QTRY_COMPARE(announced(), 2);
+        pairingDialog(app.window)->close();
+        QAccessible::installUpdateHandler(previous);
+        QAccessible::setActive(false);
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(!shows(&app.window, u"isn't encrypted"_s));
+    }
+
+    // Text from the server is shown as it is and doesn't widen the window.
+    void hostileTexts()
+    {
+        const QString message = u"<b>bold</b> <img src=x>"_s + QString(170, u'W');
+        const QString url = u"http://"_s + QString(60, u'w') + u".example.com/"_s + QString(200, u'w');
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, url, u"brand_new"_s, message));
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"<b>bold</b>"_s));
+        QTest::qWait(100);
+        QVERIFY2(app.window.minimumWidth() <= 600, qPrintable(QString::number(app.window.minimumWidth())));
+        const auto labels = app.window.findChildren<QLabel *>();
+        for (const QLabel *label : labels) {
+            if (label->text().contains(u"<b>"))
+                QCOMPARE(label->textFormat(), Qt::PlainText);
+        }
+        screenshot(&app.window, u"long-texts"_s);
+
+        button(&app.window, u"Pair again…"_s)->click();
+        QDialog *dialog = pairingDialog(app.window);
+        m_daemon->responses[u"POST /v1/pairing"_s] = {
+            502, QJsonDocument(QJsonObject{{u"error"_s, QJsonObject{{u"code"_s, u"brand_new"_s},
+                                                                    {u"message"_s, message}}}}).toJson()};
+        submitPairing(app.window, url, u"12345678"_s);
+        QTRY_VERIFY(shows(dialog, u"<b>bold</b>"_s));
+        QTest::qWait(100);
+        QVERIFY(dialog->width() <= 600);
+        QVERIFY(dialog->height() >= dialog->layout()->totalHeightForWidth(dialog->width()));
+        screenshot(dialog, u"pairing-long-texts"_s);
     }
 
     // The program itself
@@ -1410,6 +1591,16 @@ private:
         return nullptr;
     }
 
+    static PairingDialog *pairingDialog(const SettingsWindow &window) { return window.findChild<PairingDialog *>(); }
+
+    static void submitPairing(const SettingsWindow &window, const QString &url, const QString &code)
+    {
+        const PairingDialog *dialog = pairingDialog(window);
+        field(dialog, u"Address:"_s)->setText(url);
+        field(dialog, u"Code:"_s)->setText(code);
+        button(dialog, u"Pair"_s)->click();
+    }
+
     // Whether the application quits after `action`. It can only quit inside exec().
     static bool quits(const std::function<void()> &action, std::chrono::milliseconds timeout = 5s)
     {
@@ -1439,30 +1630,12 @@ private:
         return calls;
     }
 
-    static QDialog *tokenDialog(const SettingsWindow &window)
-    {
-        const auto dialogs = window.findChildren<QDialog *>();
-        for (QDialog *dialog : dialogs) {
-            if (dialog->isVisible() && shows(dialog, u"won't be shown again"_s))
-                return dialog;
-        }
-        return nullptr;
-    }
-
-    static void checkTokenDialog(const SettingsWindow &window)
-    {
-        const QPointer<QDialog> dialog = tokenDialog(window);
-        QCOMPARE(dialog->findChild<QLineEdit *>()->text(), QString::fromLatin1(Token));
-        button(dialog, u"Copy"_s)->click();
-        QCOMPARE(QApplication::clipboard()->text(), QString::fromLatin1(Token));
-        button(dialog, u"Close"_s)->click();
-        QTRY_VERIFY(!dialog);
-    }
-
     QDBusConnection m_bus{QString()};
     std::unique_ptr<FakeNotifications> m_notifications;
     std::unique_ptr<FakeSystemd> m_systemd;
     std::unique_ptr<FakeDaemon> m_daemon;
+    QStringList m_opened; // in the browser
+    inline static QStringList m_announced; // to screen readers
 };
 
 int main(int argc, char *argv[])
