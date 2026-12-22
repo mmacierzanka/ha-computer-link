@@ -576,6 +576,7 @@ private Q_SLOTS:
         const Tray tray(&client, &service);
         auto *icon = tray.findChild<KStatusNotifierItem *>();
         auto *grace = tray.findChild<QTimer *>(Qt::FindDirectChildrenOnly);
+        grace->setTimerType(Qt::PreciseTimer); // a coarse one rounds the remaining time to whole seconds
         const auto waits = [icon, grace](KStatusNotifierItem::ItemStatus status, std::chrono::milliseconds time) {
             return icon->status() == status && grace->isActive() && grace->intervalAsDuration() == time;
         };
@@ -661,7 +662,8 @@ private Q_SLOTS:
         const auto actions = menu->actions();
         for (const QAction *action : actions)
             entries << action->text().remove(u'&');
-        QCOMPARE(entries, QStringList({u"Cancel shutdown"_s, QString(), u"Open Home Assistant"_s, u"Settings"_s, u"Quit"_s}));
+        QCOMPARE(entries, QStringList({u"Cancel shutdown"_s, QString(), u"Open Home Assistant"_s, u"Settings"_s,
+                                       u"Quit"_s}));
         icon->activate(); // the service isn't running
         QCOMPARE(settings.count(), 1);
         actions[3]->trigger();
@@ -1587,7 +1589,8 @@ private Q_SLOTS:
         QTest::addColumn<bool>("runs");
         QTest::addColumn<bool>("opens");
         QTest::newRow("paired") << homeAssistant(u"connected"_s) << u"active"_s << true << false;
-        QTest::newRow("Home Assistant doesn't answer") << homeAssistant(u"connecting"_s) << u"active"_s << true << false;
+        QTest::newRow("Home Assistant doesn't answer")
+            << homeAssistant(u"connecting"_s) << u"active"_s << true << false;
         QTest::newRow("not paired") << NotPaired << u"active"_s << true << true;
         QTest::newRow("stopped") << homeAssistant(u"connected"_s) << u"inactive"_s << false << true;
         QTest::newRow("failed") << homeAssistant(u"connected"_s) << u"failed"_s << false << true;
