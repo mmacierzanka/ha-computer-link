@@ -19,7 +19,9 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `POST /v1/pairing` | administrator |
 | `DELETE /v1/pairing` | administrator |
 
-**administrator**: the service identifies the calling process by the peer credentials of the socket. Root and the service's own uid are allowed without asking and without polkit. For others it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
+**administrator**: the service identifies the calling process by the peer credentials of the socket. Root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off.
+
+For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
 ## Conventions
 
@@ -75,13 +77,13 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `state` | Meaning | `error` |
 |---|---|---|
 | `not_paired` | no address and key; `since`, `url` and `page_url` are `null` | `null` |
-| `connecting` | paired, but not connected. The service keeps trying | why the last connection or attempt failed, `null` before the first one has finished |
+| `connecting` | paired, but not connected. The service keeps trying | why the last connection or attempt failed, `null` before the first one has finished and after the service closed the connection itself, e.g. for sleep |
 | `connected` | `hello` has been received | `null` |
 
 - `since`: when the current `state` began, or when the service started.
 - `url`: the address entered by the user, without trailing slashes. An `http://` address is not encrypted, and a GUI must warn about it.
-- `page_url`: what a click on the tray icon opens. The page of the computer in Home Assistant, or `url` until it is known. The service has [checked](protocol.md#hello-from-home-assistant) that it leads to the server in `url`. When it is `null`, the click opens the settings.
-- `error`: `{ "code", "message" }` with a code of [pairing and connection](protocol.md#pairing-and-connection).
+- `page_url`: what a click on the tray icon opens. The page of the computer in Home Assistant, or `url` until it is known. It stays while the connection is down and is forgotten by a new pairing. The service has [checked](protocol.md#hello-from-home-assistant) that it leads to the server in `url`. When it is `null`, the click opens the settings.
+- `error`: `{ "code", "message" }` with a code of [pairing and connection](protocol.md#pairing-and-connection). `message` may come from the server, so a GUI shows it as plain text.
 
 ### `GET /v1/events`
 
@@ -126,7 +128,7 @@ Pairs the computer with Home Assistant, or pairs it again. The code comes from H
 - `url`: `http://` or `https://`, a host, optionally a port and a path. No user name, query or fragment. White space around it and trailing slashes are removed.
 - `code`: 8 digits, with spaces and hyphens anywhere.
 
-`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. Until then an existing pairing stays as it was, also when the request fails.
+`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
 
 A rejected value returns `422` with `invalid_url` or `invalid_code`, no matter who rejected it. Any other failure to pair returns `502` with its code of [pairing and connection](protocol.md#pairing-and-connection). After the authorization the answer comes within 15 seconds. Simultaneous requests are handled one after another.
 
@@ -139,4 +141,4 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pai
 
 ### `DELETE /v1/pairing`
 
-Tells Home Assistant if it is connected, then deletes the address and the key. `204`, also when the computer wasn't paired. A pending shutdown stays.
+Deletes the address and the key, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown stays.
