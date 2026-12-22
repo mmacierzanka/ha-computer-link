@@ -1,0 +1,46 @@
+[Unit]
+Description=Home Assistant PC agent
+Documentation=https://github.com/mmacierzanka/ha-pc-agent
+Wants=network-online.target
+After=network-online.target dbus.service systemd-logind.service
+
+[Service]
+ExecStart=/usr/bin/ha-pc-agentd
+User=ha-pc-agent
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# The socket is open to every local user on purpose: the daemon checks who connects.
+RuntimeDirectory=ha-pc-agent
+RuntimeDirectoryMode=0755
+StateDirectory=ha-pc-agent
+StateDirectoryMode=0700
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Certificates may live in any directory the account can read.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# No ProtectHostname: it would hide later hostname changes.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

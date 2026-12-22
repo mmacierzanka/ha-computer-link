@@ -1,0 +1,9 @@
+// Lets the agent schedule a power-off while users are logged in.
+// power-off-ignore-inhibit is left out on purpose.
+polkit.addRule(function (action, subject) {
+    if (subject.user === "ha-pc-agent" &&
+        (action.id === "org.freedesktop.login1.power-off" ||
+         action.id === "org.freedesktop.login1.power-off-multiple-sessions")) {
+        return polkit.Result.YES;
+    }
+});
