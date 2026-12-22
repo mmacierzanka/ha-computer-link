@@ -66,6 +66,8 @@ Within a version changes are only additive:
 
 **`agent_id`** tells whether a computer is already known, also after its MAC address or host name has changed or the agent has been reinstalled. It is the lowercase hex HMAC-SHA256 with the 16 bytes of `/etc/machine-id` as the key and `ha-computer-link` as the message, because the machine ID itself shouldn't leave the computer. For Home Assistant it is an opaque string and the unique ID of the config entry. A clone of the disk has the same one, so it needs its own `/etc/machine-id` and a restart of the service before it is paired.
 
+The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key without connecting and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
+
 Home Assistant checks the request in this order. Only step 3 counts as a wrong code, and only success uses the code up.
 
 1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`.
@@ -83,8 +85,10 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 
 **When the key becomes valid**
 
-- *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result, and an open reauthentication of that entry ends.
-- *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. If the flow is removed before, the key is dropped.
+- *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result. Any other open reauthentication of that entry ends at once.
+- *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. It must take effect only once, even if both run it at the same moment. If the flow is removed before, the key is dropped.
+
+A reauthentication whose own code was used is finished by the integration after the same 10 seconds, so that Home Assistant doesn't keep asking for it.
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
@@ -208,7 +212,7 @@ When only the service stops, e.g. for an update, it closes the connection with `
 - **Sleep.** The agent holds a logind delay inhibitor for `sleep`. On `PrepareForSleep(true)` it sends `bye`, closes the connection and releases the inhibitor within 2 seconds. On `PrepareForSleep(false)` it opens a new connection.
 - **Sleep or a freeze without that signal.** Before every command and every ping of its own the agent drops the connection and opens a new one, without carrying out the command, when either is true:
   - `CLOCK_BOOTTIME` − `CLOCK_MONOTONIC` has grown by more than a second since connecting: the computer has slept.
-  - The last pong, or the opening of the connection, is more than 25 seconds ago by `CLOCK_BOOTTIME`: the service was frozen.
+  - The last answered ping was sent, or the connection opened, more than 25 seconds ago by `CLOCK_BOOTTIME`: the service was frozen. The time of reading the pong doesn't count, because it may have waited in the buffer.
 - The agent closes the old connection before it opens another and carries out nothing more from the old one.
 
 A command can therefore be at most about 25 seconds late, after a short network failure or freeze. The only exception is a paused virtual machine whose clock stops too: it can't notice the pause.
@@ -231,7 +235,7 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 | Binary sensor **Connectivity** | on when connected, also during a countdown | – |
 | Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
 | Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
-| Sensor **Scheduled shutdown** | `shutdown.at`, unknown when there is none or no connection | – |
+| Sensor **Scheduled shutdown** | `shutdown.at`, unknown when there is none or when disconnected | – |
 
 All but **Cancel shutdown** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
 
@@ -291,7 +295,7 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | `certificate_name` | agent | normal | issued for a different name than the one in the address |
 | `not_https` | agent | normal | `https://` was entered, but the server doesn't speak TLS or the handshake failed |
 | `redirected` | agent | normal | the address answers with a redirect (3xx): enter the final one, often with `https://` |
-| `integration_not_found` | agent | normal | 404: the integration isn't installed, all its computers are disabled, Home Assistant is starting, or the address is wrong |
+| `integration_not_found` | agent | normal | 404: the integration isn't installed, all its computers are disabled or removed, Home Assistant is starting, or the address is wrong |
 | `address_blocked` | agent | normal | 403: Home Assistant (`ip_bans.yaml`) or a proxy blocks this computer |
 | `unexpected_response` | agent | normal | anything else that isn't Home Assistant with the integration |
 
