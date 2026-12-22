@@ -1,27 +1,22 @@
 #include "settingswindow.h"
 
-#include "agentclient.h"
+#include "pairingdialog.h"
 
-#include <QAccessible>
 #include <QApplication>
-#include <QCheckBox>
 #include <QClipboard>
 #include <QDialogButtonBox>
-#include <QFileDialog>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QMimeData>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QSpinBox>
-#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 
@@ -30,18 +25,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-QLabel *createValueLabel()
-{
-    auto *label = new QLabel;
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    QSizePolicy policy = label->sizePolicy(); // keeps the height-for-width flag
-    policy.setHorizontalPolicy(QSizePolicy::Expanding);
-    label->setSizePolicy(policy);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    return label;
-}
-
 QHBoxLayout *createRow(QWidget *value, QWidget *button)
 {
     auto *row = new QHBoxLayout;
@@ -73,13 +56,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 {
     setWindowTitle(tr("Settings"));
 
-    m_messageIcon = new QLabel;
-    m_message = createValueLabel();
-    m_messageArea = new QWidget;
-    auto *messageRow = new QHBoxLayout(m_messageArea);
-    messageRow->setContentsMargins({});
-    messageRow->addWidget(m_messageIcon, 0, Qt::AlignTop);
-    messageRow->addWidget(m_message, 1);
+    m_message = new MessageArea;
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close);
     m_apply = buttons->button(QDialogButtonBox::Apply);
@@ -88,7 +65,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     m_tabs = new QTabWidget;
-    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection(), createHttpsSection()}),
+    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createWakeOnLanSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], tr("&Power"));
@@ -104,7 +81,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_tabs, 1);
-    layout->addWidget(m_messageArea);
+    layout->addWidget(m_message);
     layout->addWidget(buttons);
     m_apply->setDefault(true); // works only once the button is in the window
 
@@ -156,15 +133,30 @@ QWidget *SettingsWindow::createServiceSection()
 QWidget *SettingsWindow::createHomeAssistantSection()
 {
     auto *section = new QGroupBox(tr("Home Assistant"));
-    m_lastContact = createValueLabel();
-    m_port = createValueLabel();
-    m_tokenState = createValueLabel();
-    m_newToken = new QPushButton(tr("&New token…"));
-    connect(m_newToken, &QPushButton::clicked, this, &SettingsWindow::createToken);
-    auto *form = createForm(section);
-    form->addRow(tr("Last contact:"), m_lastContact);
-    form->addRow(tr("Network port:"), m_port);
-    addRow(form, tr("Token:"), m_tokenState, m_newToken);
+    m_connection = createValueLabel();
+    m_connectionError = createValueLabel();
+    // Not a label, so that a long address doesn't widen the window and the keyboard can reach it.
+    m_address = new QLineEdit;
+    m_address->setReadOnly(true);
+    m_address->setFrame(false);
+    QPalette palette;
+    palette.setBrush(QPalette::Base, Qt::transparent); // looks like text, not like a field to fill in
+    m_address->setPalette(palette);
+    m_unencrypted = new MessageArea;
+    m_pair = new QPushButton;
+    connect(m_pair, &QPushButton::clicked, this, &SettingsWindow::openPairing);
+    m_disconnect = new QPushButton(tr("&Disconnect…"));
+    connect(m_disconnect, &QPushButton::clicked, this, &SettingsWindow::disconnectFromHomeAssistant);
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    buttons->addWidget(m_pair);
+    buttons->addWidget(m_disconnect);
+    m_homeAssistantForm = createForm(section);
+    m_homeAssistantForm->addRow(tr("State:"), m_connection);
+    m_homeAssistantForm->addRow(tr("Last error:"), m_connectionError);
+    m_homeAssistantForm->addRow(tr("Address:"), m_address);
+    m_homeAssistantForm->addRow(m_unencrypted);
+    m_homeAssistantForm->addRow(buttons);
     return section;
 }
 
@@ -203,33 +195,6 @@ QWidget *SettingsWindow::createWakeOnLanSection()
     return section;
 }
 
-QWidget *SettingsWindow::createHttpsSection()
-{
-    auto *section = new QGroupBox(tr("HTTPS"));
-    m_https = new QCheckBox(tr("&Use HTTPS for Home Assistant"));
-    connect(m_https, &QCheckBox::toggled, this, &SettingsWindow::updateButtons);
-    auto *form = createForm(section);
-    form->addRow(m_https);
-
-    const auto addFile = [this, form](const QString &label, const QString &title, QLineEdit *&path,
-                                      QPushButton *&browse) {
-        path = new QLineEdit;
-        connect(path, &QLineEdit::textChanged, this, &SettingsWindow::updateButtons);
-        browse = new QPushButton(tr("Browse…"));
-        browse->setAccessibleName(title);
-        connect(browse, &QPushButton::clicked, this, [this, title, field = path] {
-            const QString file = QFileDialog::getOpenFileName(this, title, field->text(),
-                                                              tr("PEM files (*.pem *.crt *.cer *.key);;All files (*)"));
-            if (!file.isEmpty())
-                field->setText(file);
-        });
-        addRow(form, label, path, browse);
-    };
-    addFile(tr("C&ertificate:"), tr("Choose the certificate file"), m_certificate, m_browseCertificate);
-    addFile(tr("&Key:"), tr("Choose the key file"), m_key, m_browseKey);
-    return section;
-}
-
 void SettingsWindow::present()
 {
     setWindowState(windowState() & ~Qt::WindowMinimized);
@@ -251,7 +216,7 @@ void SettingsWindow::showEvent(QShowEvent *event)
     fillFields(m_settings, false);
     clearMessage();
     m_enableFocused = false;
-    m_tokenFocused = false;
+    m_pairFocused = false;
     m_close->setFocus(); // not on the first button, which disables the service
     m_wasConnected = false; // loads the settings again
     updateState();
@@ -304,6 +269,7 @@ void SettingsWindow::updateState()
     if (!isVisible())
         return;
     const bool connected = m_client->isConnected();
+    const bool wasConnected = m_wasConnected;
     if (connected && !m_wasConnected)
         loadSettings();
     m_wasConnected = connected;
@@ -324,8 +290,29 @@ void SettingsWindow::updateState()
     const QJsonObject &status = m_client->status();
     const QJsonObject network = connected ? status[u"network"].toObject() : QJsonObject();
     const QString unavailable = tr("Unknown while the service isn't running");
-    m_port->setText(connected ? Texts::networkPort(status) : unavailable);
-    m_tokenState->setText(connected ? Texts::token(status) : unavailable);
+    const QJsonObject homeAssistant = connected ? status[u"home_assistant"].toObject() : QJsonObject();
+    const QString connection = connected ? Texts::connection(homeAssistant) : unavailable;
+    const QJsonValue problem = homeAssistant[u"error"];
+    const QString error =
+        problem.isObject() ? Texts::error(problem[u"code"].toString(), problem[u"message"].toString()) : QString();
+    const bool isNews = connection != m_connection->text() || error != m_connectionError->text();
+    m_connection->setText(connection);
+    m_connectionError->setText(error);
+    m_homeAssistantForm->setRowVisible(m_connectionError, !error.isEmpty());
+    if (isNews && connected && wasConnected)
+        announce(m_connection, connection + u' ' + error);
+    const QString url = homeAssistant[u"url"].toString();
+    if (url != m_address->text()) {
+        m_address->setText(url);
+        m_address->setCursorPosition(0);
+    }
+    m_homeAssistantForm->setRowVisible(m_address, !url.isEmpty());
+    if (!Texts::isUnencrypted(url))
+        m_unencrypted->clear();
+    else if (m_unencrypted->text().isEmpty())
+        m_unencrypted->showMessage(MessageArea::Warning, Texts::unencrypted());
+    m_pair->setText(url.isEmpty() ? tr("Pai&r…") : tr("Pai&r again…"));
+    m_disconnect->setVisible(!url.isEmpty());
     m_wakeOnLan->setText(connected ? Texts::wakeOnLan(status) : unavailable);
     m_interface->setText(network[u"interface"].toString(tr("–")));
     m_mac->setText(network[u"mac"].toString(tr("–")));
@@ -348,10 +335,8 @@ void SettingsWindow::updateTimes()
     const bool connected = m_client->isConnected();
     const QDateTime now = QDateTime::currentDateTimeUtc();
     const QDateTime at = m_client->shutdownAt();
-    const QString unavailable = tr("Unknown while the service isn't running");
-    m_lastContact->setText(connected ? Texts::lastContact(m_client->status(), now) : unavailable);
     if (!connected)
-        m_pending->setText(unavailable);
+        m_pending->setText(tr("Unknown while the service isn't running"));
     else
         m_pending->setText(at.isValid() ? Texts::countdown(at, now) : tr("None"));
 }
@@ -361,13 +346,11 @@ void SettingsWindow::updateButtons()
     const bool connected = m_client->isConnected();
     const bool editable = connected && !m_waiting && !m_settings.isEmpty();
     m_serviceButton->setEnabled(!m_waiting);
-    m_newToken->setEnabled(connected && !m_waiting);
+    m_pair->setEnabled(connected && !m_waiting);
+    m_disconnect->setEnabled(connected && !m_waiting);
     m_cancel->setEnabled(connected && m_client->shutdownAt().isValid());
     m_copyMac->setEnabled(connected && m_client->status()[u"network"].isObject());
     m_delay->setEnabled(editable);
-    m_https->setEnabled(editable);
-    for (QWidget *widget : std::initializer_list<QWidget *>{m_certificate, m_browseCertificate, m_key, m_browseKey})
-        widget->setEnabled(editable && m_https->isChecked());
     m_apply->setEnabled(editable && !changes().isEmpty());
 }
 
@@ -379,49 +362,30 @@ void SettingsWindow::focusNextStep()
         if (!m_enableFocused)
             m_serviceButton->setFocus();
         m_enableFocused = true;
-    } else if (m_client->isConnected() && !m_client->status()[u"token"][u"configured"].toBool() && !m_tokenFocused) {
-        m_tokenFocused = true;
-        m_newToken->setFocus();
-        showMessage(MessageKind::Information, tr("Next step: create a token and enter it in Home Assistant."));
+    } else if (m_client->isConnected() && !m_client->status()[u"home_assistant"][u"url"].isString() && !m_pairFocused) {
+        m_pairFocused = true;
+        m_pair->setFocus();
+        showMessage(MessageArea::Information, tr("Next step: pair this computer with Home Assistant."));
     }
 }
 
-// Brings up the rejected field when it is in the other tab.
-void SettingsWindow::showField(const QString &errorCode)
+void SettingsWindow::showMessage(MessageArea::Kind kind, const QString &text)
 {
-    QWidget *field = nullptr;
-    if (errorCode == u"invalid_delay")
-        field = m_delay;
-    else if (errorCode == u"key_unreadable")
-        field = m_key;
-    else if (errorCode.startsWith(u"certificate_") || errorCode == u"key_mismatch")
-        field = m_certificate;
-    if (!field || field->isVisible())
-        return;
-    m_tabs->setCurrentIndex(field == m_delay ? Power : General);
-    field->setFocus();
+    m_message->showMessage(kind, text);
 }
 
-void SettingsWindow::showMessage(MessageKind kind, const QString &text)
+void SettingsWindow::showRequestError(const AgentClient::Reply &reply)
 {
-    const auto icon =
-        kind == MessageKind::Information ? QStyle::SP_MessageBoxInformation : QStyle::SP_MessageBoxWarning;
-    const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
-    m_messageIcon->setPixmap(style()->standardIcon(icon).pixmap(size));
-    m_message->setText(text);
-    m_messageArea->show();
-    QAccessibleAnnouncementEvent announcement(m_message, text);
-    QAccessible::updateAccessibility(&announcement);
+    showMessage(reply.status == 403 ? MessageArea::Information : MessageArea::Warning,
+                Texts::requestError(reply.status, reply.body));
 }
 
 void SettingsWindow::clearMessage()
 {
-    if (m_waiting) {
-        showMessage(MessageKind::Information, tr("Waiting for authorization…"));
-    } else {
+    if (m_waiting)
+        showMessage(MessageArea::Information, Texts::waiting());
+    else
         m_message->clear();
-        m_messageArea->hide();
-    }
 }
 
 void SettingsWindow::startWaiting()
@@ -447,7 +411,7 @@ void SettingsWindow::changeService()
     const auto done = [this](const QDBusError &error) {
         finishWaiting();
         if (error.isValid())
-            showMessage(error.type() == QDBusError::AccessDenied ? MessageKind::Information : MessageKind::Warning,
+            showMessage(error.type() == QDBusError::AccessDenied ? MessageArea::Information : MessageArea::Warning,
                         error.message());
     };
     const ServiceAction action = m_action;
@@ -465,79 +429,67 @@ void SettingsWindow::cancelShutdown()
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
         // Something else may have cancelled it in the meantime.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            showMessage(MessageKind::Warning, Texts::cancelFailed());
+            showMessage(MessageArea::Warning, Texts::cancelFailed());
     });
 }
 
-void SettingsWindow::createToken()
+void SettingsWindow::openPairing()
 {
-    if (m_client->status()[u"token"][u"configured"].toBool()) {
-        QMessageBox question(QMessageBox::Warning, tr("New token"), tr("Replace the current token?"),
-                             QMessageBox::Cancel, this);
-        question.setInformativeText(
-            tr("The current token stops working immediately. Home Assistant can't reach this computer until you enter "
-               "the new one there."));
-        const auto *replace = question.addButton(tr("&Replace token"), QMessageBox::AcceptRole);
-        question.setDefaultButton(QMessageBox::Cancel);
-        question.exec();
-        if (question.clickedButton() != replace)
-            return;
-    }
+    m_pairing = new PairingDialog(m_client->status()[u"home_assistant"][u"url"].toString(), this);
+    m_pairing->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_pairing, &PairingDialog::submitted, this, &SettingsWindow::pair);
+    m_pairing->open();
+}
+
+void SettingsWindow::pair(const QString &url, const QString &code)
+{
     startWaiting();
-    m_client->createToken([this](const AgentClient::Reply &reply) {
+    m_client->pair(url, code, [this](const AgentClient::Reply &reply) {
         finishWaiting();
-        if (reply.ok())
-            showToken(reply.body[u"token"].toString());
-        else
-            showMessage(reply.status == 403 ? MessageKind::Information : MessageKind::Warning,
-                        Texts::requestError(reply.status, reply.body));
+        if (reply.ok()) {
+            if (m_pairing)
+                m_pairing->accept();
+            showMessage(MessageArea::Information, tr("Paired with Home Assistant."));
+        } else if (m_pairing) {
+            m_pairing->showError(reply.body[u"error"][u"code"].toString(),
+                                 Texts::requestError(reply.status, reply.body));
+        } else { // closed by the user in the meantime
+            showRequestError(reply);
+        }
     });
 }
 
-void SettingsWindow::showToken(const QString &token)
+void SettingsWindow::disconnectFromHomeAssistant()
 {
-    auto *dialog = new QDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(tr("New token"));
-
-    auto *field = new QLineEdit(token);
-    field->setReadOnly(true);
-    field->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    field->setMinimumWidth(field->fontMetrics().horizontalAdvance(token) + 24);
-    field->setCursorPosition(0);
-    auto *label = new QLabel(tr("&Token for Home Assistant:"));
-    label->setBuddy(field);
-    auto *copy = new QPushButton(tr("C&opy"));
-    copy->setAccessibleName(tr("Copy the token"));
-    connect(copy, &QPushButton::clicked, dialog, [token] {
-        auto *clip = new QMimeData;
-        clip->setText(token);
-        // Keeps the token out of the clipboard history.
-        clip->setData(u"x-kde-passwordManagerHint"_s, "secret");
-        QApplication::clipboard()->setMimeData(clip);
+    QMessageBox question(QMessageBox::Warning, tr("Disconnect"), tr("Disconnect from Home Assistant?"),
+                         QMessageBox::Cancel, this);
+    question.setInformativeText(
+        tr("Home Assistant won't be able to shut down this computer. Connecting again needs a new code."));
+    const auto *confirm = question.addButton(tr("&Disconnect"), QMessageBox::AcceptRole);
+    question.setDefaultButton(QMessageBox::Cancel);
+    question.exec();
+    if (question.clickedButton() != confirm)
+        return;
+    startWaiting();
+    m_client->unpair([this](const AgentClient::Reply &reply) {
+        if (reply.ok())
+            m_pairFocused = true; // the user has just decided against it
+        finishWaiting();
+        if (!reply.ok()) {
+            showRequestError(reply);
+            return;
+        }
+        if (m_pair->isVisible())
+            m_pair->setFocus(); // the other button disappears
+        showMessage(MessageArea::Information, tr("Disconnected from Home Assistant."));
     });
-    auto *note = new QLabel(tr("Copy it now, it won't be shown again."));
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-
-    auto *layout = new QVBoxLayout(dialog);
-    layout->addWidget(label);
-    layout->addLayout(createRow(field, copy));
-    layout->addWidget(note);
-    layout->addWidget(buttons);
-
-    // The window may have been closed while waiting for the authorization.
-    if (!isVisible())
-        present();
-    copy->setFocus();
-    dialog->open();
 }
 
 void SettingsWindow::loadSettings()
 {
     m_client->loadSettings([this](const AgentClient::Reply &reply) {
         if (!reply.ok()) {
-            showMessage(MessageKind::Warning, Texts::requestError(reply.status, reply.body));
+            showRequestError(reply);
             return;
         }
         fillFields(reply.body, true);
@@ -548,65 +500,35 @@ void SettingsWindow::loadSettings()
 void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
-    const QJsonObject &current = m_settings; // reading a non-const object by key would add the key
-    const QJsonValue oldHttps = old[u"https"];
-    const QJsonValue https = current[u"https"];
-    const bool all = !keepEdits || old.isEmpty();
-    if (all || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
-        m_delay->setValue(current[u"shutdown_delay_seconds"].toInt());
-    if (all || m_https->isChecked() == oldHttps[u"enabled"].toBool())
-        m_https->setChecked(https[u"enabled"].toBool());
-    if (all || m_certificate->text() == oldHttps[u"cert_file"].toString())
-        m_certificate->setText(https[u"cert_file"].toString());
-    if (all || m_key->text() == oldHttps[u"key_file"].toString())
-        m_key->setText(https[u"key_file"].toString());
+    if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
+        m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
 }
 
 QJsonObject SettingsWindow::changes() const
 {
-    QJsonObject result;
-    if (m_settings.isEmpty())
-        return result;
-    if (m_delay->value() != m_settings[u"shutdown_delay_seconds"].toInt())
-        result[u"shutdown_delay_seconds"] = m_delay->value();
-    // Field by field, because the daemon may know more fields than this application.
-    // The paths can't be edited while HTTPS is off, so they aren't sent then.
-    const QJsonValue current = m_settings[u"https"];
-    QJsonObject https;
-    if (m_https->isChecked() != current[u"enabled"].toBool())
-        https[u"enabled"] = m_https->isChecked();
-    if (m_https->isChecked() && m_certificate->text() != current[u"cert_file"].toString())
-        https[u"cert_file"] = m_certificate->text();
-    if (m_https->isChecked() && m_key->text() != current[u"key_file"].toString())
-        https[u"key_file"] = m_key->text();
-    if (!https.isEmpty())
-        result[u"https"] = https;
-    return result;
+    if (m_settings.isEmpty() || m_delay->value() == m_settings[u"shutdown_delay_seconds"].toInt())
+        return {};
+    return {{u"shutdown_delay_seconds"_s, m_delay->value()}};
 }
 
 void SettingsWindow::applyChanges()
 {
-    const bool hadHttps = m_settings[u"https"][u"enabled"].toBool();
     startWaiting();
-    m_client->changeSettings(changes(), [this, hadHttps](const AgentClient::Reply &reply) {
+    m_client->changeSettings(changes(), [this](const AgentClient::Reply &reply) {
         if (reply.ok())
             fillFields(reply.body, false);
         finishWaiting();
-        if (!reply.ok()) {
-            showField(reply.body[u"error"][u"code"].toString());
-            showMessage(reply.status == 403 ? MessageKind::Information : MessageKind::Warning,
-                        Texts::requestError(reply.status, reply.body));
-            layout()->activate(); // the message has just taken some of the height
-            m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(focusWidget());
+        if (reply.ok()) {
+            showMessage(MessageArea::Information, tr("Saved."));
             return;
         }
-        const bool hasHttps = m_settings[u"https"][u"enabled"].toBool();
-        if (hasHttps == hadHttps) {
-            showMessage(MessageKind::Information, tr("Saved."));
-            return;
+        // Brings up the rejected field when it is in the other tab.
+        if (reply.body[u"error"][u"code"].toString() == u"invalid_delay" && !m_delay->isVisible()) {
+            m_tabs->setCurrentIndex(Power);
+            m_delay->setFocus();
         }
-        showMessage(MessageKind::Information,
-                    hasHttps ? tr("Saved. Now turn HTTPS on for this computer in Home Assistant too.")
-                             : tr("Saved. Now turn HTTPS off for this computer in Home Assistant too."));
+        showRequestError(reply);
+        layout()->activate(); // the message has just taken some of the height
+        m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(focusWidget());
     });
 }

@@ -48,7 +48,7 @@ int main(int argc, char *argv[])
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setDesktopFileName(QStringLiteral(APP_ID));
     QApplication::setWindowIcon(QIcon(u":/icons/%1.svg"_s.arg(QStringLiteral(APP_ID))));
-    // The tray icon outlives the window and background jobs, e.g. of the file dialog.
+    // The tray icon outlives the window and background jobs.
     QApplication::setQuitOnLastWindowClosed(false);
     QApplication::setQuitLockEnabled(false);
 

@@ -8,7 +8,6 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr auto WakeOnLanUrl = "https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install.md#wake-on-lan";
-constexpr auto TlsDirectory = "/etc/ha-computer-link/tls/";
 }
 
 ServiceView Texts::service(const ServiceInfo &info, bool connected)
@@ -50,32 +49,25 @@ QString Texts::failure(const ServiceInfo &info)
     return tr("%1 Details: journalctl -u ha-computer-linkd").arg(reason);
 }
 
-QString Texts::lastContact(const QJsonObject &status, const QDateTime &now)
+QString Texts::connection(const QJsonObject &homeAssistant)
 {
-    const QDateTime last = QDateTime::fromString(status[u"last_contact"].toString(), Qt::ISODate);
-    if (!last.isValid())
-        return tr("Never since the service started. If Home Assistant is already set up, check the firewall of this "
-                  "computer and the token.");
-    const qint64 seconds = qMax(0, last.secsTo(now));
-    if (seconds < 60)
-        return tr("%1 s ago").arg(seconds);
-    if (seconds < 60 * 60)
-        return tr("%1 min ago").arg(seconds / 60);
-    if (seconds < 24 * 60 * 60)
-        return tr("%1 h ago").arg(seconds / (60 * 60));
-    return QLocale().toString(last.toLocalTime(), QLocale::ShortFormat);
+    if (!homeAssistant[u"url"].isString())
+        return tr("Not paired");
+    if (homeAssistant[u"state"].toString() != u"connected")
+        return homeAssistant[u"error"].isObject() ? tr("Not connected. Trying again…") : tr("Connecting…");
+    const QDateTime since = QDateTime::fromString(homeAssistant[u"since"].toString(), Qt::ISODate).toLocalTime();
+    return tr("Connected since %1").arg(QLocale().toString(since, QLocale::ShortFormat));
 }
 
-QString Texts::networkPort(const QJsonObject &status)
+bool Texts::isUnencrypted(const QString &url)
 {
-    const QJsonObject listener = status[u"listener"].toObject();
-    const int port = listener[u"port"].toInt();
-    const QJsonObject problem = listener[u"error"].toObject();
-    if (!problem.isEmpty())
-        return tr("%1 is closed. %2")
-            .arg(port)
-            .arg(error(problem[u"code"].toString(), problem[u"message"].toString()));
-    return listener[u"https"].toBool() ? tr("%1, HTTPS").arg(port) : tr("%1, HTTP").arg(port);
+    return url.trimmed().startsWith(u"http://", Qt::CaseInsensitive);
+}
+
+QString Texts::unencrypted()
+{
+    return tr("Warning: an address with http:// isn't encrypted. Others on the network could take over the connection "
+              "and shut down this computer. Use https:// if you can.");
 }
 
 QString Texts::wakeOnLan(const QJsonObject &status)
@@ -95,15 +87,6 @@ QString Texts::wakeOnLan(const QJsonObject &status)
     if (network[u"type"].toString() == u"wifi")
         text += u"<br>"_s + tr("This is a Wi-Fi connection. Waking up usually needs a cable.");
     return text;
-}
-
-QString Texts::token(const QJsonObject &status)
-{
-    const QJsonObject token = status[u"token"].toObject();
-    if (!token[u"configured"].toBool())
-        return tr("Not created yet. Home Assistant needs one to connect.");
-    const QDateTime created = QDateTime::fromString(token[u"created_at"].toString(), Qt::ISODate).toLocalTime();
-    return tr("Created on %1").arg(QLocale().toString(created, QLocale::ShortFormat));
 }
 
 QString Texts::shutdownTime(const QDateTime &at)
@@ -146,25 +129,71 @@ QString Texts::shortCountdown(qint64 seconds)
 
 QString Texts::error(const QString &code, const QString &message)
 {
-    const QString readable = tr("The ha-computer-link account must be able to read it. Recommended directory: %1")
-                                 .arg(QString::fromLatin1(TlsDirectory));
     if (code == u"invalid_delay")
         return tr("The delay must be between 5 and 600 seconds.");
-    if (code == u"certificate_missing")
-        return tr("HTTPS needs both a certificate and a key file, each with its full path.");
-    if (code == u"certificate_unreadable")
-        return tr("The service can't read the certificate file. %1").arg(readable);
-    if (code == u"key_unreadable")
-        return tr("The service can't read the key file. %1").arg(readable);
-    if (code == u"certificate_invalid")
-        return tr("The certificate or the key is not a valid PEM file.");
-    if (code == u"key_mismatch")
-        return tr("The key doesn't belong to this certificate.");
+    if (code == u"invalid_url")
+        return tr("This address isn't valid. It starts with http:// or https:// and has no user name, “?” or “#”, for "
+                  "example https://ha.example.com.");
+    if (code == u"invalid_code")
+        return tr("This code is wrong, already used or expired. Check its 8 digits or get a new one in Home "
+                  "Assistant.");
+    if (code == u"already_paired")
+        return tr("This code is for another computer in Home Assistant, and this one is already there too. Get a code "
+                  "with Add integration or by reconfiguring this computer.");
+    if (code == u"invalid_request")
+        return tr("The request wasn't understood. Update HA Computer Link on this computer and in Home Assistant.");
+    if (code == u"invalid_key")
+        return tr("Home Assistant doesn't recognize this computer. It was removed there or paired again. Pair it once "
+                  "more.");
+    if (code == u"not_ready")
+        return tr("Home Assistant is still starting or finishing the pairing. If this doesn't go away, check that this "
+                  "computer isn't disabled there.");
+    if (code == u"agent_outdated")
+        return tr("This program is too old for Home Assistant. Update HA Computer Link on this computer.");
+    if (code == u"integration_outdated")
+        return tr("The integration in Home Assistant is too old for this program. Update HA Computer Link there.");
+    if (code == u"websocket_blocked")
+        return tr("A proxy in front of Home Assistant blocks the connection. Turn on WebSocket support in the proxy.");
+    if (code == u"replaced")
+        return tr("Another computer uses the same key, usually because its disk was cloned. Give one of them a new "
+                  "/etc/machine-id, restart its service and pair it.");
+    if (code == u"protocol_error")
+        return tr("Home Assistant and this computer didn't understand each other. If this doesn't go away, update HA "
+                  "Computer Link on both sides.");
+    if (code == u"connection_lost")
+        return tr("The connection was interrupted. If this doesn't go away, check the network and Home Assistant.");
+    if (code == u"cannot_resolve")
+        return tr("There is no server with this name. Check the address and the network connection.");
+    if (code == u"cannot_connect")
+        return tr("Home Assistant doesn't answer at this address. Check that it is running and that the address and the "
+                  "port are right.");
+    if (code == u"certificate_untrusted")
+        return tr("This computer doesn't trust the certificate of Home Assistant. Add the authority that issued it to "
+                  "the trusted ones in the system, then restart the service.");
     if (code == u"certificate_expired")
-        return tr("The certificate has expired or is not valid yet.");
-    if (code == u"listen_failed")
-        return tr("The service can't open it, another program may be using it.");
-    return message.isEmpty() ? tr("Unexpected error.") : tr("The service reported an error: %1").arg(message);
+        return tr("The certificate of Home Assistant has expired or isn't valid yet. Renew it, or correct the clock of "
+                  "this computer.");
+    if (code == u"certificate_name")
+        return tr("The certificate of Home Assistant is for another name. Pair with the address that the certificate "
+                  "was issued for.");
+    if (code == u"not_https")
+        return tr("The server doesn't answer over HTTPS. Check the port, and whether the address of Home Assistant "
+                  "starts with https:// in a browser.");
+    if (code == u"redirected")
+        return tr("This address leads to another one. Pair with the final address, often the same one with https://.");
+    if (code == u"integration_not_found")
+        return tr("There is no HA Computer Link integration at this address. Check the address and that the integration "
+                  "is installed and this computer is enabled in it. If Home Assistant is starting, wait a moment.");
+    if (code == u"address_blocked")
+        return tr("Home Assistant or a proxy blocks this computer. Check the file ip_bans.yaml in Home Assistant and "
+                  "the settings of the proxy.");
+    if (code == u"unexpected_response")
+        return tr("What answers at this address isn't Home Assistant. Check the address and the port.");
+    if (message.isEmpty())
+        return tr("Unexpected error.");
+    // The text may come from the server. Labels wrap only between words, so a long one gets invisible places to wrap.
+    static const QRegularExpression longWord(u"(\\S{30})"_s);
+    return tr("The service reported an error: %1").arg(QString(message).replace(longWord, u"\\1\u200b"_s));
 }
 
 QString Texts::requestError(int status, const QJsonObject &body)
@@ -175,6 +204,11 @@ QString Texts::requestError(int status, const QJsonObject &body)
         return notAuthorized();
     const QJsonValue problem = body[u"error"];
     return error(problem[u"code"].toString(), problem[u"message"].toString());
+}
+
+QString Texts::waiting()
+{
+    return tr("Waiting for authorization…");
 }
 
 QString Texts::notAuthorized()

@@ -21,11 +21,12 @@ class Texts
 public:
     static ServiceView service(const ServiceInfo &info, bool connected);
     static QString failure(const ServiceInfo &info);
-    static QString lastContact(const QJsonObject &status, const QDateTime &now);
-    static QString networkPort(const QJsonObject &status);
+    // For `home_assistant` of the status, without the error.
+    static QString connection(const QJsonObject &homeAssistant);
+    static bool isUnencrypted(const QString &url);
+    static QString unencrypted();
     // Rich text without any values from the daemon.
     static QString wakeOnLan(const QJsonObject &status);
-    static QString token(const QJsonObject &status);
     static QString shutdownTime(const QDateTime &at);
     static QString countdown(const QDateTime &at, const QDateTime &now);
     // Seconds up to the longest delay in the settings, minutes above.
@@ -36,6 +37,7 @@ public:
     static QString error(const QString &code, const QString &message);
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
+    static QString waiting();
     static QString notAuthorized();
     static QString serviceNotAuthorized();
     static QString cancelFailed();

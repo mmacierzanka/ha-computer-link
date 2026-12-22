@@ -92,14 +92,17 @@ public:
             answer(m_held, response);
     }
 
+    bool isHolding() const { return m_held; }
+
     qsizetype streams() const { return m_streams.size(); }
 
+    // The slashes are escaped, because moc would take // for a comment, even in a raw string.
     QJsonObject status = QJsonDocument::fromJson(R"({
-        "version": "0.1.0", "hostname": "my-pc", "shutdown": null,
+        "version": "0.2.0", "hostname": "my-pc", "shutdown": null,
         "network": {"interface": "eth0", "mac": "aa:bb:cc:dd:ee:ff", "type": "ethernet", "wake_on_lan": "enabled"},
-        "listener": {"port": 8127, "https": false, "error": null},
-        "token": {"configured": true, "created_at": "2026-12-22T18:00:00Z"},
-        "last_contact": null})").object();
+        "home_assistant": {"state": "connected", "since": "2026-12-22T18:00:00Z", "url": "https:\/\/ha.example.com",
+            "page_url": "https:\/\/ha.example.com/config/devices/device/0123456789abcdef0123456789abcdef",
+            "error": null}})").object();
     QMap<QString, Response> responses;
     bool sendFirstEvent = true;
     bool hold = false; // Leave everything except GET without an answer until release().
