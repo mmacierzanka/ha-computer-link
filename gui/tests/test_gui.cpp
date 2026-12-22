@@ -150,6 +150,18 @@ private Q_SLOTS:
         QTRY_VERIFY(client.isConnected());
     }
 
+    void connectsAfterManyFailedAttempts()
+    {
+        m_daemon->stop();
+        AgentClient client(socketPath());
+        for (int i = 0; i < 8; ++i) {
+            client.connectToAgent();
+            QTest::qWait(100);
+        }
+        m_daemon->start();
+        QTRY_VERIFY(client.isConnected());
+    }
+
     void reconnectsAfterSilence()
     {
         AgentClient client(socketPath(), 600ms);

@@ -33,6 +33,8 @@ QNetworkRequest AgentClient::makeRequest(const QString &path, std::chrono::milli
 {
     QNetworkRequest request(QUrl(u"unix+http://localhost"_s + path));
     request.setAttribute(QNetworkRequest::FullLocalServerNameAttribute, m_socketPath);
+    // Without this, Qt keeps the connections that failed and stops sending requests after six of them.
+    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
     request.setTransferTimeout(timeout);
     return request;
 }
