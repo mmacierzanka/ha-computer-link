@@ -26,6 +26,7 @@ Q_SIGNALS:
 private:
     void update();
     void updateNotification();
+    void notify(const QDateTime &at, qint64 seconds);
     void cancelShutdown();
     // Asks first, unless the service is off as well.
     void quit();

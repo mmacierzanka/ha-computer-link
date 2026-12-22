@@ -254,9 +254,55 @@ private Q_SLOTS:
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
         m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
-        QTRY_COMPARE(journal, QStringList{u"DELETE /v1/shutdown"_s});
+        QTRY_VERIFY(journal.contains(u"DELETE /v1/shutdown"));
         QTest::qWait(100);
         QVERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void notificationTellsTheDelay_data()
+    {
+        QTest::addColumn<int>("phase"); // milliseconds since the last whole second
+        QTest::addColumn<int>("seconds");
+        QTest::addColumn<int>("setting");
+        QTest::addColumn<QString>("text");
+        // The daemon rounds up, so between 60 and 61 seconds are left, less the time until the tray knows.
+        QTest::newRow("from Home Assistant") << 10 << 61 << 60 << u", in 60 s"_s;
+        QTest::newRow("from Home Assistant, later in the second") << 900 << 61 << 60 << u", in 60 s"_s;
+        QTest::newRow("from Home Assistant, late") << 100 << 60 << 60 << u", in 60 s"_s;
+        QTest::newRow("another delay") << 100 << 300 << 60 << u", in 300 s"_s;
+        QTest::newRow("no settings") << 100 << 30 << 0 << u", in 30 s"_s;
+        QTest::newRow("long") << 100 << 3600 << 60 << u", in 60 min"_s;
+    }
+
+    void notificationTellsTheDelay()
+    {
+        QFETCH(const int, phase);
+        QFETCH(const int, seconds);
+        QFETCH(const int, setting);
+        QFETCH(const QString, text);
+        if (setting)
+            m_daemon->responses[u"GET /v1/settings"_s] = {
+                200, "{\"shutdown_delay_seconds\":" + QByteArray::number(setting) + "}"};
+        else
+            m_daemon->responses.remove(u"GET /v1/settings"_s);
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait((1000 + phase - QTime::currentTime().msec()) % 1000);
+        m_daemon->setStatus(pending(seconds));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        const QString shown = m_notifications->visible.first().text;
+        QVERIFY2(shown.endsWith(text), qPrintable(shown));
+
+        // Only another time changes it.
+        QTest::qWait(1100);
+        QCOMPARE(m_notifications->shown, 1U);
+        QCOMPARE(m_notifications->visible.first().text, shown);
+        m_daemon->setStatus(pending(20));
+        QTRY_COMPARE(m_notifications->shown, 2U);
+        QVERIFY(m_notifications->visible.first().text.endsWith(u", in 20 s"));
     }
 
     void failedCancelIsReported()

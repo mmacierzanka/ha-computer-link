@@ -135,18 +135,31 @@ void Tray::updateNotification()
     if (at == m_notifiedAt)
         return;
     m_notifiedAt = at;
-    m_total = qMax(1, QDateTime::currentDateTimeUtc().secsTo(at));
+    const qint64 left = QDateTime::currentDateTimeUtc().msecsTo(at);
+    m_total = qMax(1, left / 1000);
     if (m_notification)
         m_notification->close();
     if (m_cancelFailed)
         m_cancelFailed->close();
     if (!at.isValid())
         return;
+    // The daemon rounds the time up to a whole second and it takes a while to get here, so the delay from the
+    // settings can't be told exactly from what is left. It may also have nothing to do with this shutdown.
+    m_client->loadSettings([this, at, left](const AgentClient::Reply &reply) {
+        const qint64 delay = reply.body[u"shutdown_delay_seconds"].toInt();
+        if (at == m_notifiedAt)
+            notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0));
+    });
+}
 
+void Tray::notify(const QDateTime &at, qint64 seconds)
+{
+    // Not updated every second: GNOME Shell would pop it up again each time and lose clicks on Cancel.
+    const QString in = seconds <= 600 ? tr("%1 s").arg(seconds) : tr("%1 min").arg(qRound64(seconds / 60.0));
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
     m_notification->setTitle(tr("This computer is about to shut down"));
-    m_notification->setText(tr("Shutdown at %1").arg(Texts::shutdownTime(at)));
+    m_notification->setText(tr("Shutdown at %1, in %2").arg(Texts::shutdownTime(at), in));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();
 }
