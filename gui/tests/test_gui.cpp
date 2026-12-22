@@ -424,9 +424,6 @@ private Q_SLOTS:
         QTRY_COMPARE(app.service.info().activeState, u"active"_s);
         quitAction(tray)->trigger();
         messageBox()->checkBox()->click();
-        m_systemd->setUnit(u"failed"_s, u"enabled"_s);
-        QTRY_VERIFY(shows(messageBox(), u"isn't running now"_s));
-        QVERIFY(messageBox()->checkBox()->isEnabled());
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(shows(messageBox(), u"unless you also"_s));
         m_daemon->stop(); // logind counts down without the service too
@@ -434,6 +431,9 @@ private Q_SLOTS:
         QVERIFY(shows(messageBox(), u"will still shut down"_s));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         m_daemon->start();
+        m_systemd->setUnit(u"failed"_s, u"enabled"_s);
+        QTRY_VERIFY(shows(messageBox(), u"isn't running now"_s));
+        QVERIFY(messageBox()->checkBox()->isEnabled());
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"The service is disabled"_s));
         QVERIFY(!messageBox()->checkBox()->isEnabled());
