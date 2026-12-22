@@ -90,6 +90,7 @@ private Q_SLOTS:
         m_daemon->responses = {{u"GET /v1/settings"_s, {200, Settings}}, {u"DELETE /v1/shutdown"_s, {204, {}}}};
         m_systemd->setUnit(u"active"_s, u"enabled"_s);
         m_systemd->refuse.clear();
+        m_systemd->hold = false;
         m_notifications->visible.clear();
         m_notifications->shown = 0;
         journal.clear();
@@ -815,6 +816,74 @@ private Q_SLOTS:
 
         first.start(QStringLiteral(TRAY_BINARY), {});
         QTRY_COMPARE(journal.size(), 2);
+        first.terminate();
+        QVERIFY(first.waitForFinished());
+    }
+
+    void backgroundFollowsTheService_data()
+    {
+        QTest::addColumn<QString>("load");
+        QTest::addColumn<QString>("active");
+        QTest::addColumn<QString>("unitFile");
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("disabled") << u"loaded"_s << u"inactive"_s << u"disabled"_s << false;
+        QTest::newRow("failed once, disabled") << u"loaded"_s << u"failed"_s << u"disabled"_s << false;
+        QTest::newRow("masked") << u"masked"_s << u"inactive"_s << u"masked"_s << false;
+        QTest::newRow("not installed") << u"not-found"_s << u"inactive"_s << QString() << false;
+        QTest::newRow("enabled, failed") << u"loaded"_s << u"failed"_s << u"enabled"_s << true;
+        QTest::newRow("enabled, stopped") << u"loaded"_s << u"inactive"_s << u"enabled"_s << true;
+        QTest::newRow("enabled until a restart") << u"loaded"_s << u"inactive"_s << u"enabled-runtime"_s << true;
+        QTest::newRow("disabled, running") << u"loaded"_s << u"active"_s << u"disabled"_s << true;
+        QTest::newRow("no answer") << QString() << QString() << QString() << true;
+    }
+
+    void backgroundFollowsTheService()
+    {
+        QFETCH(const QString, load);
+        QFETCH(const QString, active);
+        QFETCH(const QString, unitFile);
+        QFETCH(const bool, stays);
+        m_systemd->setUnit(active, unitFile, load);
+        if (load.isEmpty())
+            m_systemd->refuse = u"LoadUnit"_s;
+        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        QProcess tray;
+        tray.setProcessChannelMode(QProcess::ForwardedChannels);
+        tray.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
+        if (stays) {
+            QTRY_COMPARE(m_daemon->streams(), 1);
+            QTest::qWait(300);
+            QCOMPARE(tray.state(), QProcess::Running);
+            tray.terminate();
+            QVERIFY(tray.waitForFinished());
+        } else {
+            QTRY_COMPARE(tray.state(), QProcess::NotRunning);
+            QCOMPARE(tray.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(tray.exitCode(), 0);
+            QCOMPARE(m_daemon->streams(), 0);
+        }
+    }
+
+    void launchWhileBackgroundIsDeciding()
+    {
+        m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
+        m_systemd->hold = true;
+        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        QProcess first;
+        first.setProcessChannelMode(QProcess::ForwardedChannels);
+        first.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
+        QTRY_VERIFY(m_systemd->isHolding());
+        QCOMPARE(m_daemon->streams(), 0);
+
+        QProcess second;
+        second.start(QStringLiteral(TRAY_BINARY), {});
+        QTRY_COMPARE(second.state(), QProcess::NotRunning);
+        QCOMPARE(second.exitCode(), 0);
+        QTRY_COMPARE(journal, QStringList{u"GET /v1/settings"_s});
+
+        m_systemd->release();
+        QTest::qWait(300);
+        QCOMPARE(first.state(), QProcess::Running);
         first.terminate();
         QVERIFY(first.waitForFinished());
     }

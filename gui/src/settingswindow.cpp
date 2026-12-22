@@ -124,7 +124,11 @@ QWidget *SettingsWindow::createServiceSection()
     m_serviceState = createValueLabel();
     m_serviceButton = new QPushButton;
     connect(m_serviceButton, &QPushButton::clicked, this, &SettingsWindow::changeService);
-    addRow(createForm(section), tr("State:"), m_serviceState, m_serviceButton);
+    auto *note = createValueLabel();
+    note->setText(tr("Once enabled, the service starts with the computer and the tray icon appears after you log in."));
+    auto *form = createForm(section);
+    addRow(form, tr("State:"), m_serviceState, m_serviceButton);
+    form->addRow(note);
     return section;
 }
 
