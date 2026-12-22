@@ -17,6 +17,9 @@ struct ServiceInfo {
     QString unitFileState;
     QString result;
     int exitStatus = 0;
+
+    // Neither enabled nor running means not in use. When systemd doesn't tell, assume that it is.
+    bool inUse() const;
 };
 
 // Reads and changes the state of the system service over the systemd D-Bus API.

@@ -33,5 +33,6 @@ public:
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
     static QString notAuthorized();
+    static QString serviceNotAuthorized();
     static QString cancelFailed();
 };

@@ -70,6 +70,8 @@ With the GUI: start **HA PC Agent** from the application menu, enable the servic
 
 From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
 
+**Quit** in the menu of the tray icon closes only the GUI. The service stays on, so Home Assistant can still shut down the computer, but without a notification. To turn off both, select **Also disable the service** in the question that appears.
+
 If KDE Plasma shows no tray icon after an installation from source, log out and in again: a running panel may not find newly installed icons.
 
 Without the GUI, enable the service:

@@ -1,28 +1,60 @@
 #include "tray.h"
 
 #include "agentclient.h"
+#include "servicecontrol.h"
 #include "texts.h"
 
 #include <KNotification>
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QMessageBox>
+#include <QPushButton>
 
 using namespace Qt::StringLiterals;
 
-Tray::Tray(AgentClient *client, QObject *parent)
+namespace
+{
+// Not modal, because a modal dialog would keep the settings window from closing at logout.
+QMessageBox *createDialog(QMessageBox::Icon icon, const QString &text, QMessageBox::StandardButton button)
+{
+    auto *dialog = new QMessageBox(icon, Tray::tr("Quit"), text, button);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setModal(false);
+    // The dialogs of some desktops don't follow later changes of the text and the checkbox.
+    dialog->setOption(QMessageBox::Option::DontUseNativeDialog);
+    return dialog;
+}
+
+void present(QWidget *dialog)
+{
+    // Another open dialog, e.g. of the settings window, blocks one that isn't its child.
+    QWidget *modal = QApplication::activeModalWidget();
+    if (dialog->parentWidget() != modal)
+        dialog->setParent(modal, dialog->windowFlags());
+    dialog->showNormal();
+    dialog->raise();
+    dialog->activateWindow();
+}
+}
+
+Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     : QObject(parent)
     , m_client(client)
+    , m_service(service)
 {
     m_cancel = m_menu.addAction(tr("&Cancel shutdown"), this, &Tray::cancelShutdown);
     m_menu.addSeparator();
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
-    m_menu.addAction(tr("&Quit"), qApp, &QCoreApplication::quit);
+    m_menu.addAction(tr("&Quit"), this, &Tray::quit);
     m_icon.setContextMenu(&m_menu);
     connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger)
             Q_EMIT settingsRequested();
     });
     connect(client, &AgentClient::changed, this, &Tray::update);
+    connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
+    connect(service, &ServiceControl::changed, this, &Tray::updateQuestion);
     update();
     m_icon.show();
 }
@@ -88,5 +120,73 @@ void Tray::cancelShutdown()
         m_cancelFailed->setTitle(tr("Couldn't cancel the shutdown"));
         m_cancelFailed->setText(Texts::cancelFailed());
         m_cancelFailed->sendEvent();
+    });
+}
+
+void Tray::quit()
+{
+    if (!m_service->info().inUse()) {
+        QCoreApplication::quit();
+        return;
+    }
+    if (!m_question) {
+        m_question = createDialog(QMessageBox::Question, tr("Quit HA PC Agent?"), QMessageBox::Cancel);
+        auto *disable = new QCheckBox(tr("Also &disable the service"));
+        m_question->setCheckBox(disable);
+        auto *quit = m_question->addButton(tr("&Quit"), QMessageBox::AcceptRole);
+        m_question->setDefaultButton(quit);
+        connect(quit, &QPushButton::clicked, this, [this, disable] {
+            if (disable->isEnabled() && disable->isChecked())
+                disableServiceAndQuit();
+            else
+                QCoreApplication::quit();
+        });
+        updateQuestion();
+    }
+    present(m_question);
+}
+
+void Tray::updateQuestion()
+{
+    if (!m_question)
+        return;
+    const ServiceInfo &service = m_service->info();
+    const bool inUse = service.inUse();
+    const bool stopped = service.activeState == u"inactive" || service.activeState == u"failed";
+    const QDateTime at = m_client->shutdownAt();
+    QString text;
+    if (at.isValid() && m_client->isConnected())
+        text = tr("The service stays on. This computer will still shut down at %1, unless you also disable the "
+                  "service. The notification about it will disappear.")
+                   .arg(Texts::shutdownTime(at));
+    else if (at.isValid())
+        text = tr("This computer will still shut down at %1. The notification about it will disappear.")
+                   .arg(Texts::shutdownTime(at));
+    else if (!inUse)
+        text = tr("The service is disabled, so Home Assistant can't shut down this computer.");
+    else if (stopped)
+        text = tr("The service isn't running now, but it is still enabled and starts with the computer.");
+    else
+        text = tr("The service stays on. Home Assistant can still shut down this computer, but you won't see a "
+                  "notification about it.");
+    m_question->setInformativeText(text);
+    m_question->checkBox()->setEnabled(inUse && !m_disabling);
+}
+
+void Tray::disableServiceAndQuit()
+{
+    m_disabling = true;
+    m_service->disable([this](const QDBusError &error) {
+        m_disabling = false;
+        if (!error.isValid()) {
+            QCoreApplication::quit();
+            return;
+        }
+        updateQuestion();
+        QMessageBox *dialog =
+            createDialog(QMessageBox::Warning,
+                         tr("HA PC Agent didn't quit, because the service couldn't be disabled."), QMessageBox::Ok);
+        dialog->setInformativeText(error.message());
+        present(dialog);
     });
 }

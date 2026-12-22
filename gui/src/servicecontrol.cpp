@@ -38,6 +38,12 @@ void call(QObject *context, const QString &path, const QString &interface, const
 }
 }
 
+bool ServiceInfo::inUse() const
+{
+    return unitFileState.startsWith(u"enabled")
+        || (activeState != u"inactive" && activeState != u"failed");
+}
+
 ServiceControl::ServiceControl(AgentClient *client, QObject *parent)
     : QObject(parent)
     , m_client(client)
@@ -105,7 +111,10 @@ void ServiceControl::run(const QList<Call> &calls, const Callback &done)
     call(this, ManagerPath, Manager, first.method, first.arguments, [this, calls, done](const QDBusPendingCall &reply) {
         if (reply.isError()) {
             m_refresh.start();
-            done(reply.error());
+            const QDBusError error = reply.error();
+            const bool refused = error.type() == QDBusError::AccessDenied
+                || error.name() == u"org.freedesktop.DBus.Error.InteractiveAuthorizationRequired";
+            done(refused ? QDBusError(QDBusError::AccessDenied, Texts::serviceNotAuthorized()) : error);
         } else {
             run(calls.sliced(1), done);
         }

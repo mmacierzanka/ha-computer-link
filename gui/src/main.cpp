@@ -18,13 +18,6 @@ namespace
 const QString ObjectPath = u"/io/github/mmacierzanka/ha_pc_agent"_s;
 const QString Interface = u"org.freedesktop.Application"_s;
 const QString TokenKey = u"activation-token"_s;
-
-// Whether the icon is of any use after login. When systemd doesn't tell, assume it is.
-bool needsIcon(const ServiceInfo &service)
-{
-    return service.unitFileState.startsWith(u"enabled")
-        || (service.activeState != u"inactive" && service.activeState != u"failed");
-}
 }
 
 // Lets a second launch bring up the window of the running instance.
@@ -94,13 +87,13 @@ int main(int argc, char *argv[])
         QObject::connect(&activation, &Activation::activated, &decision, &QEventLoop::quit);
         QTimer::singleShot(5s, &decision, &QEventLoop::quit); // no answer comes without a system bus
         decision.exec();
-        if (!window.isVisible() && !needsIcon(service.info())) {
+        if (!window.isVisible() && !service.info().inUse()) {
             bus.unregisterService(QStringLiteral(APP_ID)); // lets a launch at this very moment take over
             return 0;
         }
     }
 
-    Tray tray(&client);
+    Tray tray(&client, &service);
     QObject::connect(&tray, &Tray::settingsRequested, &window, &SettingsWindow::present);
 
     client.connectToAgent();
