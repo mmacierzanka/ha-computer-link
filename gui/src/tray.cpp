@@ -31,8 +31,8 @@ QMessageBox *createDialog(QMessageBox::Icon icon, const QString &text, QMessageB
 // Drawn here, because a themed icon can't change every second. The panel gets it as pixels.
 QIcon countdownIcon(qint64 seconds, qint64 total)
 {
-    // The color of the panel is unknown, but it is usually as dark as the windows. The brighter orange is hard to see on
-    // a light panel, the other one has a contrast of at least 3:1 with both.
+    // The color of the panel is unknown, but it is usually as dark as the windows. The brighter orange is hard to see
+    // on a light panel, the other one has a contrast of at least 3:1 with both.
     const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
     const QColor color(dark ? 0xf67400 : 0xd95f00);
     const QString text = Texts::shortCountdown(seconds);
