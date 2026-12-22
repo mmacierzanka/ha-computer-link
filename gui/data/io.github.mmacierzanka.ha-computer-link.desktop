@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=HA PC Agent
+Name=HA Computer Link
 GenericName=Remote Shutdown
 Comment=Let Home Assistant shut down this computer
-Exec=ha-pc-agent-tray
-Icon=io.github.mmacierzanka.ha-pc-agent
+Exec=ha-computer-link-tray
+Icon=io.github.mmacierzanka.ha-computer-link
 Categories=Settings;Qt;
 Keywords=home assistant;shutdown;power off;wake on lan;
 StartupNotify=true

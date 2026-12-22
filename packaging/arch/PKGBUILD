@@ -1,11 +1,11 @@
 # Maintainer: Marcin Macierzanka
 
-pkgbase=ha-pc-agent
-pkgname=(ha-pc-agent ha-pc-agent-tray)
+pkgbase=ha-computer-link
+pkgname=(ha-computer-link ha-computer-link-tray)
 pkgver=0.1.0
 pkgrel=1
 arch=(x86_64)
-url=https://github.com/mmacierzanka/ha-pc-agent
+url=https://github.com/mmacierzanka/ha-computer-link
 license=(MIT)
 options=(!debug)
 makedepends=(git go cmake qt6-base qt6-svg knotifications)
@@ -23,18 +23,18 @@ check() {
   make -C "$pkgbase-$pkgver" test
 }
 
-package_ha-pc-agent() {
+package_ha-computer-link() {
   pkgdesc="Shut down this computer from Home Assistant, with a countdown (system service)"
   depends=(systemd polkit)
-  install=ha-pc-agent.install
+  install=ha-computer-link.install
   cd "$pkgbase-$pkgver"
   make install-daemon DESTDIR="$pkgdir" PREFIX=/usr
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
 }
 
-package_ha-pc-agent-tray() {
-  pkgdesc="Tray icon, notification and settings window for ha-pc-agent"
-  depends=(ha-pc-agent qt6-base qt6-svg knotifications hicolor-icon-theme)
+package_ha-computer-link-tray() {
+  pkgdesc="Tray icon, notification and settings window for ha-computer-link"
+  depends=(ha-computer-link qt6-base qt6-svg knotifications hicolor-icon-theme)
   cd "$pkgbase-$pkgver"
   make install-gui DESTDIR="$pkgdir" PREFIX=/usr
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE

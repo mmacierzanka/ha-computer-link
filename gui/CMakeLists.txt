@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
 set(APP_VERSION "0.0.0-dev" CACHE STRING "Version shown by the application")
-set(APP_ID "io.github.mmacierzanka.ha-pc-agent")
+set(APP_ID "io.github.mmacierzanka.ha-computer-link")
 
-project(ha-pc-agent-tray LANGUAGES CXX)
+project(ha-computer-link-tray LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,10 +39,10 @@ target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::DBus Qt6::Network Qt6::Widgets KF6::Notifications)
 qt_add_resources(core icons PREFIX /icons BASE data FILES data/${APP_ID}.svg)
 
-qt_add_executable(ha-pc-agent-tray src/main.cpp)
-target_link_libraries(ha-pc-agent-tray PRIVATE core)
+qt_add_executable(ha-computer-link-tray src/main.cpp)
+target_link_libraries(ha-computer-link-tray PRIVATE core)
 
-install(TARGETS ha-pc-agent-tray)
+install(TARGETS ha-computer-link-tray)
 install(FILES data/${APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/${APP_ID}-autostart.desktop
     DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart
@@ -52,7 +52,7 @@ install(FILES
     data/${APP_ID}-symbolic.svg
     data/${APP_ID}-offline-symbolic.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
-install(FILES data/ha-pc-agent.notifyrc DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6)
+install(FILES data/ha-computer-link.notifyrc DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

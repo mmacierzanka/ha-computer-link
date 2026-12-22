@@ -221,7 +221,7 @@ public:
         } else if (member == u"Subscribe") {
             connection.send(message.createReply());
         } else {
-            static const QString unit = u"ha-pc-agentd.service"_s;
+            static const QString unit = u"ha-computer-linkd.service"_s;
             static const QMap<QString, QVariantList> expected{
                 {u"EnableUnitFiles"_s, {QStringList{unit}, false, false}},
                 {u"DisableUnitFiles"_s, {QStringList{unit}, false}},
@@ -257,7 +257,7 @@ public:
     bool hold = false; // Leave LoadUnit without an answer until release().
 
 private:
-    inline static const QString UnitPath = u"/org/freedesktop/systemd1/unit/ha_2dpc_2dagentd_2eservice"_s;
+    inline static const QString UnitPath = u"/org/freedesktop/systemd1/unit/ha_2dcomputer_2dlinkd_2eservice"_s;
     QDBusConnection m_bus;
     QVariantMap m_unit;
     QDBusMessage m_held;

@@ -15,7 +15,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-const QString ObjectPath = u"/io/github/mmacierzanka/ha_pc_agent"_s;
+const QString ObjectPath = u"/io/github/mmacierzanka/ha_computer_link"_s;
 const QString Interface = u"org.freedesktop.Application"_s;
 const QString TokenKey = u"activation-token"_s;
 }
@@ -43,8 +43,8 @@ int main(int argc, char *argv[])
     const QString activationToken = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
 
     QApplication app(argc, argv);
-    QApplication::setApplicationName(u"ha-pc-agent"_s); // also the name of the .notifyrc file
-    QApplication::setApplicationDisplayName(u"HA PC Agent"_s);
+    QApplication::setApplicationName(u"ha-computer-link"_s); // also the name of the .notifyrc file
+    QApplication::setApplicationDisplayName(u"HA Computer Link"_s);
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setDesktopFileName(QStringLiteral(APP_ID));
     QApplication::setWindowIcon(QIcon(u":/icons/%1.svg"_s.arg(QStringLiteral(APP_ID))));
@@ -76,7 +76,7 @@ int main(int argc, char *argv[])
             return 0;
     }
 
-    AgentClient client(qEnvironmentVariable("HA_PC_AGENT_SOCKET", u"/run/ha-pc-agent/agent.sock"_s));
+    AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", u"/run/ha-computer-link/agent.sock"_s));
     ServiceControl service(&client);
     SettingsWindow window(&client, &service);
     QObject::connect(&activation, &Activation::activated, &window, &SettingsWindow::present);

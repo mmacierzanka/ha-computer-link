@@ -9,7 +9,7 @@
 
 class AgentClient;
 
-// Properties of ha-pc-agentd.service as systemd reports them. All empty when systemd can't be asked.
+// Properties of ha-computer-linkd.service as systemd reports them. All empty when systemd can't be asked.
 struct ServiceInfo {
     QString loadState;
     QString activeState;

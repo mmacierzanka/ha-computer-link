@@ -7,8 +7,8 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
-constexpr auto WakeOnLanUrl = "https://github.com/mmacierzanka/ha-pc-agent/blob/main/docs/install.md#wake-on-lan";
-constexpr auto TlsDirectory = "/etc/ha-pc-agent/tls/";
+constexpr auto WakeOnLanUrl = "https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install.md#wake-on-lan";
+constexpr auto TlsDirectory = "/etc/ha-computer-link/tls/";
 }
 
 ServiceView Texts::service(const ServiceInfo &info, bool connected)
@@ -16,7 +16,7 @@ ServiceView Texts::service(const ServiceInfo &info, bool connected)
     if (info.loadState.isEmpty())
         return {tr("Unknown. The system didn't report the state of the service."), ServiceAction::None};
     if (info.loadState == u"not-found")
-        return {tr("Not installed. Install the ha-pc-agent package, this application only controls the service."),
+        return {tr("Not installed. Install the ha-computer-link package, this application only controls the service."),
                 ServiceAction::None};
     // A service that keeps crashing waits in auto-restart most of the time.
     if (info.activeState == u"failed" || info.subState == u"auto-restart")
@@ -47,7 +47,7 @@ QString Texts::failure(const ServiceInfo &info)
         reason = tr("it kept crashing right after the start.");
     else
         reason = tr("%1.").arg(info.result);
-    return tr("%1 Details: journalctl -u ha-pc-agentd").arg(reason);
+    return tr("%1 Details: journalctl -u ha-computer-linkd").arg(reason);
 }
 
 QString Texts::lastContact(const QJsonObject &status, const QDateTime &now)
@@ -146,7 +146,7 @@ QString Texts::shortCountdown(qint64 seconds)
 
 QString Texts::error(const QString &code, const QString &message)
 {
-    const QString readable = tr("The ha-pc-agent account must be able to read it. Recommended directory: %1")
+    const QString readable = tr("The ha-computer-link account must be able to read it. Recommended directory: %1")
                                  .arg(QString::fromLatin1(TlsDirectory));
     if (code == u"invalid_delay")
         return tr("The delay must be between 5 and 600 seconds.");

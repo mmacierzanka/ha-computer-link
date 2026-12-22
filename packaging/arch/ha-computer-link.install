@@ -1,0 +1,12 @@
+# pacman's own hooks create the account, reload the units and, last, restart the marked ones.
+post_upgrade() {
+  if systemctl is-active --quiet ha-computer-linkd.service; then
+    systemctl set-property --runtime ha-computer-linkd.service Markers=needs-restart
+  fi
+}
+
+pre_remove() {
+  if [ -d /run/systemd/system ]; then
+    systemctl disable --now ha-computer-linkd.service
+  fi
+}
