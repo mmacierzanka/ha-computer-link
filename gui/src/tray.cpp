@@ -8,9 +8,11 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDesktopServices>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QUrl>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -88,12 +90,13 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
 {
     m_cancel = m_menu.addAction(tr("&Cancel shutdown"), this, &Tray::cancelShutdown);
     m_menu.addSeparator();
+    m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
     m_menu.addAction(tr("&Quit"), this, &Tray::quit);
     m_icon.setContextMenu(&m_menu);
     connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger)
-            Q_EMIT settingsRequested();
+            openPage();
     });
     connect(client, &AgentClient::changed, this, &Tray::update);
     connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
@@ -109,6 +112,22 @@ Tray::~Tray()
 {
     if (m_notification)
         m_notification->close();
+}
+
+QUrl Tray::page() const
+{
+    if (!m_client->isConnected())
+        return {};
+    const QUrl url(m_client->status()[u"home_assistant"][u"page_url"].toString(), QUrl::StrictMode);
+    const bool isWeb = url.scheme() == u"http" || url.scheme() == u"https";
+    return isWeb && !url.host().isEmpty() ? url : QUrl();
+}
+
+void Tray::openPage()
+{
+    const QUrl url = page();
+    if (url.isEmpty() || !QDesktopServices::openUrl(url))
+        Q_EMIT settingsRequested();
 }
 
 void Tray::update()
@@ -132,12 +151,22 @@ void Tray::update()
         m_icon.setIcon(QIcon::fromTheme(connected ? QStringLiteral(APP_ID "-symbolic")
                                                   : QStringLiteral(APP_ID "-offline-symbolic"),
                                         QApplication::windowIcon()));
-        state = connected ? tr("Ready") : tr("Service not running");
+        const QJsonObject homeAssistant = m_client->status()[u"home_assistant"].toObject();
+        // Only the tooltip follows the connection to Home Assistant. The icon would flicker at each short interruption.
+        if (!connected)
+            state = tr("Service not running");
+        else if (!homeAssistant[u"url"].isString())
+            state = tr("Not paired with Home Assistant");
+        else if (homeAssistant[u"state"].toString() == u"connected")
+            state = tr("Connected to Home Assistant");
+        else
+            state = tr("Not connected to Home Assistant");
         if (m_notification && m_notificationCountsDown)
             m_notification->setText(tr("Shutdown at %1").arg(Texts::shutdownTime(at)));
     }
     m_icon.setToolTip(tr("HA Computer Link: %1").arg(state));
     m_cancel->setEnabled(connected && at.isValid());
+    m_openPage->setEnabled(!page().isEmpty());
 }
 
 void Tray::updateNotification(const QDateTime &now)

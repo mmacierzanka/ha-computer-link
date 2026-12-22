@@ -37,7 +37,8 @@ public:
 
     void loadSettings(const Callback &done, std::chrono::milliseconds timeout = RequestTimeout);
     void changeSettings(const QJsonObject &changes, const Callback &done);
-    void createToken(const Callback &done);
+    void pair(const QString &url, const QString &code, const Callback &done);
+    void unpair(const Callback &done);
     void cancelShutdown(const Callback &done);
 
 Q_SIGNALS:
