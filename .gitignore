@@ -1,0 +1,5 @@
+/build/
+*.pkg.tar.zst
+/packaging/arch/pkg/
+/packaging/arch/src/
+CMakeLists.txt.user
