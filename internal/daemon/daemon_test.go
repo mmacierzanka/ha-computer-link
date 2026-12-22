@@ -34,11 +34,13 @@ type fakeSystem struct {
 func (f *fakeSystem) scheduled(ctx context.Context) (time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.hang {
+	for f.hang {
 		f.mu.Unlock()
-		<-ctx.Done()
+		time.Sleep(time.Millisecond)
 		f.mu.Lock()
-		return time.Time{}, ctx.Err()
+		if ctx.Err() != nil {
+			return time.Time{}, ctx.Err()
+		}
 	}
 	return f.at, f.scheduledErr
 }

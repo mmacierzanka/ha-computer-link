@@ -204,6 +204,8 @@ sudo systemctl restart polkit
 sudo systemctl try-restart ha-computer-linkd
 ```
 
+From 0.1: the old configuration isn't taken over and the service doesn't start with it. Remove it with `sudo rm /var/lib/ha-computer-link/config.json`, restart the service and [pair](#pairing) the computer. The firewall rule for port 8127 is no longer needed.
+
 The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
 
 ## Uninstalling

@@ -126,8 +126,8 @@ func (r *run) stop(bye string, code websocket.StatusCode) {
 	r.d.mu.Lock()
 	r.stopped, r.bye, r.code = true, bye, code
 	s := r.session
+	r.cancel() // before anyone can see stopped
 	r.d.mu.Unlock()
-	r.cancel()
 	if s != nil {
 		s.close(nil, bye, code)
 	}

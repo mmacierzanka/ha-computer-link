@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -23,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -300,6 +302,8 @@ func TestParseAddress(t *testing.T) {
 		" http://homeassistant.local:8123// \n": "http://homeassistant.local:8123",
 		"HTTP://ha.example.com/path/":           "http://ha.example.com/path",
 		"http://[2001:db8::1]:8123":             "http://[2001:db8::1]:8123",
+		"http://zażółć.local/a b/ /":            "http://zażółć.local/a b",
+		"http://ha.example.com/ 00%2F":          "http://ha.example.com/ 00%2F",
 		"":                                      "",
 		"ha.example.com":                        "",
 		"ha.example.com:8123":                   "",
@@ -316,6 +320,8 @@ func TestParseAddress(t *testing.T) {
 	} {
 		if got, ok := parseAddress(text); got != want || ok != (want != "") {
 			t.Errorf("%q: got %q, %t", text, got, ok)
+		} else if again, _ := parseAddress(got); again != got {
+			t.Errorf("%q changed to %q", got, again)
 		}
 	}
 }
@@ -371,6 +377,22 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+func TestPairingAnsweredWithOpenConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			defer conn.Close()
+			io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n")
+			io.Copy(io.Discard, conn)
+		}
+	}))
+	defer server.Close()
+	_, err := newFixture(t).requestKey(context.Background(), server.URL, testCode)
+	if explain(err, testCode).Code != "unexpected_response" {
+		t.Error(err)
+	}
+}
+
 func TestForeignText(t *testing.T) {
 	got := foreignText("Bearer "+testKey+" is\r\nwrong\u2028\u202e "+strings.Repeat("ż", 300), testKey)
 	if !strings.HasPrefix(got, "Bearer [secret] is wrong żż") || len([]rune(got)) != 200 {
@@ -411,8 +433,17 @@ func TestNetworkProblems(t *testing.T) {
 	hour := time.Now().Add(time.Hour)
 	plain := httptest.NewServer(http.NotFoundHandler())
 	defer plain.Close()
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
+	// Bound but not listening, so that no other program gets the port.
+	bound, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(bound)
+	if err := syscall.Bind(bound, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	name, _ := syscall.Getsockname(bound)
+	unused := fmt.Sprintf("http://127.0.0.1:%d", name.(*syscall.SockaddrInet4).Port)
 	silent := raw(func(conn net.Conn) { io.Copy(io.Discard, conn) })
 	garbage := raw(func(conn net.Conn) {
 		conn.Read(make([]byte, 1))
@@ -430,7 +461,7 @@ func TestNetworkProblems(t *testing.T) {
 		"expired certificate": {"https://localhost:" + port(secure(systemCA.issue("localhost", hour.Add(-2*time.Hour)))), "certificate_expired"},
 		"other name":          {"https://localhost:" + port(secure(systemCA.issue("other.example.com", hour))), "certificate_name"},
 		"no TLS":              {"https" + strings.TrimPrefix(plain.URL, "http"), "not_https"},
-		"nobody listens":      {closed.URL, "cannot_connect"},
+		"nobody listens":      {unused, "cannot_connect"},
 		"silent":              {"http://" + silent, "cannot_connect"},
 		"silent with TLS":     {"https://" + silent, "cannot_connect"},
 		"hangs up":            {"http://" + hangUp, "cannot_connect"},
@@ -543,11 +574,12 @@ func TestUnresponsiveLogind(t *testing.T) {
 		if got := c.receive("result"); got["id"] != id || errorCode(got) != "internal" {
 			t.Errorf("got %v", got)
 		}
+		// The second command could be carried out now, but it has waited for too long.
+		f.system.set(func() { f.system.hang = false })
 	}
 	if took := time.Since(start); took > time.Second {
 		t.Errorf("answered after %s", took)
 	}
-	f.system.set(func() { f.system.hang = false })
 	if !f.system.pending().IsZero() {
 		t.Error("a late command was carried out")
 	}

@@ -73,7 +73,8 @@ func agentID() (string, error) {
 
 // parseAddress returns the address of Home Assistant without trailing slashes.
 func parseAddress(text string) (string, bool) {
-	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(text), "/"))
+	text = strings.TrimRightFunc(strings.TrimSpace(text), func(r rune) bool { return r == '/' || unicode.IsSpace(r) })
+	u, err := url.Parse(text)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || strings.ContainsAny(text, "?#") {
 		return "", false
@@ -83,7 +84,7 @@ func parseAddress(text string) (string, bool) {
 			return "", false
 		}
 	}
-	return u.String(), true
+	return u.Scheme + text[len(u.Scheme):], true
 }
 
 // foreignText makes text from the other side safe to log and to show, and keeps the secret out of it.
@@ -160,7 +161,11 @@ func (e *exchange) dialTLS(ctx context.Context, network, address string) (net.Co
 }
 
 func refusal(resp *http.Response) *problem {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
+	var body []byte
+	// After 101 the body is the open connection, which has no time limit.
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		body, _ = io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
+	}
 	var answer struct {
 		Error struct{ Code, Message string }
 	}
