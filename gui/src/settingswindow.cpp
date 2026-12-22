@@ -307,6 +307,8 @@ void SettingsWindow::updateState()
         m_address->setCursorPosition(0);
     }
     m_homeAssistantForm->setRowVisible(m_address, !url.isEmpty());
+    if (!url.isEmpty() && m_message->text() == Texts::pairingNeeded())
+        clearMessage();
     if (!Texts::isUnencrypted(url))
         m_unencrypted->clear();
     else if (m_unencrypted->text().isEmpty())
@@ -365,7 +367,7 @@ void SettingsWindow::focusNextStep()
     } else if (m_client->isConnected() && !m_client->status()[u"home_assistant"][u"url"].isString() && !m_pairFocused) {
         m_pairFocused = true;
         m_pair->setFocus();
-        showMessage(MessageArea::Information, tr("Next step: pair this computer with Home Assistant."));
+        showMessage(MessageArea::Information, Texts::pairingNeeded());
     }
 }
 

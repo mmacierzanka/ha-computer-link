@@ -156,7 +156,7 @@ QString Texts::error(const QString &code, const QString &message)
         return tr("A proxy in front of Home Assistant blocks the connection. Turn on WebSocket support in the proxy.");
     if (code == u"replaced")
         return tr("Another computer uses the same key, usually because its disk was cloned. Give one of them a new "
-                  "/etc/machine-id, restart its service and pair it.");
+                  "/etc/machine-id, restart that computer and pair it.");
     if (code == u"protocol_error")
         return tr("Home Assistant and this computer didn't understand each other. If this doesn't go away, update HA "
                   "Computer Link on both sides.");
@@ -169,7 +169,7 @@ QString Texts::error(const QString &code, const QString &message)
                   "port are right.");
     if (code == u"certificate_untrusted")
         return tr("This computer doesn't trust the certificate of Home Assistant. Add the authority that issued it to "
-                  "the trusted ones in the system, then restart the service.");
+                  "the trusted ones in the system, then disable and enable the service.");
     if (code == u"certificate_expired")
         return tr("The certificate of Home Assistant has expired or isn't valid yet. Renew it, or correct the clock of "
                   "this computer.");
@@ -204,6 +204,11 @@ QString Texts::requestError(int status, const QJsonObject &body)
         return notAuthorized();
     const QJsonValue problem = body[u"error"];
     return error(problem[u"code"].toString(), problem[u"message"].toString());
+}
+
+QString Texts::pairingNeeded()
+{
+    return tr("Next step: pair this computer with Home Assistant.");
 }
 
 QString Texts::waiting()

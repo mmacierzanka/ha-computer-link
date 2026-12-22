@@ -37,6 +37,7 @@ public:
     static QString error(const QString &code, const QString &message);
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
+    static QString pairingNeeded();
     static QString waiting();
     static QString notAuthorized();
     static QString serviceNotAuthorized();

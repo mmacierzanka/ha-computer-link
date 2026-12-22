@@ -788,7 +788,7 @@ private Q_SLOTS:
         QTest::newRow("connection_lost") << u"interrupted"_s;
         QTest::newRow("cannot_resolve") << u"no server with this name"_s;
         QTest::newRow("cannot_connect") << u"doesn't answer"_s;
-        QTest::newRow("certificate_untrusted") << u"restart the service"_s;
+        QTest::newRow("certificate_untrusted") << u"disable and enable the service"_s;
         QTest::newRow("certificate_expired") << u"clock"_s;
         QTest::newRow("certificate_name") << u"another name"_s;
         QTest::newRow("not_https") << u"HTTPS"_s;
@@ -902,6 +902,11 @@ private Q_SLOTS:
         QVERIFY(!button(&app.window, u"Disconnect…"_s));
         QCOMPARE(systemdCalls(), (QStringList{u"EnableUnitFiles"_s, u"Reload"_s, u"StartUnit"_s}));
         screenshot(&app.window, u"not-paired"_s);
+
+        // Paired from the terminal.
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        QVERIFY(!shows(&app.window, u"Next step"_s));
     }
 
     void focusStaysWhereTheUserPutIt()

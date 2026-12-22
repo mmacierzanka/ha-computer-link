@@ -65,10 +65,13 @@ bool PairingDialog::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
     // Qt doesn't follow the height of wrapped text in a window.
-    if (event->type() == QEvent::Show)
+    if (event->type() == QEvent::Show) {
         resize(width(), layout()->totalHeightForWidth(width()));
-    else if (event->type() == QEvent::LayoutRequest)
+        if (!m_warning->text().isEmpty()) // screen readers skip what is announced before the window is visible
+            announce(m_warning, m_warning->text());
+    } else if (event->type() == QEvent::LayoutRequest) {
         resize(width(), qMax(height(), layout()->totalHeightForWidth(width())));
+    }
     return result;
 }
 
