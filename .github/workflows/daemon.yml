@@ -28,4 +28,4 @@ jobs:
       - run: go test -race ./...
       - run: go build -o build/ha-computer-linkd ./cmd/ha-computer-linkd
         env:
-          CGO_ENABLED: 0
+          CGO_ENABLED: 1

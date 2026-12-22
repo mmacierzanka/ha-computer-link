@@ -3,11 +3,6 @@ package daemon
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +10,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"syscall"
 	"time"
@@ -30,28 +24,26 @@ const (
 type access int
 
 const (
-	unavailable access = iota
-	open
-	token
+	everyone access = iota
 	administrator
 )
 
 type route struct {
-	method, path   string
-	network, local access
-	handle         func(http.ResponseWriter, *http.Request, []byte) error
+	method, path string
+	access       access
+	handle       func(http.ResponseWriter, *http.Request, []byte) error
 }
 
 func (d *daemon) routes() []route {
 	return []route{
-		{"GET", "/v1/ping", open, open, d.ping},
-		{"GET", "/v1/status", token, open, d.getStatus},
-		{"POST", "/v1/shutdown", token, unavailable, d.postShutdown},
-		{"DELETE", "/v1/shutdown", token, open, d.deleteShutdown},
-		{"GET", "/v1/events", unavailable, open, d.getEvents},
-		{"GET", "/v1/settings", unavailable, open, d.getSettings},
-		{"PATCH", "/v1/settings", unavailable, administrator, d.patchSettings},
-		{"POST", "/v1/token", unavailable, administrator, d.postToken},
+		{"GET", "/v1/ping", everyone, d.ping},
+		{"GET", "/v1/status", everyone, d.getStatus},
+		{"GET", "/v1/events", everyone, d.getEvents},
+		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
+		{"GET", "/v1/settings", everyone, d.getSettings},
+		{"PATCH", "/v1/settings", administrator, d.patchSettings},
+		{"POST", "/v1/pairing", administrator, d.postPairing},
+		{"DELETE", "/v1/pairing", administrator, d.deletePairing},
 	}
 }
 
@@ -66,9 +58,9 @@ func fail(status int, code, message string) error {
 	return &apiError{status, problem{code, message}}
 }
 
-func (d *daemon) handler(network bool) http.Handler {
+func (d *daemon) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		err := d.dispatch(w, r, network)
+		err := d.dispatch(w, r)
 		if err == nil {
 			return
 		}
@@ -83,38 +75,25 @@ func (d *daemon) handler(network bool) http.Handler {
 	})
 }
 
-func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request, network bool) error {
+func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
 	var allowed []string
 	for _, rt := range d.routes() {
 		if rt.path != r.URL.Path {
 			continue
 		}
-		need := rt.local
-		if network {
-			need = rt.network
-		}
 		if rt.method != r.Method {
-			if need != unavailable {
-				allowed = append(allowed, rt.method)
-			}
+			allowed = append(allowed, rt.method)
 			continue
-		}
-		if need == unavailable {
-			return fail(http.StatusNotFound, "not_found", "Not available on this transport")
 		}
 		// net/http notices a client that hangs up only after the body has been read.
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
 		if err != nil {
 			return fail(http.StatusBadRequest, "invalid_request", err.Error())
 		}
-		switch need {
-		case token:
-			err = d.checkToken(w, r)
-		case administrator:
-			err = d.checkAdministrator(r)
-		}
-		if err != nil {
-			return err
+		if rt.access == administrator {
+			if err := d.checkAdministrator(r); err != nil {
+				return err
+			}
 		}
 		return rt.handle(w, r, body)
 	}
@@ -123,27 +102,6 @@ func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request, network bool) 
 		return fail(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed")
 	}
 	return fail(http.StatusNotFound, "not_found", "Unknown endpoint")
-}
-
-func (d *daemon) checkToken(w http.ResponseWriter, r *http.Request) error {
-	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	d.mu.Lock()
-	stored := d.config.Token
-	d.mu.Unlock()
-	if stored == nil || !strings.EqualFold(scheme, "Bearer") ||
-		subtle.ConstantTimeCompare([]byte(hashToken(value)), []byte(stored.SHA256)) != 1 {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		return fail(http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
-	}
-
-	now := now()
-	name := requestInterface(r)
-	d.mu.Lock()
-	d.lastContact = &now
-	d.lastInterface = name
-	d.mu.Unlock()
-	d.notify()
-	return nil
 }
 
 type connKey struct{}
@@ -195,116 +153,48 @@ type shutdownStatus struct {
 	At time.Time `json:"at"`
 }
 
-type listenerStatus struct {
-	Port  int      `json:"port"`
-	HTTPS bool     `json:"https"`
-	Error *problem `json:"error"`
-}
-
-type tokenStatus struct {
-	Configured bool       `json:"configured"`
-	CreatedAt  *time.Time `json:"created_at"`
+type linkStatus struct {
+	State   string     `json:"state"`
+	Since   *time.Time `json:"since"`
+	URL     *string    `json:"url"`
+	PageURL *string    `json:"page_url"`
+	Error   *problem   `json:"error"`
 }
 
 type status struct {
-	Version     string          `json:"version"`
-	Hostname    string          `json:"hostname"`
-	Shutdown    *shutdownStatus `json:"shutdown"`
-	Network     *networkInfo    `json:"network"`
-	Listener    listenerStatus  `json:"listener"`
-	Token       tokenStatus     `json:"token"`
-	LastContact *time.Time      `json:"last_contact"`
+	Version       string          `json:"version"`
+	Hostname      string          `json:"hostname"`
+	Shutdown      *shutdownStatus `json:"shutdown"`
+	Network       *networkInfo    `json:"network"`
+	HomeAssistant linkStatus      `json:"home_assistant"`
 }
 
-func (d *daemon) status(r *http.Request) (status, error) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		return status{}, err
-	}
-	at, err := d.system.scheduled(r.Context())
-	if err != nil {
-		return status{}, err
-	}
-
+func (d *daemon) status(ctx context.Context) (status, error) {
 	d.mu.Lock()
-	s := status{
-		Version:     d.version,
-		Hostname:    hostname,
-		Listener:    listenerStatus{d.port, d.config.HTTPS.Enabled, d.listenerError},
-		LastContact: d.lastContact,
+	link := d.link
+	var local net.Addr
+	if d.run != nil && d.run.session != nil {
+		local = d.run.session.conn.LocalAddr()
 	}
-	if d.config.Token != nil {
-		s.Token = tokenStatus{true, &d.config.Token.CreatedAt}
-	}
-	name := d.lastInterface
 	d.mu.Unlock()
-
-	if !at.IsZero() {
-		s.Shutdown = &shutdownStatus{timestamp(at)}
+	c, err := d.observe(ctx, local)
+	if err != nil {
+		return status{}, err
 	}
-	if own := requestInterface(r); own != "" {
-		name = own
-	}
-	if s.Network = describeInterface(name); s.Network == nil {
-		s.Network = describeInterface(defaultRouteInterface())
-	}
-	return s, nil
-}
-
-// requestInterface returns "" for the local socket.
-func requestInterface(r *http.Request) string {
-	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
-		return interfaceOf(addr.IP, addr.Zone)
-	}
-	return ""
+	return status{d.version, c.hostname, c.shutdown, c.network, link}, nil
 }
 
 func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	s, err := d.status(r)
+	s, err := d.status(r.Context())
 	if err != nil {
 		return err
 	}
 	return writeJSON(w, http.StatusOK, s)
 }
 
-func (d *daemon) postShutdown(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	d.shutdownMu.Lock()
-	defer d.shutdownMu.Unlock()
-	d.mu.Lock()
-	delay := time.Duration(d.config.ShutdownDelaySeconds) * time.Second
-	d.mu.Unlock()
-
-	pending, err := d.system.scheduled(r.Context())
-	if err != nil {
-		return err
-	}
-	// Whole seconds, rounded up, so that the reported time is the exact one.
-	at := timestamp(time.Now().Add(delay + time.Second - 1))
-	if !pending.IsZero() && !pending.After(at) {
-		return writeJSON(w, http.StatusOK, shutdownStatus{timestamp(pending)})
-	}
-	if err := d.system.schedule(r.Context(), at); errors.Is(err, errBlocked) {
-		return fail(http.StatusConflict, "blocked", "Another program is blocking shutdown")
-	} else if err != nil {
-		return err
-	}
-	log.Printf("power-off scheduled for %s by %s", at.Format(time.RFC3339), r.RemoteAddr)
-	return writeJSON(w, http.StatusAccepted, shutdownStatus{at})
-}
-
 func (d *daemon) deleteShutdown(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	d.shutdownMu.Lock()
-	defer d.shutdownMu.Unlock()
-	// Cancelling blindly would also drop a scheduled reboot.
-	pending, err := d.system.scheduled(r.Context())
-	if err != nil {
+	if err := d.cancelShutdown(r.Context(), func() error { return nil }); err != nil {
 		return err
-	}
-	if !pending.IsZero() {
-		if err := d.system.cancel(r.Context()); err != nil {
-			return err
-		}
-		log.Print("power-off cancelled")
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -328,7 +218,7 @@ func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) err
 		changed := d.changed
 		d.mu.Unlock()
 
-		s, err := d.status(r)
+		s, err := d.status(r.Context())
 		if err != nil {
 			if last == nil {
 				return err
@@ -377,7 +267,6 @@ func (d *daemon) patchSettings(w http.ResponseWriter, _ *http.Request, body []by
 		return err
 	}
 	log.Print("settings changed")
-	d.syncListener()
 	return writeJSON(w, http.StatusOK, saved)
 }
 
@@ -393,20 +282,6 @@ func (d *daemon) updateSettings(body []byte) (settings, error) {
 		return settings{}, fail(http.StatusUnprocessableEntity, "invalid_delay",
 			fmt.Sprintf("shutdown_delay_seconds must be between %d and %d", minDelay, maxDelay))
 	}
-	var patch struct{ HTTPS json.RawMessage }
-	if err := json.Unmarshal(body, &patch); err != nil {
-		return settings{}, err
-	}
-	// A broken certificate must not get in the way of changing something else.
-	if patch.HTTPS != nil {
-		failure := checkPaths(next.HTTPS)
-		if failure == nil && next.HTTPS.Enabled {
-			_, failure = loadCertificate(next.HTTPS, time.Now())
-		}
-		if failure != nil {
-			return settings{}, &apiError{http.StatusUnprocessableEntity, *failure}
-		}
-	}
 	if err := next.save(d.configPath); err != nil {
 		return settings{}, err
 	}
@@ -414,34 +289,38 @@ func (d *daemon) updateSettings(body []byte) (settings, error) {
 	return next.settings, nil
 }
 
-func (d *daemon) postToken(w http.ResponseWriter, _ *http.Request, _ []byte) error {
-	secret := make([]byte, 32)
-	rand.Read(secret) // never fails since Go 1.24
-	value := base64.RawURLEncoding.EncodeToString(secret)
-	created := now()
-
-	d.mu.Lock()
-	next := d.config
-	next.Token = &storedToken{hashToken(value), created}
-	err := next.save(d.configPath)
-	if err == nil {
-		d.config = next
+func (d *daemon) postPairing(w http.ResponseWriter, r *http.Request, body []byte) error {
+	var request struct {
+		URL  string `json:"url"`
+		Code string `json:"code"`
 	}
-	d.mu.Unlock()
+	if err := decodeStrict(body, &request); err != nil {
+		return fail(http.StatusBadRequest, "invalid_request", err.Error())
+	}
+	// Once Home Assistant has the request, giving up would only lose the new key.
+	err := d.pair(context.WithoutCancel(r.Context()), request.URL, request.Code)
+	var failure *problem
+	if errors.As(err, &failure) {
+		log.Printf("pairing failed: %v", failure)
+		status := http.StatusBadGateway
+		if failure.Code == "invalid_url" || failure.Code == "invalid_code" {
+			status = http.StatusUnprocessableEntity
+		}
+		return &apiError{status, *failure}
+	}
 	if err != nil {
 		return err
 	}
-	log.Print("new token created")
-	d.notify()
-	return writeJSON(w, http.StatusCreated, struct {
-		Token     string    `json:"token"`
-		CreatedAt time.Time `json:"created_at"`
-	}{value, created})
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
-func hashToken(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
+func (d *daemon) deletePairing(w http.ResponseWriter, r *http.Request, _ []byte) error {
+	if err := d.unpair(context.WithoutCancel(r.Context())); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func now() time.Time { return timestamp(time.Now()) }

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,7 +26,7 @@ const (
 	allowUserPrompt = uint32(1)
 )
 
-var errBlocked = errors.New("another program is blocking shutdown")
+var errBlocked = &problem{"blocked", "Another program is blocking shutdown"}
 
 // system is what the daemon needs from logind and polkit.
 type system interface {
@@ -34,6 +37,10 @@ type system interface {
 	cancel(ctx context.Context) error
 	// authorize blocks while the user behind the process types the password.
 	authorize(ctx context.Context, uid uint32, pidfd int) (bool, error)
+	// preparing tells whether the computer is going to sleep and whether it is shutting down.
+	preparing(ctx context.Context) (sleep, shutdown bool, err error)
+	// delaySleep makes sleep wait until the returned lock is closed.
+	delaySleep(ctx context.Context) (io.Closer, error)
 }
 
 type systemBus struct {
@@ -42,18 +49,18 @@ type systemBus struct {
 	polkitCalls atomic.Uint64
 }
 
-// watch calls changed whenever the scheduled shutdown may have changed, and
-// returns when the bus connection is lost.
-func (b *systemBus) watch(changed func()) error {
-	signals := make(chan *dbus.Signal, 16)
+// watch tells the daemon what happens in logind, and returns when the bus connection is lost.
+func (b *systemBus) watch(d *daemon) error {
+	signals := make(chan *dbus.Signal, 64)
 	b.conn.Signal(signals)
+	manager := []dbus.MatchOption{dbus.WithMatchSender(logindName), dbus.WithMatchObjectPath(logindPath)}
 	err := errors.Join(
-		b.conn.AddMatchSignal(
-			dbus.WithMatchSender(logindName),
-			dbus.WithMatchObjectPath(logindPath),
+		b.conn.AddMatchSignal(append(manager,
 			dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
 			dbus.WithMatchMember("PropertiesChanged"),
-			dbus.WithMatchArg(0, logindManager)),
+			dbus.WithMatchArg(0, logindManager))...),
+		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("PrepareForSleep"))...),
+		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("PrepareForShutdown"))...),
 		b.conn.AddMatchSignal(
 			dbus.WithMatchSender("org.freedesktop.DBus"),
 			dbus.WithMatchMember("NameOwnerChanged"),
@@ -61,10 +68,45 @@ func (b *systemBus) watch(changed func()) error {
 	if err != nil {
 		return err
 	}
-	for range signals {
-		changed()
+	var logind string
+	if err := b.conn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, logindName).Store(&logind); err != nil {
+		log.Printf("logind isn't running: %v", err)
+	}
+	d.syncLogind()
+	for signal := range signals {
+		// Any local user can send this service a signal with any name, but not with any sender.
+		if signal.Name == "org.freedesktop.DBus.NameOwnerChanged" && signal.Sender == "org.freedesktop.DBus" &&
+			len(signal.Body) == 3 && signal.Body[0] == logindName {
+			if logind, _ = signal.Body[2].(string); logind != "" {
+				d.syncLogind()
+			}
+		}
+		if signal.Sender == logind && len(signal.Body) == 1 {
+			active, _ := signal.Body[0].(bool)
+			switch signal.Name {
+			case logindManager + ".PrepareForSleep":
+				d.prepareForSleep(active)
+			case logindManager + ".PrepareForShutdown":
+				d.prepareForShutdown(active)
+			}
+		}
+		d.notify()
 	}
 	return errors.New("lost the connection to the system bus")
+}
+
+func (b *systemBus) preparing(ctx context.Context) (sleep, shutdown bool, err error) {
+	err = errors.Join(b.property(ctx, "PreparingForSleep", &sleep), b.property(ctx, "PreparingForShutdown", &shutdown))
+	return sleep, shutdown, err
+}
+
+func (b *systemBus) delaySleep(ctx context.Context) (io.Closer, error) {
+	var fd dbus.UnixFD
+	err := b.logind(ctx, logindManager+".Inhibit", "sleep", "HA Computer Link", "Telling Home Assistant about it", "delay").Store(&fd)
+	if err != nil {
+		return nil, fmt.Errorf("logind: %w", err)
+	}
+	return os.NewFile(uintptr(fd), "sleep inhibitor"), nil
 }
 
 func (b *systemBus) logind(ctx context.Context, method string, args ...any) *dbus.Call {

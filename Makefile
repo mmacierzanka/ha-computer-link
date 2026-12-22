@@ -1,4 +1,4 @@
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 PREFIX ?= /usr/local
 DESTDIR ?=
 
@@ -20,8 +20,9 @@ lint: lint-daemon lint-gui
 install: install-daemon install-gui
 uninstall: uninstall-daemon uninstall-gui
 
+# Without cgo Go doesn't resolve .local names through Avahi.
 build-daemon:
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-computer-linkd ./cmd/ha-computer-linkd
+	CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-computer-linkd ./cmd/ha-computer-linkd
 
 test-daemon:
 	go test ./...

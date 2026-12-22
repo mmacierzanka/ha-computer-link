@@ -1,7 +1,8 @@
 [Unit]
 Description=HA Computer Link
 Documentation=https://github.com/mmacierzanka/ha-computer-link
-After=dbus.service systemd-logind.service
+# Stopping goes the other way round: the network is still up to tell Home Assistant about the shutdown.
+After=dbus.service systemd-logind.service network.target
 
 [Service]
 ExecStart=/usr/bin/ha-computer-linkd
@@ -19,8 +20,7 @@ StateDirectoryMode=0700
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
-# Certificates may live in any directory the account can read.
-ProtectHome=read-only
+ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectClock=yes
@@ -30,6 +30,8 @@ ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectProc=invisible
 # No ProtectHostname: it would hide later hostname changes.
+# The service only opens connections, no network port.
+SocketBindDeny=any
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes

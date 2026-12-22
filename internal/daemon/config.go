@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"bytes"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,40 +10,32 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 const (
-	defaultPort  = 8127
 	defaultDelay = 15
 	minDelay     = 5
 	maxDelay     = 600
 )
 
-type httpsSettings struct {
-	Enabled  bool   `json:"enabled"`
-	CertFile string `json:"cert_file"`
-	KeyFile  string `json:"key_file"`
-}
-
 type settings struct {
-	ShutdownDelaySeconds int           `json:"shutdown_delay_seconds"`
-	HTTPS                httpsSettings `json:"https"`
+	ShutdownDelaySeconds int `json:"shutdown_delay_seconds"`
 }
 
-type storedToken struct {
-	SHA256    string    `json:"sha256"`
-	CreatedAt time.Time `json:"created_at"`
+// pairing is what the service needs to connect to Home Assistant.
+type pairing struct {
+	URL     string `json:"url"`
+	Key     string `json:"key"`
+	AgentID string `json:"agent_id"`
 }
 
 type config struct {
-	Port int `json:"port"`
 	settings
-	Token *storedToken `json:"token,omitempty"`
+	HomeAssistant *pairing `json:"home_assistant,omitempty"`
 }
 
 func loadConfig(path string) (config, error) {
-	cfg := config{Port: defaultPort, settings: settings{ShutdownDelaySeconds: defaultDelay}}
+	cfg := config{settings: settings{ShutdownDelaySeconds: defaultDelay}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return cfg, nil
@@ -54,15 +46,15 @@ func loadConfig(path string) (config, error) {
 	if err := decodeStrict(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("%s is corrupt: %w", path, err)
 	}
-	if cfg.Port < 1 || cfg.Port > 65535 {
-		return cfg, fmt.Errorf("%s is corrupt: port %d is outside 1-65535", path, cfg.Port)
-	}
 	if !validDelay(cfg.ShutdownDelaySeconds) {
 		return cfg, fmt.Errorf("%s is corrupt: shutdown_delay_seconds %d is outside %d-%d", path, cfg.ShutdownDelaySeconds, minDelay, maxDelay)
 	}
-	if cfg.Token != nil {
-		if hash, err := hex.DecodeString(cfg.Token.SHA256); err != nil || len(hash) != 32 {
-			return cfg, fmt.Errorf("%s is corrupt: token.sha256 is not a SHA-256 hash", path)
+	if ha := cfg.HomeAssistant; ha != nil {
+		if address, ok := parseAddress(ha.URL); !ok || address != ha.URL {
+			return cfg, fmt.Errorf("%s is corrupt: home_assistant.url is not a valid address", path)
+		}
+		if !validKey(ha.Key) {
+			return cfg, fmt.Errorf("%s is corrupt: home_assistant.key is not a valid key", path)
 		}
 	}
 	return cfg, nil
@@ -87,7 +79,7 @@ func (c config) save(path string) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	// Without this a power loss could bring a replaced token back.
+	// Without this a power loss could bring a replaced key back.
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -98,6 +90,12 @@ func (c config) save(path string) error {
 
 func validDelay(seconds int) bool {
 	return seconds >= minDelay && seconds <= maxDelay
+}
+
+func validKey(key string) bool {
+	secret, err := base64.RawURLEncoding.DecodeString(key)
+	// The decoder skips line breaks, so the length of the text counts too.
+	return err == nil && len(secret) == 32 && len(key) == 43
 }
 
 // decodeStrict accepts exactly one JSON value without unknown fields. It also

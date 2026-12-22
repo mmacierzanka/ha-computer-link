@@ -21,7 +21,7 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 
 ## Debian and Ubuntu, Fedora, openSUSE
 
-1. Install the build dependencies. For the service alone, `git`, `make` and Go are enough.
+1. Install the build dependencies. For the service alone, `git`, `make`, Go and a C compiler (`gcc`) are enough.
 
    Debian and Ubuntu:
 
@@ -66,9 +66,9 @@ Keep the directory: uninstalling uses it.
 
 ## First run
 
-With the GUI: start **HA Computer Link** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
+First install the integration [`ha-computer-link-integration`](https://github.com/mmacierzanka/ha-computer-link-integration) in Home Assistant.
 
-From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
+With the GUI: start **HA Computer Link** from the application menu and enable the service in its window. From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
 
 **Quit** in the menu of the tray icon closes only the GUI. The service stays on, so Home Assistant can still shut down the computer, but without a notification. To turn off both, select **Also disable the service** in the question that appears.
 
@@ -80,38 +80,92 @@ Without the GUI, enable the service:
 sudo systemctl enable --now ha-computer-linkd
 ```
 
-Then create a token (`curl` is a package of the same name):
+The computer connects to Home Assistant, never the other way round, so there is no port to open in the firewall.
+
+## Pairing
+
+1. In Home Assistant open **Settings → Devices & services → Add integration** and select **HA Computer Link**. It shows a code of 8 digits, which works once and for 10 minutes. Leave that window open.
+2. Enter the address of Home Assistant and the code on the computer, in the window of the GUI or in a terminal (`curl` is a package of the same name):
+
+   ```sh
+   sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pairing \
+     -d '{"url": "https://ha.example.com", "code": "1234-5678"}'
+   ```
+
+   No output means success. Otherwise the answer contains a `code` from the [table below](#problems).
+
+The address is the one you open in the browser, without the part that belongs to a page, e.g. `http://homeassistant.local:8123`. With `http://` anyone in the same network can read the traffic, take over the connection and shut down the computer, so use `https://` if Home Assistant has it.
+
+To see whether the computer is connected, and if not, why:
 
 ```sh
-sudo curl --unix-socket /run/ha-computer-link/agent.sock -X POST http://localhost/v1/token
+curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/status
 ```
 
-Creating a token again replaces the previous one.
-
-To check the connection, open `http://<computer's address>:8127/v1/ping` from another device that the firewall lets in. It answers `{"status":"ok"}`.
-
-## Firewall
-
-Allow only Home Assistant to reach port 8127. Replace `192.0.2.10` with its address and make sure that address doesn't change (a DHCP reservation in the router).
-
-**ufw**, which blocks other incoming connections by default, but only when it is active:
+To pair again, e.g. after the address has changed, open **Reconfigure** of the computer in Home Assistant and repeat step 2 with the new code. To disconnect the computer:
 
 ```sh
-sudo ufw allow from 192.0.2.10 to any port 8127 proto tcp
-sudo ufw status
+sudo curl --unix-socket /run/ha-computer-link/agent.sock -X DELETE http://localhost/v1/pairing
 ```
 
-If the status is `inactive`, turn it on with `sudo ufw enable`. On a computer you reach over SSH, run `sudo ufw allow ssh` first, or you will lock yourself out.
+## Own certificate authority
 
-**firewalld**. The second rule blocks everyone else. It is needed because some zones, such as the default one in Fedora Workstation, leave high ports open:
+If the certificate of Home Assistant comes from your own CA, add the certificate of that CA to the system. The service has no option to skip the check.
+
+Arch Linux and derivatives, Fedora:
 
 ```sh
-sudo firewall-cmd --permanent --add-rich-rule='rule priority="-2" family="ipv4" source address="192.0.2.10" port port="8127" protocol="tcp" accept'
-sudo firewall-cmd --permanent --add-rich-rule='rule priority="-1" port port="8127" protocol="tcp" reject'
-sudo firewall-cmd --reload
+sudo trust anchor own-ca.crt
 ```
 
-These go to the default zone. If your network connection uses another one (`firewall-cmd --get-active-zones`), add `--zone=<name>` to the first two commands.
+Debian and Ubuntu (the name must end with `.crt`):
+
+```sh
+sudo cp own-ca.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates
+```
+
+openSUSE:
+
+```sh
+sudo cp own-ca.crt /etc/pki/trust/anchors/
+sudo update-ca-certificates
+```
+
+Then restart the service, because it reads the list only once:
+
+```sh
+sudo systemctl restart ha-computer-linkd
+```
+
+## Problems
+
+`journalctl -u ha-computer-linkd` shows what the service has been doing. The codes below are in the answer of the pairing request and in `home_assistant.error` of the status. The complete list is in [protocol.md](protocol.md#error-codes).
+
+| Code | What to do |
+|---|---|
+| `invalid_code` | The code is wrong, already used or older than 10 minutes. Get a new one in Home Assistant. |
+| `invalid_key` | The computer was removed from Home Assistant or paired again. Pair it once more. |
+| `cannot_resolve` | The computer doesn't know the name. For names in `.local` it needs Avahi with `nss-mdns` (Debian and Ubuntu: `libnss-mdns`), or enter the IP address. `getent hosts homeassistant.local` shows whether the name works. |
+| `cannot_connect` | Nothing answers. Check the address and the port, which is 8123 unless you use a reverse proxy. |
+| `integration_not_found` | The integration isn't installed in Home Assistant, or the address leads somewhere else. |
+| `not_https` | The address starts with `https://`, but the server uses plain `http://`. |
+| `redirected` | Enter the address that the browser ends up at, often the one with `https://`. |
+| `certificate_untrusted` | See [Own certificate authority](#own-certificate-authority). |
+| `certificate_expired` | Renew the certificate, or correct the clock of the computer. |
+| `certificate_name` | Enter the name that the certificate was issued for. An IP address usually doesn't work with `https://`. |
+| `websocket_blocked` | Let the reverse proxy pass WebSocket connections (the `Upgrade` header). |
+| `address_blocked` | Home Assistant or a proxy blocks the computer. Look for its address in `ip_bans.yaml` in the configuration directory of Home Assistant. |
+| `not_ready` | Finish adding the integration in Home Assistant, or enable the computer there. |
+| `replaced` | Another computer has the same identity, usually a clone of the disk. On one of them run the commands below and pair it again. |
+| `agent_outdated`, `integration_outdated` | Update this program or the integration. |
+
+A new identity for a cloned computer:
+
+```sh
+systemd-id128 new | sudo tee /etc/machine-id
+sudo systemctl restart ha-computer-linkd
+```
 
 ## Wake-on-LAN
 
@@ -134,38 +188,6 @@ Home Assistant can turn the computer on only if both the network card and the fi
 
 3. In the firmware (BIOS/UEFI) settings turn on *Wake on LAN*, also called *Power On By PCI-E*, and turn off *ErP* or *Deep Sleep*, which cut the power to the network card.
 
-## HTTPS
-
-The service runs as the `ha-computer-link` account and must be able to read the certificate and the key. Put copies in `/etc/ha-computer-link/tls/`:
-
-```sh
-sudo install -d -m 750 -g ha-computer-link /etc/ha-computer-link /etc/ha-computer-link/tls
-sudo install -m 640 -g ha-computer-link fullchain.pem privkey.pem /etc/ha-computer-link/tls/
-```
-
-Then turn on HTTPS in the GUI settings and type the full paths of both files, because *Browse…* can't open this protected directory. Without the GUI:
-
-```sh
-sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localhost/v1/settings \
-  -d '{"https": {"enabled": true, "cert_file": "/etc/ha-computer-link/tls/fullchain.pem", "key_file": "/etc/ha-computer-link/tls/privkey.pem"}}'
-```
-
-Finally turn HTTPS on for this computer in Home Assistant too.
-
-After renewing the certificate, run the second `install` command again, for example from your ACME client's deploy hook. The service picks up the new files by itself. If the certificate is broken or expired, the port stays closed instead of falling back to HTTP.
-
-## Changing the port
-
-The port is set only in the configuration file, which appears once you have created a token. Edit it while the service is stopped, because the service overwrites it:
-
-```sh
-sudo systemctl stop ha-computer-linkd
-sudoedit /var/lib/ha-computer-link/config.json
-sudo systemctl start ha-computer-linkd
-```
-
-Change the number in `"port": 8127` and leave the rest as it is. Then use the new port in the firewall rules and in Home Assistant. If the file contains a mistake, the service doesn't start and `journalctl -u ha-computer-linkd` says why.
-
 ## Upgrading
 
 Arch Linux and derivatives: `git pull`, then `makepkg -sif` in `packaging/arch`, or for the service alone the same two commands as for installing it. The service restarts only if it was running.
@@ -182,9 +204,13 @@ sudo systemctl restart polkit
 sudo systemctl try-restart ha-computer-linkd
 ```
 
+From 0.1: the old configuration isn't taken over and the service doesn't start with it. Remove it with `sudo rm /var/lib/ha-computer-link/config.json`, restart the service and [pair](#pairing) the computer. The firewall rule for port 8127 is no longer needed.
+
 The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
 
 ## Uninstalling
+
+To remove the computer from Home Assistant too, delete its entry there.
 
 Arch Linux and derivatives:
 
@@ -204,10 +230,9 @@ sudo systemctl daemon-reload
 
 For the service alone use `sudo make uninstall-daemon`.
 
-This leaves the settings and the token's hash in `/var/lib/ha-computer-link`, your certificates in `/etc/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
+This leaves the settings and the key for Home Assistant in `/var/lib/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
 
 ```sh
 sudo rm -r /var/lib/ha-computer-link
-sudo rm -rf /etc/ha-computer-link
 sudo userdel ha-computer-link
 ```
