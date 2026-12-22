@@ -1,6 +1,6 @@
 # Installation
 
-Supported: Linux with systemd 257+ and, for the GUI, Qt 6.8+. That means current Arch Linux, Debian 13, Ubuntu 26.04, Fedora 43, openSUSE Tumbleweed, and later versions.
+Supported: Linux 6.5+ with systemd 257+ and polkit 124+ and, for the GUI, Qt 6.8+ and KDE Frameworks 6. That means current Arch Linux, Debian 13, Ubuntu 26.04, Fedora 43, openSUSE Tumbleweed, and later versions.
 
 There are two parts: the service `ha-pc-agentd` and the optional GUI `ha-pc-agent-tray`. A computer without a desktop needs only the service.
 
@@ -129,6 +129,18 @@ sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X PATCH http://localhost/v1
 ```
 
 After renewing the certificate, run the second `install` command again, for example from your ACME client's deploy hook. The service picks up the new files by itself. If the certificate is broken or expired, the port stays closed instead of falling back to HTTP.
+
+## Changing the port
+
+The port is set only in the configuration file, which appears once you have created a token. Edit it while the service is stopped, because the service overwrites it:
+
+```sh
+sudo systemctl stop ha-pc-agentd
+sudoedit /var/lib/ha-pc-agent/config.json
+sudo systemctl start ha-pc-agentd
+```
+
+Change the number in `"port": 8127` and leave the rest as it is. Then use the new port in the firewall rules and in Home Assistant. If the file contains a mistake, the service doesn't start and `journalctl -u ha-pc-agentd` says why.
 
 ## Upgrading
 
