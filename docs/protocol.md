@@ -233,7 +233,7 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 
 | Entity | State | Action |
 |---|---|---|
-| Switch, named after the computer | on when connected with no pending shutdown or while starting, off when disconnected or during a countdown, otherwise unknown | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
+| Switch, named after the computer | on when connected with no pending shutdown, or while starting. Otherwise off when disconnected or during a countdown, unknown before that | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
 | Binary sensor **Connectivity** | on when connected, also during a countdown | – |
 | Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
 | Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
