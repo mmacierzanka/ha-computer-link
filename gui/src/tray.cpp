@@ -50,16 +50,17 @@ QIcon countdownIcon(qint64 seconds, qint64 total)
         painter.drawEllipse(ring);
         painter.setOpacity(1);
         painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::FlatCap));
-        // In 1/16 of a degree, counterclockwise from 12 o'clock, so that the gap grows clockwise.
-        painter.drawArc(ring, 90 * 16, int(360 * 16 * qMin(seconds, total) / total));
+        // In 1/16 of a degree. What is left goes clockwise from 12 o'clock, like on a kitchen timer.
+        painter.drawArc(ring, 90 * 16, -int(360 * 16 * qMin(seconds, total) / total));
 
         QFont font = QApplication::font();
         font.setPixelSize(10);
         font.setBold(true);
         painter.setFont(font);
-        const double fit = qMin(1.0, 13 / QFontMetricsF(font).horizontalAdvance(text));
+        const double width = QFontMetricsF(font).horizontalAdvance(text);
+        const double fit = qMin(1.0, 13 / width);
         painter.scale(fit, fit);
-        painter.drawText(QRectF(-50, -50, 100, 100), Qt::AlignCenter, text);
+        painter.drawText(QPointF(-width / 2, 3.6), text); // digits are about 7.2 high
         painter.end();
         icon.addPixmap(pixmap);
     }
