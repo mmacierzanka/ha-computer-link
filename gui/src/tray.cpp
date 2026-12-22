@@ -35,7 +35,8 @@ QIcon countdownIcon(qint64 seconds, qint64 total)
     static const QColor color(0xd95f00);
     const QString text = Texts::shortCountdown(seconds);
     QIcon icon;
-    for (const int size : {16, 22, 24, 32, 44, 48, 64}) { // Qt doesn't send larger ones
+    // What panels ask for at common screen scales, so that they don't have to resize it. Qt doesn't send larger ones.
+    for (const int size : {16, 22, 24, 28, 32, 33, 36, 39, 44, 48, 64}) {
         QPixmap pixmap(size, size);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
@@ -115,6 +116,8 @@ void Tray::update()
         const qint64 left = qMax(0, now.msecsTo(at));
         m_icon.setIcon(countdownIcon(left / 1000, m_total));
         state = tr("Shutting down. %1").arg(Texts::countdown(at, now));
+        if (m_notification && m_notificationCountsDown)
+            m_notification->setText(Texts::shutdownNotice(at, left / 1000));
         if (left > 0)
             m_clock.start(left % 1000 + 1); // when the number of seconds changes
     } else {
@@ -123,6 +126,8 @@ void Tray::update()
                                                   : QStringLiteral(APP_ID "-offline-symbolic"),
                                         QApplication::windowIcon()));
         state = connected ? tr("Ready") : tr("Service not running");
+        if (m_notification && m_notificationCountsDown)
+            m_notification->setText(tr("Shutdown at %1").arg(Texts::shutdownTime(at)));
     }
     m_icon.setToolTip(tr("HA PC Agent: %1").arg(state));
     m_cancel->setEnabled(connected && at.isValid());
@@ -139,6 +144,7 @@ void Tray::updateNotification()
     m_total = qMax(1, left / 1000);
     if (m_notification)
         m_notification->close();
+    m_notification.clear();
     if (m_cancelFailed)
         m_cancelFailed->close();
     if (!at.isValid())
@@ -154,12 +160,10 @@ void Tray::updateNotification()
 
 void Tray::notify(const QDateTime &at, qint64 seconds)
 {
-    // Not updated every second: GNOME Shell would pop it up again each time and lose clicks on Cancel.
-    const QString in = seconds <= 600 ? tr("%1 s").arg(seconds) : tr("%1 min").arg(qRound64(seconds / 60.0));
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
     m_notification->setTitle(tr("This computer is about to shut down"));
-    m_notification->setText(tr("Shutdown at %1, in %2").arg(Texts::shutdownTime(at), in));
+    m_notification->setText(Texts::shutdownNotice(at, seconds));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();
 }

@@ -128,6 +128,13 @@ QString Texts::countdown(const QDateTime &at, const QDateTime &now)
     return tr("At %1, in %2 h %3 min").arg(shutdownTime(at)).arg(seconds / (60 * 60)).arg(seconds / 60 % 60);
 }
 
+QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds)
+{
+    if (seconds <= 600)
+        return tr("Shutdown at %1, in %2 s").arg(shutdownTime(at)).arg(seconds);
+    return tr("Shutdown at %1, in %2 min").arg(shutdownTime(at)).arg(qRound64(seconds / 60.0));
+}
+
 QString Texts::shortCountdown(qint64 seconds)
 {
     if (seconds < 100)

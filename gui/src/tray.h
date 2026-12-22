@@ -40,6 +40,10 @@ private:
     QSystemTrayIcon m_icon{this};
     QPointer<KNotification> m_notification;
     QPointer<KNotification> m_cancelFailed;
+    // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,
+    // and lose a click on Cancel at that moment. Other desktops are unknown, so they get a text without a countdown.
+    const bool m_notificationCountsDown =
+        qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE"));
     QDateTime m_notifiedAt;
     qint64 m_total = 0; // seconds that were left when the countdown was first seen
     QTimer m_clock; // runs only during a countdown

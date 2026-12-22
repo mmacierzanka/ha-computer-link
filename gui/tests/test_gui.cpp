@@ -94,6 +94,8 @@ private Q_SLOTS:
         m_systemd->hold = false;
         m_notifications->visible.clear();
         m_notifications->shown = 0;
+        m_notifications->updated = 0;
+        qunsetenv("XDG_CURRENT_DESKTOP");
         journal.clear();
     }
 
@@ -299,10 +301,52 @@ private Q_SLOTS:
         // Only another time changes it.
         QTest::qWait(1100);
         QCOMPARE(m_notifications->shown, 1U);
-        QCOMPARE(m_notifications->visible.first().text, shown);
+        QCOMPARE(m_notifications->updated, 0U);
         m_daemon->setStatus(pending(20));
         QTRY_COMPARE(m_notifications->shown, 2U);
         QVERIFY(m_notifications->visible.first().text.endsWith(u", in 20 s"));
+    }
+
+    void notificationCountsDownInPlasma()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "test:KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        const auto ends = [this](const QString &text) {
+            return m_notifications->visible.size() == 1 && m_notifications->visible.first().text.endsWith(text);
+        };
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(1000 - QTime::currentTime().msec()); // the daemon gives whole seconds
+        m_daemon->setStatus(pending(16));
+        QTRY_VERIFY(ends(u", in 15 s"_s));
+        QTRY_VERIFY(ends(u", in 14 s"_s));
+        QTRY_VERIFY(ends(u", in 13 s"_s));
+        QCOMPARE(m_notifications->shown, 1U);
+
+        // Without the service nobody knows whether it still counts down.
+        m_daemon->drop();
+        QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
+        QTRY_VERIFY(ends(u" s"_s));
+        QCOMPARE(m_notifications->shown, 1U);
+
+        // Another time counts down from the start. An unchanged text isn't sent again.
+        m_daemon->setStatus(pending(3600));
+        QTRY_VERIFY(ends(u", in 60 min"_s));
+        const uint updated = m_notifications->updated;
+        QTest::qWait(1500);
+        QCOMPARE(m_notifications->updated, updated);
+        QCOMPARE(m_notifications->shown, 2U);
+
+        // Once closed by the user, it stays closed.
+        m_daemon->setStatus(pending(30));
+        QTRY_COMPARE(m_notifications->shown, 3U);
+        QTRY_VERIFY(m_notifications->updated > updated);
+        m_notifications->close(m_notifications->visible.firstKey(), 2);
+        QTest::qWait(2200);
+        QVERIFY(m_notifications->visible.isEmpty());
+        QCOMPARE(m_notifications->shown, 3U);
     }
 
     void failedCancelIsReported()
@@ -426,9 +470,11 @@ private Q_SLOTS:
         quitAction(tray)->trigger();
         QMessageBox *question = messageBox();
         QVERIFY(shows(question, Texts::shutdownTime(app.client.shutdownAt())));
+        QTRY_COMPARE(m_notifications->shown, 1U);
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         QTRY_VERIFY(shows(question, u"you won't see a notification"_s));
         question->checkBox()->click();
+        journal.clear(); // of the settings read for the notification
         m_daemon->hold = true;
         QVERIFY(!quits([&] { button(question, u"Quit"_s)->click(); }, 300ms));
 
