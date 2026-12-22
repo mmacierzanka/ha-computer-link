@@ -19,7 +19,7 @@ Turn your Linux PC off from Home Assistant, with a countdown you can see and can
 
 ## Requirements
 
-Linux with systemd 257 or newer. The GUI needs Qt 6.8 or newer and KDE Frameworks 6; it is made for KDE Plasma and works on other desktops with a system tray.
+Linux 6.5 or newer with systemd 257 and polkit 124 or newer. The GUI needs Qt 6.8 or newer and KDE Frameworks 6; it is made for KDE Plasma and works on other desktops with a system tray.
 
 ## License
 

@@ -9,7 +9,7 @@ Lets Home Assistant shut down this computer after a countdown that the user can 
 - **`docs/api.md` is the contract** between them and with Home Assistant. Change it first, then the code.
 - The computer never connects to Home Assistant.
 - systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too.
-- Must work on any distribution with systemd 257, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer.
+- Must work on any distribution with Linux 6.5, systemd 257 and polkit 124, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer.
 - Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (distribution, host and interface names, paths, addresses).
 
 ## Fixed names
