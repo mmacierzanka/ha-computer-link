@@ -12,7 +12,12 @@ cd ha-pc-agent/packaging/arch
 makepkg -si
 ```
 
-This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the service alone run `makepkg -s`, then `sudo pacman -U ha-pc-agent-[0-9]*.pkg.tar.zst`.
+This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the service alone:
+
+```sh
+makepkg -sf
+sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
+```
 
 ## Debian and Ubuntu, Fedora, openSUSE
 
@@ -47,11 +52,14 @@ This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the servi
 
    For the service alone: `make build-daemon` and `sudo make install-daemon`.
 
-3. Create the service account and let systemd see the new service:
+   polkit older than 126 doesn't read `/usr/local`. There, add `PREFIX=/usr` to every `make` command in this guide.
+
+3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down:
 
    ```sh
    sudo systemd-sysusers
    sudo systemctl daemon-reload
+   sudo systemctl restart polkit
    ```
 
 Keep the directory: uninstalling uses it.
@@ -60,10 +68,15 @@ Keep the directory: uninstalling uses it.
 
 With the GUI: start **HA PC Agent** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
 
-Without the GUI:
+Without the GUI, enable the service:
 
 ```sh
 sudo systemctl enable --now ha-pc-agentd
+```
+
+Then create a token:
+
+```sh
 sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X POST http://localhost/v1/token
 ```
 
@@ -121,7 +134,7 @@ sudo install -d -m 750 -g ha-pc-agent /etc/ha-pc-agent /etc/ha-pc-agent/tls
 sudo install -m 640 -g ha-pc-agent fullchain.pem privkey.pem /etc/ha-pc-agent/tls/
 ```
 
-Then turn on HTTPS and choose both files in the GUI settings, or without the GUI:
+Then turn on HTTPS in the GUI settings and type the full paths of both files, because *Browse…* can't open this protected directory. Without the GUI:
 
 ```sh
 sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X PATCH http://localhost/v1/settings \
@@ -146,7 +159,7 @@ Change the number in `"port": 8127` and leave the rest as it is. Then use the ne
 
 ## Upgrading
 
-Arch Linux and derivatives: `git pull`, then `makepkg -si` in `packaging/arch`. The service restarts only if it was running.
+Arch Linux and derivatives: `git pull`, then `makepkg -sif` in `packaging/arch`, or for the service alone the same two commands as for installing it. The service restarts only if it was running.
 
 Debian and Ubuntu, Fedora, openSUSE:
 
@@ -156,6 +169,7 @@ make
 sudo make install
 sudo systemd-sysusers
 sudo systemctl daemon-reload
+sudo systemctl restart polkit
 sudo systemctl try-restart ha-pc-agentd
 ```
 
@@ -168,6 +182,8 @@ Arch Linux and derivatives:
 ```sh
 sudo pacman -Rs ha-pc-agent-tray ha-pc-agent
 ```
+
+For the service alone: `sudo pacman -Rs ha-pc-agent`.
 
 Debian and Ubuntu, Fedora, openSUSE, in the directory you installed from:
 
