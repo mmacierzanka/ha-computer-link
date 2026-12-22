@@ -291,12 +291,12 @@ func (d *daemon) pair(ctx context.Context, url, code string) error {
 		return &problem{"invalid_code", "The code has 8 digits"}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, d.timing.pairing)
-	defer cancel()
 	if err := d.pairing.acquire(ctx); err != nil {
-		return fmt.Errorf("another request to pair is still running: %w", err)
+		return err
 	}
 	defer d.pairing.release()
+	// Once Home Assistant has the request, giving up would only lose the new key.
+	ctx = context.WithoutCancel(ctx)
 	d.hold(true)
 	defer d.hold(false)
 

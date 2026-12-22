@@ -39,7 +39,6 @@ const (
 // timing holds the times from docs/protocol.md. Tests shorten them.
 type timing struct {
 	request  time.Duration // for pairing and for opening the WebSocket
-	pairing  time.Duration // for a whole request to pair, including the wait for another one
 	hello    time.Duration
 	ping     time.Duration
 	pong     time.Duration
@@ -57,7 +56,6 @@ type timing struct {
 
 var defaultTiming = timing{
 	request:  10 * time.Second,
-	pairing:  13 * time.Second,
 	hello:    10 * time.Second,
 	ping:     15 * time.Second,
 	pong:     8 * time.Second,

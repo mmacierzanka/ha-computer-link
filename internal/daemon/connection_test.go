@@ -1035,10 +1035,11 @@ func TestPairingInterruptsAttempt(t *testing.T) {
 func TestSimultaneousPairing(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f := newFixture(t)
+	f.timing.request = 800 * time.Millisecond // shorter than the wait of the last one
 	var running, most atomic.Int32
 	ha.onPair(func(w http.ResponseWriter, _ *http.Request) {
 		most.Store(max(most.Load(), running.Add(1)))
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 		running.Add(-1)
 		refuse(w, 403, "invalid_code", "")
 	})
@@ -1047,12 +1048,42 @@ func TestSimultaneousPairing(t *testing.T) {
 		requests.Add(1)
 		go func() {
 			defer requests.Done()
-			f.daemon.pair(context.Background(), ha.address(), testCode)
+			var failure *problem
+			if err := f.daemon.pair(context.Background(), ha.address(), testCode); !errors.As(err, &failure) || failure.Code != "invalid_code" {
+				t.Error(err)
+			}
 		}()
 	}
 	requests.Wait()
 	if most.Load() != 1 {
 		t.Errorf("%d requests at a time", most.Load())
+	}
+}
+
+func TestPairingAfterClientLeft(t *testing.T) {
+	ha := newHomeAssistant(t)
+	f := newFixture(t)
+	received, answer := make(chan struct{}, 2), make(chan struct{})
+	ha.onPair(func(w http.ResponseWriter, _ *http.Request) {
+		received <- struct{}{}
+		<-answer
+		io.WriteString(w, `{"key": "`+testKey+`"}`)
+	})
+	ctx, leave := context.WithCancel(context.Background())
+	sent, waiting := make(chan error, 1), make(chan error, 1)
+	go func() { sent <- f.daemon.pair(ctx, ha.address(), testCode) }()
+	<-received
+	go func() { waiting <- f.daemon.pair(ctx, ha.address(), testCode) }()
+	leave()
+	if err := <-waiting; !errors.Is(err, context.Canceled) {
+		t.Errorf("waiting: %v", err)
+	}
+	close(answer)
+	if err := <-sent; err != nil {
+		t.Errorf("sent: %v", err)
+	}
+	if len(received) != 0 {
+		t.Error("the request of a client that left was sent")
 	}
 }
 

@@ -130,7 +130,7 @@ Pairs the computer with Home Assistant, or pairs it again. The code comes from H
 
 `204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
 
-A rejected value returns `422` with `invalid_url` or `invalid_code`, no matter who rejected it. Any other failure to pair returns `502` with its code of [pairing and connection](protocol.md#pairing-and-connection). After the authorization the answer comes within 15 seconds. Simultaneous requests are handled one after another.
+A rejected value returns `422` with `invalid_url` or `invalid_code`, no matter who rejected it. Any other failure to pair returns `502` with its code of [pairing and connection](protocol.md#pairing-and-connection). After the authorization the answer comes within 15 seconds. Simultaneous requests are handled one after another, and the 15 seconds of each start with its turn. A request whose client disconnects before its turn is dropped.
 
 From a terminal:
 
