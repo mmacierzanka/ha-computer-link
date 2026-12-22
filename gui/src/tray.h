@@ -9,6 +9,7 @@
 class AgentClient;
 class KNotification;
 class QMessageBox;
+class QUrl;
 class ServiceControl;
 
 // Tray icon with its menu, the notification about a pending shutdown and the question before quitting.
@@ -24,6 +25,9 @@ Q_SIGNALS:
     void settingsRequested();
 
 private:
+    // The page of this computer in Home Assistant. Empty when it isn't known or isn't a web page.
+    QUrl page() const;
+    void openPage();
     void update();
     void updateNotification(const QDateTime &now);
     void notify(const QDateTime &at, qint64 seconds);
@@ -37,6 +41,7 @@ private:
     ServiceControl *const m_service;
     QMenu m_menu;
     QAction *m_cancel;
+    QAction *m_openPage;
     QSystemTrayIcon m_icon{this};
     QPointer<KNotification> m_notification;
     QPointer<KNotification> m_cancelFailed;

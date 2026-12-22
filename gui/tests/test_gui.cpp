@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QLabel>
 #include <QLayout>
@@ -116,6 +117,9 @@ void screenshot(QWidget *window, const QString &name)
 class TestGui : public QObject
 {
     Q_OBJECT
+
+public:
+    Q_INVOKABLE void openUrl(const QUrl &url) { m_opened << url.toString(); }
 
 private Q_SLOTS:
     void initTestCase()
@@ -453,9 +457,18 @@ private Q_SLOTS:
         QVERIFY(!cancel->isEnabled());
 
         client.connectToAgent();
-        QTRY_VERIFY(icon->toolTip().contains(u"Ready"));
+        QTRY_VERIFY(icon->toolTip().contains(u"Connected to Home Assistant"));
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
         QVERIFY(!cancel->isEnabled());
+
+        // The connection to Home Assistant changes only the tooltip.
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"unknown"_s, u"<b>From the server</b>"_s));
+        QTRY_VERIFY(icon->toolTip().endsWith(u"Not connected to Home Assistant"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        m_daemon->setStatus(NotPaired);
+        QTRY_VERIFY(icon->toolTip().endsWith(u"Not paired with Home Assistant"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        QCOMPARE(m_notifications->shown, 0U);
 
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(icon->toolTip().contains(u"Shutting down"));
@@ -465,6 +478,57 @@ private Q_SLOTS:
         QTRY_VERIFY(icon->toolTip().contains(u"not running"));
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
+    }
+
+    void trayOpensHomeAssistant_data()
+    {
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<bool>("opens");
+        QTest::newRow("https") << u"https://ha.example.com/config/devices/device/0123"_s << true;
+        QTest::newRow("http") << u"http://ha.example.com:8123"_s << true;
+        QTest::newRow("null") << QString() << false;
+        QTest::newRow("file") << u"file:///etc/passwd"_s << false;
+        QTest::newRow("script") << u"javascript:alert(1)"_s << false;
+        QTest::newRow("no host") << u"https:/config"_s << false;
+        QTest::newRow("no scheme") << u"ha.example.com"_s << false;
+    }
+
+    void trayOpensHomeAssistant()
+    {
+        QFETCH(const QString, page);
+        QFETCH(const bool, opens);
+        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
+            QDesktopServices::setUrlHandler(scheme, this, "openUrl");
+        m_opened.clear();
+        QJsonObject status = m_daemon->status[u"home_assistant"].toObject();
+        status[u"page_url"] = page.isEmpty() ? QJsonValue() : page;
+        m_daemon->status[u"home_assistant"_s] = status;
+
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        QSignalSpy settings(&tray, &Tray::settingsRequested);
+        auto *icon = tray.findChild<QSystemTrayIcon *>();
+        QAction *open = nullptr;
+        const auto actions = icon->contextMenu()->actions();
+        for (QAction *action : actions) {
+            if (action->text().remove(u'&') == u"Open Home Assistant")
+                open = action;
+        }
+        QVERIFY(open);
+        QVERIFY(!open->isEnabled());
+        Q_EMIT icon->activated(QSystemTrayIcon::Trigger); // the service isn't running
+        QCOMPARE(settings.count(), 1);
+
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QCOMPARE(open->isEnabled(), opens);
+        Q_EMIT icon->activated(QSystemTrayIcon::Trigger);
+        QCOMPARE(settings.count(), opens ? 1 : 2);
+        open->trigger();
+        QCOMPARE(m_opened, opens ? QStringList({page, page}) : QStringList());
+        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
+            QDesktopServices::unsetUrlHandler(scheme);
     }
 
     void trayCountsDown()
@@ -1543,6 +1607,7 @@ private:
     std::unique_ptr<FakeNotifications> m_notifications;
     std::unique_ptr<FakeSystemd> m_systemd;
     std::unique_ptr<FakeDaemon> m_daemon;
+    QStringList m_opened; // in the browser
 };
 
 int main(int argc, char *argv[])
