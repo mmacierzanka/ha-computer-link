@@ -1,0 +1,28 @@
+name: GUI
+
+on:
+  push:
+    branches: [main]
+    paths: &paths ["gui/**", ".github/workflows/gui.yml"]
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test (oldest supported Qt)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake dbus-daemon desktop-file-utils g++ make \
+            libkf6notifications-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins
+      - uses: actions/checkout@v7
+      - run: cmake -S gui -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake --build build/gui --parallel
+      - run: ctest --test-dir build/gui --output-on-failure
+      - run: desktop-file-validate gui/data/*.desktop
