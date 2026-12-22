@@ -355,8 +355,7 @@ private Q_SLOTS:
 
         // While it waits, a second Quit can't start it again.
         quitAction(tray)->trigger();
-        messageBox()->checkBox()->click();
-        button(messageBox(), u"Quit"_s)->click();
+        QVERIFY(!messageBox()->checkBox()->isEnabled());
         QVERIFY(quits([&] { m_daemon->release({204, {}}); }));
         QCOMPARE(journal, (QStringList{u"DELETE /v1/shutdown"_s, u"DisableUnitFiles"_s, u"Reload"_s,
                                        u"DELETE /v1/shutdown"_s, u"StopUnit"_s}));
@@ -401,9 +400,14 @@ private Q_SLOTS:
         QTRY_COMPARE(app.service.info().activeState, u"active"_s);
         quitAction(tray)->trigger();
         messageBox()->checkBox()->click();
+        m_systemd->setUnit(u"failed"_s, u"enabled"_s);
+        QTRY_VERIFY(shows(messageBox(), u"isn't running now"_s));
+        QVERIFY(messageBox()->checkBox()->isEnabled());
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"The service is disabled"_s));
         QVERIFY(!messageBox()->checkBox()->isEnabled());
+        m_daemon->setStatus(pending(60)); // logind counts down without the service too
+        QTRY_VERIFY(shows(messageBox(), u"will still shut down"_s));
         QVERIFY(quits([] { button(messageBox(), u"Quit"_s)->click(); }));
         QCOMPARE(systemdCalls(), QStringList());
 
@@ -411,12 +415,22 @@ private Q_SLOTS:
         QVERIFY(quits([&] { quitAction(tray)->trigger(); }));
     }
 
+    void quitWhileAnotherDialogIsOpen_data()
+    {
+        QTest::addColumn<bool>("questionFirst");
+        QTest::newRow("question first") << true;
+        QTest::newRow("question second") << false;
+    }
+
     void quitWhileAnotherDialogIsOpen()
     {
+        QFETCH(const bool, questionFirst);
         Fixture app;
         Tray tray(&app.client, &app.service);
         app.window.present();
         QTRY_VERIFY(app.client.isConnected());
+        if (questionFirst)
+            quitAction(tray)->trigger();
         QVERIFY(quits([&] {
             QTimer::singleShot(100ms, &app.window, [&] {
                 quitAction(tray)->trigger();
