@@ -21,19 +21,19 @@ This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the servi
    Debian and Ubuntu:
 
    ```sh
-   sudo apt install git make golang g++ cmake extra-cmake-modules qt6-base-dev libkf6notifications-dev
+   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev libkf6notifications-dev
    ```
 
    Fedora:
 
    ```sh
-   sudo dnf install git make golang gcc-c++ cmake extra-cmake-modules qt6-qtbase-devel kf6-knotifications-devel
+   sudo dnf install git make golang gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel kf6-knotifications-devel
    ```
 
    openSUSE:
 
    ```sh
-   sudo zypper install git make go gcc-c++ cmake kf6-extra-cmake-modules qt6-base-devel kf6-knotifications-devel
+   sudo zypper install git make go gcc-c++ cmake qt6-base-devel qt6-svg-devel kf6-knotifications-devel
    ```
 
 2. Build and install under `/usr/local`:

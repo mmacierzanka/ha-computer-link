@@ -18,7 +18,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make golang g++ cmake \
-            extra-cmake-modules qt6-base-dev libkf6notifications-dev desktop-file-utils
+            qt6-base-dev qt6-svg-dev libkf6notifications-dev desktop-file-utils
       - uses: actions/checkout@v7
       - run: make build PREFIX=/usr
       - run: make lint
@@ -37,7 +37,7 @@ jobs:
           /usr/share/icons/hicolor/scalable/apps/io.github.mmacierzanka.ha-pc-agent.svg
           /usr/share/knotifications6/ha-pc-agent.notifyrc
           /usr/share/polkit-1/actions/io.github.mmacierzanka.ha-pc-agent.policy
-          /usr/share/polkit-1/rules.d/io.github.mmacierzanka.ha-pc-agent.rules
+          /usr/share/polkit-1/rules.d/ha-pc-agent.rules
           LIST
           diff -u build/expected build/installed
       - name: Check that uninstall leaves nothing behind
