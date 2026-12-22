@@ -79,7 +79,7 @@ void Tray::cancelShutdown()
             return;
         auto *notification = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
         notification->setUrgency(KNotification::CriticalUrgency);
-        notification->setTitle(tr("The computer will still shut down"));
+        notification->setTitle(tr("Couldn't cancel the shutdown"));
         notification->setText(Texts::cancelFailed());
         notification->sendEvent();
     });

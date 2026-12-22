@@ -31,7 +31,7 @@ public:
     bool isConnected() const { return m_connected; }
     // The last known status, kept after a disconnect.
     const QJsonObject &status() const { return m_status; }
-    // Invalid when no shutdown is pending.
+    // Invalid when no shutdown is pending. After a disconnect the last known one counts until its time.
     QDateTime shutdownAt() const;
 
     void loadSettings(const Callback &done);
@@ -53,6 +53,7 @@ private:
     const std::chrono::milliseconds m_idleTimeout;
     QNetworkReply *m_events = nullptr;
     QTimer m_retry;
+    QTimer m_shutdownPassed;
     QJsonObject m_status;
     bool m_connected = false;
 };

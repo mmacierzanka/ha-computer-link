@@ -25,6 +25,8 @@ AgentClient::AgentClient(const QString &socketPath, std::chrono::milliseconds id
     m_retry.setSingleShot(true);
     m_retry.setInterval(RetryDelay);
     connect(&m_retry, &QTimer::timeout, this, &AgentClient::connectToAgent);
+    m_shutdownPassed.setSingleShot(true);
+    connect(&m_shutdownPassed, &QTimer::timeout, this, &AgentClient::changed);
 }
 
 QNetworkRequest AgentClient::makeRequest(const QString &path, std::chrono::milliseconds timeout) const
@@ -48,6 +50,8 @@ void AgentClient::connectToAgent()
         m_retry.start();
         if (m_connected) {
             m_connected = false;
+            if (const QDateTime at = shutdownAt(); at.isValid())
+                m_shutdownPassed.start(std::chrono::milliseconds(QDateTime::currentDateTimeUtc().msecsTo(at)) + 1s);
             Q_EMIT changed();
         }
     });
@@ -71,7 +75,10 @@ void AgentClient::readEvents()
 
 QDateTime AgentClient::shutdownAt() const
 {
-    return QDateTime::fromString(m_status[u"shutdown"][u"at"].toString(), Qt::ISODate);
+    const QDateTime at = QDateTime::fromString(m_status[u"shutdown"][u"at"].toString(), Qt::ISODate);
+    if (!m_connected && at < QDateTime::currentDateTimeUtc())
+        return {};
+    return at;
 }
 
 void AgentClient::send(const QByteArray &verb, const QString &path, const QByteArray &body,

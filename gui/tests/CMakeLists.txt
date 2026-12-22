@@ -1,5 +1,9 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
-find_program(DBUS_DAEMON dbus-daemon REQUIRED)
+find_program(DBUS_DAEMON dbus-daemon)
+if(NOT DBUS_DAEMON)
+    message(WARNING "dbus-daemon not found, the tests are skipped")
+    return()
+endif()
 
 # KNotifications shows only events that it finds in the data directories.
 configure_file(../data/ha-pc-agent.notifyrc ${CMAKE_CURRENT_BINARY_DIR}/share/knotifications6/ha-pc-agent.notifyrc COPYONLY)

@@ -211,6 +211,21 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void lostShutdownExpires()
+    {
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        m_daemon->setStatus(pending(3));
+        client.connectToAgent();
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_daemon->stop();
+        QTRY_VERIFY(!client.isConnected());
+        QVERIFY(client.shutdownAt().isValid());
+        QCOMPARE(m_notifications->visible.size(), 1);
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+        QVERIFY(!client.shutdownAt().isValid());
+    }
+
     void notificationCancels()
     {
         AgentClient client(socketPath());
@@ -400,8 +415,8 @@ private Q_SLOTS:
         app.window.present();
         QTRY_VERIFY(button(&app.window, u"Enable service"_s));
         button(&app.window, u"Enable service"_s)->click();
-        QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
-        QVERIFY(button(&app.window, u"Enable service"_s)->isEnabled());
+        QTRY_VERIFY(shows(&app.window, u"The service wasn't changed"_s));
+        QVERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
         QCOMPARE(systemdCalls(), QStringList{u"EnableUnitFiles"_s});
     }
 
@@ -516,7 +531,8 @@ private Q_SLOTS:
         delay->setValue(30);
         m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
         m_daemon->hold = true;
-        apply->click();
+        delay->setFocus();
+        QTest::keyClick(delay, Qt::Key_Return);
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
         QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
         QVERIFY(!delay->isEnabled());
@@ -525,6 +541,7 @@ private Q_SLOTS:
         m_daemon->release({403, apiError("forbidden")});
         QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
         QCOMPARE(delay->value(), 30);
+        QVERIFY(delay->hasFocus());
         QVERIFY(apply->isEnabled());
 
         m_daemon->responses[u"PATCH /v1/settings"_s] = {

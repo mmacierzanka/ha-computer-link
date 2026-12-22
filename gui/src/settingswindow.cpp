@@ -77,7 +77,6 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close);
     m_apply = buttons->button(QDialogButtonBox::Apply);
-    m_apply->setDefault(true);
     connect(m_apply, &QPushButton::clicked, this, &SettingsWindow::applyChanges);
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -91,6 +90,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     layout->addStretch();
     layout->addWidget(m_messageArea);
     layout->addWidget(buttons);
+    m_apply->setDefault(true); // works only once the button is in the window
 
     m_clock.setInterval(1s);
     connect(&m_clock, &QTimer::timeout, this, &SettingsWindow::updateTimes);
@@ -320,6 +320,7 @@ void SettingsWindow::clearMessage()
 void SettingsWindow::startWaiting()
 {
     m_waiting = true;
+    m_focusBefore = focusWidget(); // disabling a widget takes the focus away
     updateButtons();
     showMessage(MessageKind::Information, tr("Waiting for authorization…"));
 }
@@ -328,6 +329,9 @@ void SettingsWindow::finishWaiting()
 {
     m_waiting = false;
     clearMessage();
+    updateButtons();
+    if (m_focusBefore)
+        m_focusBefore->setFocus();
     updateState();
 }
 
@@ -337,7 +341,8 @@ void SettingsWindow::changeService()
         finishWaiting();
         if (error.type() == QDBusError::AccessDenied
             || error.name() == u"org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")
-            showMessage(MessageKind::Information, Texts::notAuthorized());
+            showMessage(MessageKind::Information,
+                        tr("The service wasn't changed: the authorization was cancelled or refused."));
         else if (error.isValid())
             showMessage(MessageKind::Warning, error.message());
     };

@@ -194,10 +194,29 @@ public:
         if (member == u"LoadUnit") {
             connection.send(message.createReply(QVariant::fromValue(QDBusObjectPath(UnitPath))));
         } else if (member == u"GetAll") {
-            connection.send(message.createReply(m_unit));
+            // Like systemd, give each property only with its own interface.
+            const bool service = message.arguments().value(0) == u"org.freedesktop.systemd1.Service"_s;
+            QVariantMap properties;
+            for (auto property = m_unit.cbegin(); property != m_unit.cend(); ++property) {
+                if (service == (property.key() == u"Result" || property.key() == u"ExecMainStatus"))
+                    properties[property.key()] = property.value();
+            }
+            connection.send(message.createReply(properties));
         } else if (member == u"Subscribe") {
             connection.send(message.createReply());
         } else {
+            static const QString unit = u"ha-pc-agentd.service"_s;
+            static const QMap<QString, QVariantList> expected{
+                {u"EnableUnitFiles"_s, {QStringList{unit}, false, false}},
+                {u"DisableUnitFiles"_s, {QStringList{unit}, false}},
+                {u"Reload"_s, {}},
+                {u"StartUnit"_s, {unit, u"replace"_s}},
+                {u"StopUnit"_s, {unit, u"replace"_s}},
+                {u"RestartUnit"_s, {unit, u"replace"_s}},
+                {u"ResetFailedUnit"_s, {unit}},
+            };
+            if (!expected.contains(member) || message.arguments() != expected[member])
+                qFatal("systemd would reject this call");
             journal << member;
             if (!message.isInteractiveAuthorizationAllowed())
                 qFatal("systemd would refuse to ask for the password");

@@ -3,6 +3,7 @@
 #include "texts.h"
 
 #include <QDialog>
+#include <QPointer>
 
 class AgentClient;
 class QCheckBox;
@@ -62,6 +63,7 @@ private:
     QJsonObject m_settings;
     bool m_wasConnected = false;
     bool m_waiting = false;
+    QPointer<QWidget> m_focusBefore;
     bool m_enableFocused = false;
     bool m_tokenFocused = false;
     QTimer m_clock;
