@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -270,6 +271,37 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	}
 }
 
+func TestCancelShutdown(t *testing.T) {
+	f := newFixture(t)
+	f.createToken()
+	for name, request := range map[string]func() (int, map[string]any){
+		"network": func() (int, map[string]any) { return f.network("DELETE", "/v1/shutdown") },
+		"local":   func() (int, map[string]any) { return f.local("DELETE", "/v1/shutdown", "") },
+	} {
+		f.system.at = time.Now().Add(time.Minute)
+		if code, _ := request(); code != 204 || !f.system.at.IsZero() {
+			t.Errorf("%s: %d, still scheduled for %s", name, code, f.system.at)
+		}
+	}
+}
+
+func TestPowerOffTime(t *testing.T) {
+	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
+	if got := powerOffTime("poweroff", uint64(at.UnixMicro())); !got.Equal(at) {
+		t.Errorf("power-off: %s", got)
+	}
+	for _, kind := range []string{"", "reboot", "suspend"} {
+		if got := powerOffTime(kind, uint64(at.UnixMicro())); !got.IsZero() {
+			t.Errorf("%q: %s", kind, got)
+		}
+	}
+	for _, usec := range []uint64{5_000_000, math.MaxUint64} {
+		if got := powerOffTime("poweroff", usec); time.Since(got).Abs() > time.Minute {
+			t.Errorf("powering off with time %d: %s", usec, got)
+		}
+	}
+}
+
 func TestSettings(t *testing.T) {
 	f := newFixture(t)
 	for body, want := range map[string]string{
@@ -341,9 +373,17 @@ func TestTokenReplacement(t *testing.T) {
 	if code, _ := f.network("GET", "/v1/status"); code != 401 {
 		t.Errorf("old token: %d", code)
 	}
+	if f.lastContact != nil {
+		t.Error("a rejected request counts as contact")
+	}
+	recorder := httptest.NewRecorder()
+	f.handler(true).ServeHTTP(recorder, httptest.NewRequest("GET", "/v1/status", nil))
+	if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
+		t.Errorf("WWW-Authenticate: %q", got)
+	}
 	f.token = second
-	if code, _ := f.network("GET", "/v1/status"); code != 200 {
-		t.Errorf("new token: %d", code)
+	if code, body := f.network("GET", "/v1/status"); code != 200 || body["last_contact"] == nil {
+		t.Errorf("new token: %d %v", code, body)
 	}
 }
 

@@ -89,16 +89,21 @@ func (b *systemBus) scheduled(ctx context.Context) (time.Time, error) {
 	if err := b.property(ctx, "ScheduledShutdown", &shutdown); err != nil {
 		return time.Time{}, err
 	}
+	return powerOffTime(shutdown.Type, shutdown.Usec), nil
+}
+
+// powerOffTime returns zero for anything but a power-off, e.g. a scheduled reboot.
+func powerOffTime(kind string, usec uint64) time.Time {
 	// logind reports dry runs as "poweroff" too.
-	if shutdown.Type != "poweroff" {
-		return time.Time{}, nil
+	if kind != "poweroff" {
+		return time.Time{}
 	}
-	at := time.UnixMicro(int64(shutdown.Usec))
+	at := time.UnixMicro(int64(usec))
 	if at.Year() < 2000 {
 		// Already powering off: logind then reports a monotonic or infinite time.
-		at = time.Now()
+		return time.Now()
 	}
-	return at, nil
+	return at
 }
 
 func (b *systemBus) schedule(ctx context.Context, at time.Time) error {
