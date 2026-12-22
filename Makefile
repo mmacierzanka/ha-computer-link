@@ -51,7 +51,7 @@ build-gui:
 	cmake --build $(BUILD)/gui --parallel
 
 test-gui:
-	QT_QPA_PLATFORM=offscreen ctest --test-dir $(BUILD)/gui --output-on-failure
+	QT_QPA_PLATFORM=offscreen ctest --test-dir $(BUILD)/gui --output-on-failure --no-tests=error
 
 lint-gui:
 	desktop-file-validate $$(find gui -name '*.desktop')
