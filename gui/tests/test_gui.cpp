@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProcess>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalSpy>
@@ -184,7 +185,8 @@ private Q_SLOTS:
     void notificationFollowsTheShutdown()
     {
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         client.connectToAgent();
         QTRY_VERIFY(client.isConnected());
         QCOMPARE(m_notifications->shown, 0U);
@@ -216,7 +218,8 @@ private Q_SLOTS:
     void notificationDisappearsAfterCancelWhileDisconnected()
     {
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         m_daemon->setStatus(pending(60));
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
@@ -228,7 +231,8 @@ private Q_SLOTS:
     void lostShutdownExpires()
     {
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         m_daemon->setStatus(pending(3));
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
@@ -243,7 +247,8 @@ private Q_SLOTS:
     void notificationCancels()
     {
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         m_daemon->setStatus(pending(60));
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
@@ -257,7 +262,8 @@ private Q_SLOTS:
     {
         m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         m_daemon->setStatus(pending(60));
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
@@ -271,7 +277,8 @@ private Q_SLOTS:
     void trayShowsTheState()
     {
         AgentClient client(socketPath());
-        const Tray tray(&client);
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
         const auto *icon = tray.findChild<QSystemTrayIcon *>();
         const QAction *cancel = icon->contextMenu()->actions().first();
         QVERIFY(icon->toolTip().contains(u"not running"));
@@ -291,6 +298,135 @@ private Q_SLOTS:
         m_daemon->drop();
         QTRY_VERIFY(icon->toolTip().contains(u"not running"));
         QVERIFY(!cancel->isEnabled());
+    }
+
+    // Quitting
+
+    void quitAsksFirst()
+    {
+        Fixture app;
+        Tray tray(&app.client, &app.service);
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        quitAction(tray)->trigger();
+        const QPointer<QMessageBox> question = messageBox();
+        QVERIFY(question);
+        QVERIFY(shows(question, u"The service stays on"_s));
+        QVERIFY(!question->checkBox()->isChecked());
+        QVERIFY(question->defaultButton() == button(question, u"Quit"_s));
+        screenshot(question, u"quit"_s);
+
+        // At logout the desktop asks every window to close. Qt ignores that for windows behind a modal dialog.
+        QVERIFY(!QApplication::activeModalWidget());
+        QVERIFY(question->close());
+        QTRY_VERIFY(!question);
+
+        quitAction(tray)->trigger();
+        const QPointer<QMessageBox> again = messageBox();
+        again->checkBox()->setChecked(true);
+        quitAction(tray)->trigger();
+        QCOMPARE(messageBox(), again.data());
+        QVERIFY(again->checkBox()->isChecked());
+        QVERIFY(!quits([&] { QTest::keyClick(again, Qt::Key_Escape); }, 300ms));
+        QVERIFY(!again);
+
+        QVERIFY(quits([&] {
+            quitAction(tray)->trigger();
+            QTest::keyClick(messageBox(), Qt::Key_Return);
+        }));
+        QCOMPARE(systemdCalls(), QStringList());
+    }
+
+    void quitDisablesTheService()
+    {
+        m_daemon->setStatus(pending(60));
+        Fixture app;
+        Tray tray(&app.client, &app.service);
+        QTRY_VERIFY(app.client.isConnected());
+        quitAction(tray)->trigger();
+        QMessageBox *question = messageBox();
+        QVERIFY(shows(question, Texts::shutdownTime(app.client.shutdownAt())));
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(shows(question, u"you won't see a notification"_s));
+        question->checkBox()->click();
+        m_daemon->hold = true;
+        QVERIFY(!quits([&] { button(question, u"Quit"_s)->click(); }, 300ms));
+
+        // While it waits, a second Quit can't start it again.
+        quitAction(tray)->trigger();
+        messageBox()->checkBox()->click();
+        button(messageBox(), u"Quit"_s)->click();
+        QVERIFY(quits([&] { m_daemon->release({204, {}}); }));
+        QCOMPARE(journal, (QStringList{u"DELETE /v1/shutdown"_s, u"DisableUnitFiles"_s, u"Reload"_s,
+                                       u"DELETE /v1/shutdown"_s, u"StopUnit"_s}));
+    }
+
+    void failedDisablingDoesNotQuit_data()
+    {
+        QTest::addColumn<QString>("refuse");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("password") << u"DisableUnitFiles"_s << u"cancelled or refused"_s;
+        QTest::newRow("countdown") << QString() << u"couldn't be cancelled"_s;
+    }
+
+    void failedDisablingDoesNotQuit()
+    {
+        QFETCH(const QString, refuse);
+        QFETCH(const QString, error);
+        m_systemd->refuse = refuse;
+        if (refuse.isEmpty()) {
+            m_daemon->setStatus(pending(60));
+            m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        }
+        Fixture app;
+        Tray tray(&app.client, &app.service);
+        QTRY_VERIFY(app.client.isConnected());
+        quitAction(tray)->trigger();
+        messageBox()->checkBox()->click();
+        QVERIFY(!quits([] { button(messageBox(), u"Quit"_s)->click(); }, 500ms));
+        QVERIFY(messageBox());
+        QVERIFY(shows(messageBox(), u"didn't quit"_s));
+        QVERIFY(shows(messageBox(), error));
+        QVERIFY(!systemdCalls().contains(u"StopUnit"));
+        screenshot(messageBox(), u"quit-failed"_s);
+        button(messageBox(), u"OK"_s)->click();
+        QTRY_VERIFY(!messageBox());
+    }
+
+    void questionFollowsTheService()
+    {
+        Fixture app;
+        Tray tray(&app.client, &app.service);
+        QTRY_COMPARE(app.service.info().activeState, u"active"_s);
+        quitAction(tray)->trigger();
+        messageBox()->checkBox()->click();
+        m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
+        QTRY_VERIFY(shows(messageBox(), u"The service is disabled"_s));
+        QVERIFY(!messageBox()->checkBox()->isEnabled());
+        QVERIFY(quits([] { button(messageBox(), u"Quit"_s)->click(); }));
+        QCOMPARE(systemdCalls(), QStringList());
+
+        // Nothing to ask about now.
+        QVERIFY(quits([&] { quitAction(tray)->trigger(); }));
+    }
+
+    void quitWhileAnotherDialogIsOpen()
+    {
+        Fixture app;
+        Tray tray(&app.client, &app.service);
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        QVERIFY(quits([&] {
+            QTimer::singleShot(100ms, &app.window, [&] {
+                quitAction(tray)->trigger();
+                // Through the window, because a click sent to the button itself would get past the other dialog.
+                const QAbstractButton *quit = button(messageBox(), u"Quit"_s);
+                QTest::mouseClick(messageBox()->windowHandle(), Qt::LeftButton, {},
+                                  quit->mapTo(messageBox(), quit->rect().center()));
+            });
+            button(&app.window, u"New token…"_s)->click();
+        }));
+        QVERIFY(!journal.contains(u"POST /v1/token"));
     }
 
     // Texts
@@ -895,6 +1031,33 @@ private:
 
         Fixture() { client.connectToAgent(); }
     };
+
+    static QAction *quitAction(const Tray &tray)
+    {
+        return tray.findChild<QSystemTrayIcon *>()->contextMenu()->actions().last();
+    }
+
+    // The dialog about quitting.
+    static QMessageBox *messageBox()
+    {
+        const auto widgets = QApplication::topLevelWidgets();
+        for (QWidget *widget : widgets) {
+            auto *box = qobject_cast<QMessageBox *>(widget);
+            if (box && box->isVisible() && box->windowTitle() == u"Quit")
+                return box;
+        }
+        return nullptr;
+    }
+
+    // Whether the application quits after `action`. It can only quit inside exec().
+    static bool quits(const std::function<void()> &action, std::chrono::milliseconds timeout = 5s)
+    {
+        QTimer::singleShot(0, qApp, action);
+        QTimer limit;
+        limit.callOnTimeout([] { QCoreApplication::exit(1); });
+        limit.start(timeout);
+        return QApplication::exec() == 0;
+    }
 
     static QString socketPath()
     {

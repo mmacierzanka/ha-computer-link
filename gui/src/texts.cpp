@@ -166,6 +166,11 @@ QString Texts::notAuthorized()
     return tr("Not changed: the authorization was cancelled or refused.");
 }
 
+QString Texts::serviceNotAuthorized()
+{
+    return tr("The service wasn't changed: the authorization was cancelled or refused.");
+}
+
 QString Texts::cancelFailed()
 {
     return tr("The shutdown couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.");

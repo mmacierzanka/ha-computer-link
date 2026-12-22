@@ -392,12 +392,9 @@ void SettingsWindow::changeService()
 {
     const auto done = [this](const QDBusError &error) {
         finishWaiting();
-        if (error.type() == QDBusError::AccessDenied
-            || error.name() == u"org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")
-            showMessage(MessageKind::Information,
-                        tr("The service wasn't changed: the authorization was cancelled or refused."));
-        else if (error.isValid())
-            showMessage(MessageKind::Warning, error.message());
+        if (error.isValid())
+            showMessage(error.type() == QDBusError::AccessDenied ? MessageKind::Information : MessageKind::Warning,
+                        error.message());
     };
     const ServiceAction action = m_action;
     startWaiting();

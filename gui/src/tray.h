@@ -7,14 +7,16 @@
 
 class AgentClient;
 class KNotification;
+class QMessageBox;
+class ServiceControl;
 
-// Tray icon with its menu, and the notification about a pending shutdown.
+// Tray icon with its menu, the notification about a pending shutdown and the question before quitting.
 class Tray : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit Tray(AgentClient *client, QObject *parent = nullptr);
+    Tray(AgentClient *client, ServiceControl *service, QObject *parent = nullptr);
     ~Tray() override;
 
 Q_SIGNALS:
@@ -24,12 +26,19 @@ private:
     void update();
     void updateNotification();
     void cancelShutdown();
+    // Asks first, unless the service is off as well.
+    void quit();
+    void updateQuestion();
+    void disableServiceAndQuit();
 
     AgentClient *const m_client;
+    ServiceControl *const m_service;
     QMenu m_menu;
     QAction *m_cancel;
     QSystemTrayIcon m_icon{this};
     QPointer<KNotification> m_notification;
     QPointer<KNotification> m_cancelFailed;
     QDateTime m_notifiedAt;
+    QPointer<QMessageBox> m_question;
+    bool m_disabling = false;
 };
