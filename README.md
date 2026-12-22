@@ -1,14 +1,16 @@
 # HA Computer Link
 
-Turn your Linux PC off from Home Assistant, with a countdown you can see and cancel.
+Connects your computer to Home Assistant.
 
 > **Status:** early development. See [Installation](docs/install.md).
 
-- **Delayed shutdown:** Home Assistant asks, the PC counts down (15 seconds by default) and powers off.
+- **Turn on** with Wake-on-LAN.
+- **Shut down** after a countdown (15 seconds by default) that you can see and cancel.
 - **Desktop notification** with a Cancel button, a tray icon that shows the countdown, and a settings window.
 - **Easy to pair:** Home Assistant shows a code, you type it on the PC. The PC connects to Home Assistant by itself, so it needs no open port, firewall rule, certificate or MQTT.
 - **No cloud:** the PC talks only to your Home Assistant.
 - **Works without a logged-in user**, because the agent is a system service.
+- **More coming soon.**
 
 ## Parts
 

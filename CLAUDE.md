@@ -1,6 +1,6 @@
 # HA Computer Link
 
-Lets Home Assistant shut down this computer after a countdown that the user can see and cancel. The Home Assistant side lives in a separate repository, `ha-computer-link-integration`.
+Connects this computer to Home Assistant so that it can be controlled from there. The Home Assistant side lives in a separate repository, `ha-computer-link-integration`.
 
 ## Architecture
 
