@@ -548,7 +548,7 @@ void SettingsWindow::applyChanges()
             return;
         }
         showMessage(MessageKind::Information,
-                    tr("Saved. Now change the address in Home Assistant too, it starts with %1 from now on.")
-                        .arg(hasHttps ? u"https://"_s : u"http://"_s));
+                    hasHttps ? tr("Saved. Now turn HTTPS on for this computer in Home Assistant too.")
+                             : tr("Saved. Now turn HTTPS off for this computer in Home Assistant too."));
     });
 }

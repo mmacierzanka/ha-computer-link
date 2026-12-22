@@ -684,7 +684,7 @@ private Q_SLOTS:
                  R"("cert_file":"/etc/ha-pc-agent/tls/fullchain.pem","key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})"};
         journal.clear();
         apply->click();
-        QTRY_VERIFY(shows(&app.window, u"starts with https://"_s));
+        QTRY_VERIFY(shows(&app.window, u"turn HTTPS on"_s));
         const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-pc-agent/tls/fullchain.pem",)"
                                     R"("enabled":true,"key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})";
         QCOMPARE(journal, QStringList{u"PATCH /v1/settings "_s + QString::fromUtf8(expected)});
