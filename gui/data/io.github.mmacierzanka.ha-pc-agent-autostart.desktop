@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=HA PC Agent
+Comment=Show shutdowns scheduled by Home Assistant
+Exec=ha-pc-agent-tray --background
+Icon=io.github.mmacierzanka.ha-pc-agent
+StartupNotify=false

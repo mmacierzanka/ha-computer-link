@@ -1,0 +1,15 @@
+[Global]
+IconName=io.github.mmacierzanka.ha-pc-agent
+Name=HA PC Agent
+Comment=Shutdowns scheduled by Home Assistant
+DesktopEntry=io.github.mmacierzanka.ha-pc-agent
+
+[Event/shutdownScheduled]
+Name=Shutdown scheduled
+Comment=The computer is about to shut down
+Action=Popup
+
+[Event/cancelFailed]
+Name=Shutdown not cancelled
+Comment=The scheduled shutdown couldn't be cancelled
+Action=Popup

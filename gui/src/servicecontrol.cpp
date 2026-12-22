@@ -1,0 +1,163 @@
+#include "servicecontrol.h"
+
+#include "agentclient.h"
+#include "texts.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDateTime>
+
+#include <limits>
+
+using namespace Qt::StringLiterals;
+
+namespace
+{
+const QString Systemd = u"org.freedesktop.systemd1"_s;
+const QString ManagerPath = u"/org/freedesktop/systemd1"_s;
+const QString Manager = u"org.freedesktop.systemd1.Manager"_s;
+const QString Properties = u"org.freedesktop.DBus.Properties"_s;
+const QString Unit = u"ha-pc-agentd.service"_s;
+
+void call(QObject *context, const QString &path, const QString &interface, const QString &method,
+          const QVariantList &arguments, const std::function<void(const QDBusPendingCall &)> &done)
+{
+    QDBusMessage message = QDBusMessage::createMethodCall(Systemd, path, interface, method);
+    message.setArguments(arguments);
+    message.setInteractiveAuthorizationAllowed(true);
+    // No timeout: systemd answers only after the user has typed the password.
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(message, std::numeric_limits<int>::max()), context);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, context, [watcher, done] {
+        watcher->deleteLater();
+        done(*watcher);
+    });
+}
+}
+
+ServiceControl::ServiceControl(AgentClient *client, QObject *parent)
+    : QObject(parent)
+    , m_client(client)
+{
+    m_refresh.setSingleShot(true);
+    m_refresh.setInterval(50); // Signals come in bursts.
+    connect(&m_refresh, &QTimer::timeout, this, &ServiceControl::refresh);
+
+    QDBusConnection bus = QDBusConnection::systemBus();
+    bus.connect(Systemd, ManagerPath, Manager, u"UnitFilesChanged"_s, &m_refresh, SLOT(start()));
+    bus.connect(Systemd, ManagerPath, Manager, u"Reloading"_s, &m_refresh, SLOT(start()));
+    call(this, ManagerPath, Manager, u"Subscribe"_s, {}, [](const QDBusPendingCall &) {});
+    refresh();
+}
+
+void ServiceControl::refresh()
+{
+    call(this, ManagerPath, Manager, u"LoadUnit"_s, {Unit}, [this](const QDBusPendingCall &loaded) {
+        const QDBusPendingReply<QDBusObjectPath> pathReply = loaded;
+        if (pathReply.isError()) {
+            setInfo({});
+            return;
+        }
+        const QString path = pathReply.value().path();
+        if (m_unitPath != path) {
+            m_unitPath = path;
+            QDBusConnection::systemBus().connect(Systemd, path, Properties, u"PropertiesChanged"_s, &m_refresh,
+                                                 SLOT(start()));
+        }
+        call(this, path, Properties, u"GetAll"_s, {u"org.freedesktop.systemd1.Unit"_s},
+             [this, path](const QDBusPendingCall &unitCall) {
+                 const QVariantMap unit = QDBusPendingReply<QVariantMap>(unitCall).value();
+                 call(this, path, Properties, u"GetAll"_s, {u"org.freedesktop.systemd1.Service"_s},
+                      [this, unit](const QDBusPendingCall &serviceCall) {
+                          const QVariantMap service = QDBusPendingReply<QVariantMap>(serviceCall).value();
+                          setInfo({
+                              .loadState = unit[u"LoadState"_s].toString(),
+                              .activeState = unit[u"ActiveState"_s].toString(),
+                              .subState = unit[u"SubState"_s].toString(),
+                              .unitFileState = unit[u"UnitFileState"_s].toString(),
+                              .result = service[u"Result"_s].toString(),
+                              .exitStatus = service[u"ExecMainStatus"_s].toInt(),
+                          });
+                      });
+             });
+    });
+}
+
+void ServiceControl::setInfo(const ServiceInfo &info)
+{
+    m_info = info;
+    if (info.activeState == u"active")
+        m_client->connectToAgent();
+    Q_EMIT changed();
+}
+
+void ServiceControl::run(const QList<Call> &calls, const Callback &done)
+{
+    if (calls.isEmpty()) {
+        m_refresh.start();
+        done({});
+        return;
+    }
+    const Call &first = calls.first();
+    call(this, ManagerPath, Manager, first.method, first.arguments, [this, calls, done](const QDBusPendingCall &reply) {
+        if (reply.isError()) {
+            m_refresh.start();
+            done(reply.error());
+        } else {
+            run(calls.sliced(1), done);
+        }
+    });
+}
+
+// polkit: the authorization for *UnitFiles implies the other calls, so it has to come first.
+void ServiceControl::enable(const Callback &done)
+{
+    run({{u"EnableUnitFiles"_s, {QStringList{Unit}, false, false}},
+         {u"Reload"_s, {}},
+         {u"StartUnit"_s, {Unit, u"replace"_s}}},
+        done);
+}
+
+void ServiceControl::disable(const Callback &done)
+{
+    cancelShutdown([this, done](const QDBusError &error) {
+        if (error.isValid()) {
+            done(error);
+            return;
+        }
+        run({{u"DisableUnitFiles"_s, {QStringList{Unit}, false}}, {u"Reload"_s, {}}},
+            [this, done](const QDBusError &disableError) {
+                if (disableError.isValid()) {
+                    done(disableError);
+                    return;
+                }
+                // Again: Home Assistant may have scheduled one while the user was typing the password.
+                cancelShutdown([this, done](const QDBusError &cancelError) {
+                    if (cancelError.isValid())
+                        done(cancelError);
+                    else
+                        run({{u"StopUnit"_s, {Unit, u"replace"_s}}}, done);
+                });
+            });
+    });
+}
+
+void ServiceControl::restart(const Callback &done)
+{
+    // ResetFailedUnit lifts the limit on frequent starts.
+    run({{u"ResetFailedUnit"_s, {Unit}}, {u"RestartUnit"_s, {Unit, u"replace"_s}}}, done);
+}
+
+void ServiceControl::cancelShutdown(const Callback &done)
+{
+    m_client->cancelShutdown([this, done](const AgentClient::Reply &reply) {
+        // A service that doesn't answer can still be disabled, unless we know that a shutdown is pending.
+        if (!reply.ok() && m_client->shutdownAt().isValid())
+            done(QDBusError(QDBusError::Failed, Texts::cancelFailed()));
+        else
+            done({});
+    });
+}
