@@ -57,7 +57,8 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption background(u"background"_s,
-                                        QApplication::translate("main", "Start only the tray icon, without a window. Quit if the service is disabled."));
+                                        QApplication::translate("main", "Start only the tray icon, without a window. "
+                                                                        "Quit if the service is disabled."));
     parser.addOption(background);
     parser.process(app);
 
