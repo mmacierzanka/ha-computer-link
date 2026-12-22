@@ -488,15 +488,39 @@ func TestNetworkProblems(t *testing.T) {
 func TestRetryDelay(t *testing.T) {
 	for failures, whole := range map[int]time.Duration{1: 1, 2: 2, 3: 4, 4: 8, 5: 16, 6: 30, 7: 30, 1000: 30} {
 		for range 100 {
-			got := defaultTiming.retryDelay(failures, &problem{Code: "cannot_connect"})
+			got := defaultTiming.retryDelay(failures, false)
 			if got < time.Second || got < whole*time.Second/2 || got > whole*time.Second {
 				t.Errorf("after %d failures: %s", failures, got)
 			}
-			got = defaultTiming.retryDelay(failures, &problem{Code: "invalid_key"})
+			got = defaultTiming.retryDelay(failures, true)
 			if got < 4*time.Minute || got > 6*time.Minute {
 				t.Errorf("slow: %s", got)
 			}
 		}
+	}
+}
+
+func TestEvery401IsSlow(t *testing.T) {
+	for want, handler := range map[string]http.HandlerFunc{
+		"unexpected_response": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) },
+		"brand_new":           func(w http.ResponseWriter, _ *http.Request) { refuse(w, 401, "brand_new", "") },
+	} {
+		t.Run(want, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				handler(w, r)
+			}))
+			defer server.Close()
+			f := pairedFixture(t, newHomeAssistant(t))
+			f.config.HomeAssistant.URL = server.URL
+			f.start()
+			f.waitState(stateConnecting, want)
+			time.Sleep(50 * time.Millisecond)
+			if attempts.Load() != 1 {
+				t.Error("retried at once")
+			}
+		})
 	}
 }
 
@@ -1011,10 +1035,11 @@ func TestPairingInterruptsAttempt(t *testing.T) {
 func TestSimultaneousPairing(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f := newFixture(t)
+	f.timing.request = 800 * time.Millisecond // shorter than the wait of the last one
 	var running, most atomic.Int32
 	ha.onPair(func(w http.ResponseWriter, _ *http.Request) {
 		most.Store(max(most.Load(), running.Add(1)))
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 		running.Add(-1)
 		refuse(w, 403, "invalid_code", "")
 	})
@@ -1023,12 +1048,69 @@ func TestSimultaneousPairing(t *testing.T) {
 		requests.Add(1)
 		go func() {
 			defer requests.Done()
-			f.daemon.pair(context.Background(), ha.address(), testCode)
+			var failure *problem
+			if err := f.daemon.pair(context.Background(), ha.address(), testCode); !errors.As(err, &failure) || failure.Code != "invalid_code" {
+				t.Error(err)
+			}
 		}()
 	}
 	requests.Wait()
 	if most.Load() != 1 {
 		t.Errorf("%d requests at a time", most.Load())
+	}
+}
+
+func TestPairingAfterClientLeft(t *testing.T) {
+	ha := newHomeAssistant(t)
+	f := newFixture(t)
+	received, answer := make(chan struct{}, 2), make(chan struct{})
+	ha.onPair(func(w http.ResponseWriter, _ *http.Request) {
+		received <- struct{}{}
+		<-answer
+		io.WriteString(w, `{"key": "`+testKey+`"}`)
+	})
+	api := f.handler()
+	entered, left := make(chan struct{}, 2), make(chan struct{}, 2)
+	client := f.serveLocal(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		api.ServeHTTP(w, r)
+		left <- struct{}{}
+	}))
+	wait := func(event chan struct{}, name string) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(patience):
+			t.Fatal("timeout: ", name)
+		}
+	}
+	defer close(answer)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	request := func() {
+		body := `{"url": "` + ha.address() + `", "code": "` + testCode + `"}`
+		req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/v1/pairing", strings.NewReader(body))
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	go request()
+	wait(received, "the first request to Home Assistant")
+	wait(entered, "the first request")
+	go request()
+	wait(entered, "the second request")
+	time.Sleep(50 * time.Millisecond) // until it waits for its turn
+	leave()
+	wait(left, "the end of the waiting request")
+	answer <- struct{}{}
+	wait(left, "the end of the sent request")
+	if len(received) != 0 {
+		t.Error("the request of a client that left was sent")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.config.HomeAssistant == nil {
+		t.Error("the new key was lost")
 	}
 }
 

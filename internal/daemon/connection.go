@@ -39,7 +39,6 @@ const (
 // timing holds the times from docs/protocol.md. Tests shorten them.
 type timing struct {
 	request  time.Duration // for pairing and for opening the WebSocket
-	pairing  time.Duration // for a whole request to pair, including the wait for another one
 	hello    time.Duration
 	ping     time.Duration
 	pong     time.Duration
@@ -57,7 +56,6 @@ type timing struct {
 
 var defaultTiming = timing{
 	request:  10 * time.Second,
-	pairing:  13 * time.Second,
 	hello:    10 * time.Second,
 	ping:     15 * time.Second,
 	pong:     8 * time.Second,
@@ -73,8 +71,8 @@ var defaultTiming = timing{
 	slow:     6 * time.Minute,
 }
 
-func (t timing) retryDelay(failures int, p *problem) time.Duration {
-	if p.slow() {
+func (t timing) retryDelay(failures int, slow bool) time.Duration {
+	if slow {
 		return t.slow - rand.N(t.slow/3)
 	}
 	whole := t.retryMax
@@ -164,10 +162,11 @@ func (r *run) loop() {
 		failure := explain(err, r.to.Key)
 		r.d.setState(r, stateConnecting, failure, nil)
 		failures++
+		slow := failure.slow() || errors.Is(err, errUnauthorized)
 		select {
 		case <-r.ctx.Done():
 			return
-		case <-time.After(r.d.timing.retryDelay(failures, failure)):
+		case <-time.After(r.d.timing.retryDelay(failures, slow)):
 		}
 	}
 }

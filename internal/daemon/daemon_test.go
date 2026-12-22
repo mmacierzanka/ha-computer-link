@@ -125,12 +125,17 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) localClient() *http.Client {
 	f.t.Helper()
+	return f.serveLocal(f.handler())
+}
+
+func (f *fixture) serveLocal(handler http.Handler) *http.Client {
+	f.t.Helper()
 	path := filepath.Join(f.t.TempDir(), "agent.sock")
 	l, err := listenLocal(path)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	server := &http.Server{Handler: f.handler(), ConnContext: withConn}
+	server := &http.Server{Handler: handler, ConnContext: withConn}
 	go server.Serve(l)
 	f.t.Cleanup(func() { server.Close() })
 	return &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
