@@ -90,7 +90,7 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 
 **Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself. **Add integration** whose code expired or became invalid stays open instead until the browser returns, so that the user sees the reason.
 
-If the browser was offline when the integration finished the flow itself, Home Assistant's page shows "Invalid flow specified" once it is back, although the computer has been paired. The integration can't change that.
+If the browser was offline when the integration finished the flow itself, Home Assistant's page shows "Invalid flow specified" instead of the result once it is back, even after a successful pairing. The integration can't change that.
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
@@ -149,7 +149,7 @@ The agent appends `device_path` to the address entered by the user. It accepts o
 }
 ```
 
-Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds. When logind doesn't answer after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
+Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds. When logind doesn't answer right after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
