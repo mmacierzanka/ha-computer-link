@@ -1069,21 +1069,48 @@ func TestPairingAfterClientLeft(t *testing.T) {
 		<-answer
 		io.WriteString(w, `{"key": "`+testKey+`"}`)
 	})
+	api := f.handler()
+	entered, left := make(chan struct{}, 2), make(chan struct{}, 2)
+	client := f.serveLocal(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		api.ServeHTTP(w, r)
+		left <- struct{}{}
+	}))
+	wait := func(event chan struct{}, name string) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(patience):
+			t.Fatal("timeout: ", name)
+		}
+	}
+	defer close(answer)
 	ctx, leave := context.WithCancel(context.Background())
-	sent, waiting := make(chan error, 1), make(chan error, 1)
-	go func() { sent <- f.daemon.pair(ctx, ha.address(), testCode) }()
-	<-received
-	go func() { waiting <- f.daemon.pair(ctx, ha.address(), testCode) }()
+	defer leave()
+	request := func() {
+		body := `{"url": "` + ha.address() + `", "code": "` + testCode + `"}`
+		req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/v1/pairing", strings.NewReader(body))
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	go request()
+	wait(received, "the first request to Home Assistant")
+	wait(entered, "the first request")
+	go request()
+	wait(entered, "the second request")
+	time.Sleep(50 * time.Millisecond) // until it waits for its turn
 	leave()
-	if err := <-waiting; !errors.Is(err, context.Canceled) {
-		t.Errorf("waiting: %v", err)
-	}
-	close(answer)
-	if err := <-sent; err != nil {
-		t.Errorf("sent: %v", err)
-	}
+	wait(left, "the end of the waiting request")
+	answer <- struct{}{}
+	wait(left, "the end of the sent request")
 	if len(received) != 0 {
 		t.Error("the request of a client that left was sent")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.config.HomeAssistant == nil {
+		t.Error("the new key was lost")
 	}
 }
 

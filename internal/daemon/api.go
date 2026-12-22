@@ -315,7 +315,7 @@ func (d *daemon) postPairing(w http.ResponseWriter, r *http.Request, body []byte
 }
 
 func (d *daemon) deletePairing(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	if err := d.unpair(r.Context()); err != nil {
+	if err := d.unpair(context.WithoutCancel(r.Context())); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
