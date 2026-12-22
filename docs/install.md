@@ -74,7 +74,7 @@ Without the GUI, enable the service:
 sudo systemctl enable --now ha-pc-agentd
 ```
 
-Then create a token:
+Then create a token (`curl` is a package of the same name):
 
 ```sh
 sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X POST http://localhost/v1/token
@@ -88,11 +88,14 @@ To check the connection, open `http://<computer's address>:8127/v1/ping` from an
 
 Allow only Home Assistant to reach port 8127. Replace `192.0.2.10` with its address and make sure that address doesn't change (a DHCP reservation in the router).
 
-**ufw**, which blocks other incoming connections by default:
+**ufw**, which blocks other incoming connections by default, but only when it is active:
 
 ```sh
 sudo ufw allow from 192.0.2.10 to any port 8127 proto tcp
+sudo ufw status
 ```
+
+If the status is `inactive`, turn it on with `sudo ufw enable`. On a computer you reach over SSH, run `sudo ufw allow ssh` first, or you will lock yourself out.
 
 **firewalld**. The second rule blocks everyone else. It is needed because some zones, such as the default one in Fedora Workstation, leave high ports open:
 
