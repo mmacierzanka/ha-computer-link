@@ -16,6 +16,8 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStyle>
 
@@ -81,13 +83,26 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    // Scrolls on small screens, while the message and the buttons stay visible.
+    auto *sections = new QWidget;
+    auto *sectionsLayout = new QVBoxLayout(sections);
+    sectionsLayout->setContentsMargins({});
+    sectionsLayout->addWidget(createServiceSection());
+    sectionsLayout->addWidget(createHomeAssistantSection());
+    sectionsLayout->addWidget(createShutdownSection());
+    sectionsLayout->addWidget(createWakeOnLanSection());
+    sectionsLayout->addWidget(createHttpsSection());
+    sectionsLayout->addStretch();
+    m_scroll = new QScrollArea;
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setFocusPolicy(Qt::NoFocus);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setWidget(sections);
+    sections->installEventFilter(this);
+
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(createServiceSection());
-    layout->addWidget(createHomeAssistantSection());
-    layout->addWidget(createShutdownSection());
-    layout->addWidget(createWakeOnLanSection());
-    layout->addWidget(createHttpsSection());
-    layout->addStretch();
+    layout->addWidget(m_scroll, 1);
     layout->addWidget(m_messageArea);
     layout->addWidget(buttons);
     m_apply->setDefault(true); // works only once the button is in the window
@@ -99,7 +114,8 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 
     clearMessage();
     updateState();
-    resize(600, sizeHint().height());
+    setMinimumWidth(sections->minimumSizeHint().width() + 40);
+    resize(600, sections->sizeHint().height() + 80);
 }
 
 QWidget *SettingsWindow::createServiceSection()
@@ -191,6 +207,7 @@ QWidget *SettingsWindow::createHttpsSection()
 
 void SettingsWindow::present()
 {
+    setWindowState(windowState() & ~Qt::WindowMinimized);
     show();
     raise();
     activateWindow();
@@ -202,9 +219,8 @@ void SettingsWindow::showEvent(QShowEvent *event)
     if (event->spontaneous())
         return;
     // Unsaved changes from the last time are dropped.
-    fillFields(m_settings);
-    if (!m_waiting)
-        clearMessage();
+    fillFields(m_settings, false);
+    clearMessage();
     m_enableFocused = false;
     m_tokenFocused = false;
     m_close->setFocus(); // not on the first button, which disables the service
@@ -216,10 +232,29 @@ void SettingsWindow::showEvent(QShowEvent *event)
 bool SettingsWindow::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
-    // A window doesn't make room for wrapped text by itself.
     if (event->type() == QEvent::LayoutRequest)
-        resize(width(), qMax(height(), layout()->totalHeightForWidth(width())));
+        growToFit();
     return result;
+}
+
+bool SettingsWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::LayoutRequest)
+        QMetaObject::invokeMethod(this, &SettingsWindow::growToFit, Qt::QueuedConnection);
+    return QDialog::eventFilter(watched, event);
+}
+
+// Makes room for text that got longer, as far as the screen allows. Leaves the size chosen by the user alone otherwise.
+void SettingsWindow::growToFit()
+{
+    const QWidget *viewport = m_scroll->viewport();
+    const int needed =
+        m_scroll->widget()->layout()->totalHeightForWidth(viewport->width()) + height() - viewport->height();
+    if (needed > m_neededHeight) {
+        const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());
+        resize(width(), qMax(height(), qMin(needed, available)));
+    }
+    m_neededHeight = needed;
 }
 
 void SettingsWindow::updateState()
@@ -232,6 +267,8 @@ void SettingsWindow::updateState()
     if (connected && !m_wasConnected)
         loadSettings();
     m_wasConnected = connected;
+    if (m_cancelFailed && !m_client->shutdownAt().isValid())
+        clearMessage();
 
     const ServiceView service = Texts::service(m_service->info(), connected);
     m_action = service.action;
@@ -307,6 +344,7 @@ void SettingsWindow::showMessage(MessageKind kind, const QString &text)
     const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
     m_messageIcon->setPixmap(style()->standardIcon(icon).pixmap(size));
     m_message->setText(text);
+    m_cancelFailed = false;
     m_messageArea->show();
     QAccessibleAnnouncementEvent announcement(m_message, text);
     QAccessible::updateAccessibility(&announcement);
@@ -314,7 +352,11 @@ void SettingsWindow::showMessage(MessageKind kind, const QString &text)
 
 void SettingsWindow::clearMessage()
 {
-    m_messageArea->hide();
+    m_cancelFailed = false;
+    if (m_waiting)
+        showMessage(MessageKind::Information, tr("Waiting for authorization…"));
+    else
+        m_messageArea->hide();
 }
 
 void SettingsWindow::startWaiting()
@@ -322,7 +364,7 @@ void SettingsWindow::startWaiting()
     m_waiting = true;
     m_focusBefore = focusWidget(); // disabling a widget takes the focus away
     updateButtons();
-    showMessage(MessageKind::Information, tr("Waiting for authorization…"));
+    clearMessage();
 }
 
 void SettingsWindow::finishWaiting()
@@ -359,8 +401,10 @@ void SettingsWindow::changeService()
 void SettingsWindow::cancelShutdown()
 {
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
-        if (!reply.ok())
-            showMessage(MessageKind::Warning, Texts::cancelFailed());
+        if (reply.ok())
+            return;
+        showMessage(MessageKind::Warning, Texts::cancelFailed());
+        m_cancelFailed = true;
     });
 }
 
@@ -435,23 +479,26 @@ void SettingsWindow::loadSettings()
             showMessage(MessageKind::Warning, Texts::requestError(reply.status, reply.body));
             return;
         }
-        // Don't overwrite what the user is editing, e.g. after a reconnect.
-        if (changes().isEmpty())
-            fillFields(reply.body);
-        else
-            m_settings = reply.body;
+        fillFields(reply.body, true);
         updateButtons();
     });
 }
 
-void SettingsWindow::fillFields(const QJsonObject &settings)
+void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
-    m_settings = settings;
-    const QJsonValue https = settings[u"https"];
-    m_delay->setValue(settings[u"shutdown_delay_seconds"].toInt());
-    m_https->setChecked(https[u"enabled"].toBool());
-    m_certificate->setText(https[u"cert_file"].toString());
-    m_key->setText(https[u"key_file"].toString());
+    const QJsonObject old = std::exchange(m_settings, std::move(settings));
+    const QJsonObject &current = m_settings; // reading a non-const object by key would add the key
+    const QJsonValue oldHttps = old[u"https"];
+    const QJsonValue https = current[u"https"];
+    const bool all = !keepEdits || old.isEmpty();
+    if (all || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
+        m_delay->setValue(current[u"shutdown_delay_seconds"].toInt());
+    if (all || m_https->isChecked() == oldHttps[u"enabled"].toBool())
+        m_https->setChecked(https[u"enabled"].toBool());
+    if (all || m_certificate->text() == oldHttps[u"cert_file"].toString())
+        m_certificate->setText(https[u"cert_file"].toString());
+    if (all || m_key->text() == oldHttps[u"key_file"].toString())
+        m_key->setText(https[u"key_file"].toString());
 }
 
 QJsonObject SettingsWindow::changes() const
@@ -461,11 +508,13 @@ QJsonObject SettingsWindow::changes() const
         return result;
     if (m_delay->value() != m_settings[u"shutdown_delay_seconds"].toInt())
         result[u"shutdown_delay_seconds"] = m_delay->value();
-    const QJsonObject https{{u"enabled"_s, m_https->isChecked()},
-                            {u"cert_file"_s, m_certificate->text()},
-                            {u"key_file"_s, m_key->text()}};
-    if (https != m_settings[u"https"].toObject())
-        result[u"https"] = https;
+    // Field by field, because the daemon may know more fields than this application.
+    const QJsonValue https = m_settings[u"https"];
+    if (m_https->isChecked() != https[u"enabled"].toBool() || m_certificate->text() != https[u"cert_file"].toString()
+        || m_key->text() != https[u"key_file"].toString())
+        result[u"https"] = QJsonObject{{u"enabled"_s, m_https->isChecked()},
+                                       {u"cert_file"_s, m_certificate->text()},
+                                       {u"key_file"_s, m_key->text()}};
     return result;
 }
 
@@ -475,7 +524,7 @@ void SettingsWindow::applyChanges()
     startWaiting();
     m_client->changeSettings(changes(), [this, hadHttps](const AgentClient::Reply &reply) {
         if (reply.ok())
-            fillFields(reply.body);
+            fillFields(reply.body, false);
         finishWaiting();
         if (!reply.ok()) {
             showMessage(reply.status == 403 ? MessageKind::Information : MessageKind::Warning,

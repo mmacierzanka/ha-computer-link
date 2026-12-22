@@ -10,6 +10,7 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QScrollArea;
 class QSpinBox;
 
 class SettingsWindow : public QDialog
@@ -24,6 +25,7 @@ public:
 
 protected:
     bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
 
 private:
@@ -39,6 +41,7 @@ private:
     void updateTimes();
     void updateButtons();
     void focusNextStep();
+    void growToFit();
 
     void showMessage(MessageKind kind, const QString &text);
     void clearMessage();
@@ -52,7 +55,8 @@ private:
     void showToken(const QString &token);
 
     void loadSettings();
-    void fillFields(const QJsonObject &settings);
+    // `keepEdits` leaves the fields that the user has changed.
+    void fillFields(QJsonObject settings, bool keepEdits);
     // The difference between the fields and the settings of the daemon, as a PATCH body.
     QJsonObject changes() const;
     void applyChanges();
@@ -63,11 +67,14 @@ private:
     QJsonObject m_settings;
     bool m_wasConnected = false;
     bool m_waiting = false;
+    bool m_cancelFailed = false; // and the message says so
+    int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
     bool m_enableFocused = false;
     bool m_tokenFocused = false;
     QTimer m_clock;
 
+    QScrollArea *m_scroll;
     QLabel *m_serviceState;
     QPushButton *m_serviceButton;
     QLabel *m_lastContact;

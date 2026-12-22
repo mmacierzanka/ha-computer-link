@@ -30,5 +30,6 @@ private:
     QAction *m_cancel;
     QSystemTrayIcon m_icon{this};
     QPointer<KNotification> m_notification;
+    QPointer<KNotification> m_cancelFailed;
     QDateTime m_notifiedAt;
 };

@@ -250,6 +250,8 @@ private Q_SLOTS:
         m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
         QTRY_COMPARE(m_notifications->visible.size(), 1);
         QVERIFY(m_notifications->visible.first().text.contains(u"shutdown -c"));
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
     void trayShowsTheState()
@@ -342,6 +344,25 @@ private Q_SLOTS:
         QVERIFY2(message.contains(text), qPrintable(message));
         if (code.endsWith(u"unreadable"))
             QVERIFY(message.contains(u"/etc/ha-pc-agent/tls/"));
+    }
+
+    void shutdownTime_data()
+    {
+        QTest::addColumn<QString>("time");
+        QTest::newRow("C") << u"20:15:30"_s;
+        QTest::newRow("pl_PL") << u"20:15:30"_s;
+        QTest::newRow("fi_FI") << u"20.15.30"_s;
+        QTest::newRow("fr_CA") << u"20 h 15 min 30 s"_s;
+        QTest::newRow("zh_CN") << u"20:15:30"_s;
+    }
+
+    void shutdownTime()
+    {
+        QFETCH(const QString, time);
+        QLocale::setDefault(QLocale(QString::fromLatin1(QTest::currentDataTag())));
+        const QString text = Texts::shutdownTime(QDateTime(QDate::currentDate(), QTime(20, 15, 30)));
+        QLocale::setDefault(QLocale::system());
+        QCOMPARE(QString(text).replace(QChar(0xa0), u' ').replace(QChar(0x202f), u' '), time);
     }
 
     void statusTexts()
@@ -475,6 +496,19 @@ private Q_SLOTS:
         QCOMPARE(systemdCalls(), QStringList());
     }
 
+    void failedCancelMessageGoesAway()
+    {
+        m_daemon->setStatus(pending(60));
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
+        button(&app.window, u"Cancel shutdown"_s)->click();
+        QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
+    }
+
     void readyAndCountingDown()
     {
         Fixture app;
@@ -592,14 +626,27 @@ private Q_SLOTS:
         QTRY_VERIFY(delay->isEnabled());
         delay->setValue(45);
         journal.clear();
+        // Changed elsewhere, by a daemon that knows a field more.
+        m_daemon->responses[u"GET /v1/settings"_s].body =
+            R"({"shutdown_delay_seconds":20,"https":{"enabled":true,"cert_file":"/a","key_file":"/b","new":1}})";
         m_daemon->drop();
         QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
         QTRY_VERIFY(delay->isEnabled());
         QCOMPARE(delay->value(), 45);
+        QTRY_VERIFY(app.window.findChild<QCheckBox *>()->isChecked());
+
+        journal.clear();
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":45}"_s});
 
         app.window.close();
         app.window.present();
-        QCOMPARE(delay->value(), 15);
+        QCOMPARE(delay->value(), 20);
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+
+        app.window.showMinimized();
+        app.window.present();
+        QVERIFY(!app.window.isMinimized());
     }
 
     void replacesToken()

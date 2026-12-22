@@ -1,6 +1,7 @@
 #include "texts.h"
 
 #include <QLocale>
+#include <QRegularExpression>
 
 using namespace Qt::StringLiterals;
 
@@ -108,8 +109,9 @@ QString Texts::token(const QJsonObject &status)
 QString Texts::shutdownTime(const QDateTime &at)
 {
     const QDateTime local = at.toLocalTime();
-    // The countdown can be as short as 5 seconds, so show them.
-    const QString format = QLocale().timeFormat(QLocale::ShortFormat).replace(u"mm"_s, u"mm:ss"_s);
+    // The countdown can be as short as 5 seconds, so show them. Only the long format has them, with a time zone.
+    static const QRegularExpression timeZone(uR"(\s*\(?\bt+\b\)?)"_s);
+    const QString format = QLocale().timeFormat(QLocale::LongFormat).remove(timeZone).trimmed();
     const QString time = QLocale().toString(local.time(), format);
     if (local.date() == QDate::currentDate())
         return time;
@@ -152,7 +154,7 @@ QString Texts::error(const QString &code, const QString &message)
 QString Texts::requestError(int status, const QJsonObject &body)
 {
     if (status == 0)
-        return tr("The service didn't respond. Nothing was confirmed as changed.");
+        return tr("The service didn't respond.");
     if (status == 403)
         return notAuthorized();
     const QJsonValue problem = body[u"error"];

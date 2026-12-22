@@ -61,6 +61,8 @@ void Tray::updateNotification()
     m_notifiedAt = at;
     if (m_notification)
         m_notification->close();
+    if (m_cancelFailed)
+        m_cancelFailed->close();
     if (!at.isValid())
         return;
 
@@ -74,13 +76,15 @@ void Tray::updateNotification()
 
 void Tray::cancelShutdown()
 {
-    m_client->cancelShutdown([](const AgentClient::Reply &reply) {
+    m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
         if (reply.ok())
             return;
-        auto *notification = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
-        notification->setUrgency(KNotification::CriticalUrgency);
-        notification->setTitle(tr("Couldn't cancel the shutdown"));
-        notification->setText(Texts::cancelFailed());
-        notification->sendEvent();
+        if (m_cancelFailed)
+            m_cancelFailed->close();
+        m_cancelFailed = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
+        m_cancelFailed->setUrgency(KNotification::CriticalUrgency);
+        m_cancelFailed->setTitle(tr("Couldn't cancel the shutdown"));
+        m_cancelFailed->setText(Texts::cancelFailed());
+        m_cancelFailed->sendEvent();
     });
 }
