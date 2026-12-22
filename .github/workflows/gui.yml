@@ -20,7 +20,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates cmake dbus-daemon desktop-file-utils g++ make \
-            libkf6notifications-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins
+            libkf6notifications-dev libkf6statusnotifieritem-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins
       - uses: actions/checkout@v7
       - run: cmake -S gui -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --parallel

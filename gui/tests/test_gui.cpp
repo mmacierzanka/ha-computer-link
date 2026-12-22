@@ -4,6 +4,8 @@
 #include "settingswindow.h"
 #include "tray.h"
 
+#include <KStatusNotifierItem>
+
 #include <QAbstractButton>
 #include <QAccessible>
 #include <QApplication>
@@ -564,6 +566,118 @@ private Q_SLOTS:
         QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
         QTest::qWait(1100);
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+    }
+
+    void trayHidesInPlasmaWhileAllIsWell()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        auto *icon = tray.findChild<KStatusNotifierItem *>();
+        auto *grace = tray.findChild<QTimer *>(Qt::FindDirectChildrenOnly);
+        const auto waits = [icon, grace](KStatusNotifierItem::ItemStatus status, std::chrono::milliseconds time) {
+            return icon->status() == status && grace->isActive() && grace->intervalAsDuration() == time;
+        };
+        const auto is = [icon, grace](KStatusNotifierItem::ItemStatus status) {
+            return icon->status() == status && !grace->isActive();
+        };
+        const auto Passive = KStatusNotifierItem::Passive;
+        const auto Active = KStatusNotifierItem::Active;
+        QVERIFY(!tray.findChild<QSystemTrayIcon *>()->isVisible());
+
+        // Nothing is known yet.
+        QVERIFY(waits(Passive, 5s));
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QVERIFY(is(Passive));
+        QCOMPARE(icon->iconName(), QStringLiteral(APP_ID "-symbolic"));
+
+        // Home Assistant restarts. Further news don't prolong the wait.
+        m_daemon->setStatus(homeAssistant(u"connecting"_s));
+        QTRY_VERIFY(waits(Passive, 60s));
+        QVERIFY(icon->toolTipTitle().endsWith(u"Not connected to Home Assistant"));
+        QTest::qWait(100);
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"cannot_connect"_s));
+        QTRY_COMPARE(client.status()[u"home_assistant"][u"error"][u"code"].toString(), u"cannot_connect");
+        QVERIFY(waits(Passive, 60s));
+        QVERIFY(grace->remainingTime() <= 59900);
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(is(Passive));
+
+        // Home Assistant stays away.
+        m_daemon->setStatus(homeAssistant(u"connecting"_s));
+        QTRY_VERIFY(waits(Passive, 60s));
+        grace->start(0);
+        QTRY_VERIFY(is(Active));
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(is(Passive));
+
+        // The service restarts, then stays away.
+        m_daemon->drop();
+        QTRY_VERIFY(waits(Passive, 5s));
+        QVERIFY(icon->toolTipTitle().endsWith(u"Service not running"));
+        QCOMPARE(icon->iconName(), QStringLiteral(APP_ID "-offline-symbolic"));
+        QTRY_VERIFY(is(Passive));
+        m_daemon->stop();
+        QTRY_VERIFY(waits(Passive, 5s));
+        grace->start(0);
+        QTRY_VERIFY(is(Active));
+        m_daemon->start();
+        QTRY_VERIFY(is(Passive));
+
+        // An icon that is needed doesn't disappear for the time of a restart.
+        m_daemon->setStatus(NotPaired);
+        QTRY_VERIFY(is(Active));
+        m_daemon->drop();
+        QTRY_VERIFY(waits(Active, 5s));
+        QTRY_VERIFY(is(Active));
+        m_daemon->setStatus(homeAssistant(u"connecting"_s));
+        QTRY_VERIFY(waits(Active, 60s));
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(is(Passive));
+
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(is(Active));
+        QVERIFY(icon->iconName().isEmpty() && !icon->iconPixmap().isNull());
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        QVERIFY(is(Active)); // logind goes on counting down
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(is(Passive));
+    }
+
+    void trayWorksInPlasma()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        QSignalSpy settings(&tray, &Tray::settingsRequested);
+        auto *icon = tray.findChild<KStatusNotifierItem *>();
+        QMenu *menu = icon->contextMenu();
+        Q_EMIT menu->aboutToShow();
+        QStringList entries;
+        const auto actions = menu->actions();
+        for (const QAction *action : actions)
+            entries << action->text().remove(u'&');
+        QCOMPARE(entries, QStringList({u"Cancel shutdown"_s, QString(), u"Open Home Assistant"_s, u"Settings"_s, u"Quit"_s}));
+        icon->activate(); // the service isn't running
+        QCOMPARE(settings.count(), 1);
+        actions[3]->trigger();
+        QCOMPARE(settings.count(), 2);
+    }
+
+    void trayAlwaysShowsOutsidePlasma()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QVERIFY(!tray.findChild<KStatusNotifierItem *>());
+        QVERIFY(tray.findChild<QSystemTrayIcon *>()->isVisible());
     }
 
     // Quitting

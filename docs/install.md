@@ -26,19 +26,19 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
    Debian and Ubuntu:
 
    ```sh
-   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev qt6-svg-plugins libkf6notifications-dev
+   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev qt6-svg-plugins libkf6notifications-dev libkf6statusnotifieritem-dev
    ```
 
    Fedora:
 
    ```sh
-   sudo dnf install git make golang gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel kf6-knotifications-devel
+   sudo dnf install git make golang gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
    ```
 
    openSUSE:
 
    ```sh
-   sudo zypper install git make go gcc-c++ cmake qt6-base-devel qt6-svg-devel kf6-knotifications-devel
+   sudo zypper install git make go gcc-c++ cmake qt6-base-devel qt6-svg-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
    ```
 
 2. Build and install under `/usr/local`:
@@ -69,6 +69,8 @@ Keep the directory: uninstalling uses it.
 First install the integration [`ha-computer-link-integration`](https://github.com/mmacierzanka/ha-computer-link-integration) in Home Assistant.
 
 With the GUI: start **HA Computer Link** from the application menu and enable the service in its window. From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
+
+In KDE Plasma the icon hides behind the arrow of the system tray while everything works. It comes out during a countdown, when the service isn't running, when the computer isn't paired and when Home Assistant has been out of reach for a minute. To see it all the time, select **Always shown** for it in the settings of the system tray.
 
 **Quit** in the menu of the tray icon closes only the GUI. The service stays on, so Home Assistant can still shut down the computer, but without a notification. To turn off both, select **Also disable the service** in the question that appears.
 

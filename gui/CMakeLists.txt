@@ -18,6 +18,7 @@ include(CTest)
 # Svg isn't called directly: its image plugin renders the icons.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core DBus Network Svg Widgets)
 find_package(KF6Notifications 6.0 REQUIRED)
+find_package(KF6StatusNotifierItem 6.0 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
@@ -38,7 +39,7 @@ add_library(core OBJECT
     src/tray.cpp src/tray.h
 )
 target_include_directories(core PUBLIC src)
-target_link_libraries(core PUBLIC Qt6::DBus Qt6::Network Qt6::Widgets KF6::Notifications)
+target_link_libraries(core PUBLIC Qt6::DBus Qt6::Network Qt6::Widgets KF6::Notifications KF6::StatusNotifierItem)
 qt_add_resources(core icons PREFIX /icons BASE data FILES data/${APP_ID}.svg)
 
 qt_add_executable(ha-computer-link-tray src/main.cpp)

@@ -2,13 +2,13 @@
 
 pkgbase=ha-computer-link
 pkgname=(ha-computer-link ha-computer-link-tray)
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 arch=(x86_64)
 url=https://github.com/mmacierzanka/ha-computer-link
 license=(MIT)
 options=(!debug)
-makedepends=(git go cmake qt6-base qt6-svg knotifications)
+makedepends=(git go cmake qt6-base qt6-svg knotifications kstatusnotifieritem)
 checkdepends=(dbus)
 # Builds the last commit of the local checkout. For a release (updpkgsums fills in the checksum):
 # source=("$url/archive/v$pkgver/$pkgbase-$pkgver.tar.gz")
@@ -34,7 +34,7 @@ package_ha-computer-link() {
 
 package_ha-computer-link-tray() {
   pkgdesc="Tray icon, notification and settings window for ha-computer-link"
-  depends=(ha-computer-link qt6-base qt6-svg knotifications hicolor-icon-theme)
+  depends=(ha-computer-link qt6-base qt6-svg knotifications kstatusnotifieritem hicolor-icon-theme)
   cd "$pkgbase-$pkgver"
   make install-gui DESTDIR="$pkgdir" PREFIX=/usr
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE

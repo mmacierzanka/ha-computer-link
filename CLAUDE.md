@@ -5,7 +5,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 ## Architecture
 
 - `ha-computer-linkd` (Go): system service running as the unprivileged `ha-computer-link` account. Connects to Home Assistant and serves the local API on a Unix socket.
-- `ha-computer-link-tray` (C++, Qt 6 Widgets, KNotifications): tray icon, notification and settings window in the user session. Knows only the local API, so other GUIs can be added.
+- `ha-computer-link-tray` (C++, Qt 6 Widgets, KNotifications, KStatusNotifierItem): tray icon, notification and settings window in the user session. Knows only the local API, so other GUIs can be added.
 - **`docs/protocol.md` is the contract** with Home Assistant, **`docs/api.md`** the one between the service and local programs. Change them first, then the code.
 - The service opens the connection to Home Assistant, which never connects to the computer. No open port.
 - Everything the service can do goes through the local socket, so it must work without a desktop, a logged-in user or the GUI.
