@@ -1,0 +1,37 @@
+#pragma once
+
+#include "servicecontrol.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QJsonObject>
+
+enum class ServiceAction { None, Enable, Disable, Restart };
+
+struct ServiceView {
+    QString text;
+    ServiceAction action = ServiceAction::None;
+};
+
+// Turns the state of the service and the daemon into what the user reads.
+class Texts
+{
+    Q_DECLARE_TR_FUNCTIONS(Texts)
+
+public:
+    static ServiceView service(const ServiceInfo &info, bool connected);
+    static QString failure(const ServiceInfo &info);
+    static QString lastContact(const QJsonObject &status, const QDateTime &now);
+    static QString networkPort(const QJsonObject &status);
+    // Rich text without any values from the daemon.
+    static QString wakeOnLan(const QJsonObject &status);
+    static QString token(const QJsonObject &status);
+    static QString shutdownTime(const QDateTime &at);
+    static QString countdown(const QDateTime &at, const QDateTime &now);
+    // For the `code` of an API error, `message` is used for codes unknown here.
+    static QString error(const QString &code, const QString &message);
+    // For a failed API request: its status and body.
+    static QString requestError(int status, const QJsonObject &body);
+    static QString notAuthorized();
+    static QString cancelFailed();
+};
