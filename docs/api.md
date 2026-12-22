@@ -39,7 +39,7 @@ Endpoints that are not available on a transport return `404` there.
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null` |
 | 401 | `unauthorized` | see **token** |
 | 403 | `forbidden` | see **administrator** |
 | 404 | `not_found` | unknown endpoint, or not available on this transport |
@@ -80,7 +80,7 @@ Endpoints that are not available on a transport return `404` there.
 ```
 
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off scheduled in logind, also one scheduled outside the agent (`shutdown +5`). Scheduled reboots are not reported.
-- `network`: the interface that Home Assistant reaches. For a network request it is the one that owns the connection's local address. For a local request it is the one used by the last authenticated network request, or the one with the default route. `null` when there is none.
+- `network`: the interface that Home Assistant reaches. For a network request it is the one that owns the connection's local address. For a local request it is the one used by the last authenticated network request, or the one with the default route. Interfaces without a hardware address, such as VPN tunnels, are replaced by the one with the default route. `null` when there is none.
   - `type`: `ethernet`, `wifi` or `other`.
   - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings.
 - `listener.error`: `null`, or `{ "code", "message" }` when the network port is closed. Codes: the certificate codes from `PATCH /v1/settings` and `listen_failed`.
@@ -91,7 +91,7 @@ Endpoints that are not available on a transport return `404` there.
 
 Schedules a power-off after `shutdown_delay_seconds`. No body.
 
-- `202` when scheduled, `200` when an earlier or equally early power-off was already pending. The earlier time always wins, so repeating the request never extends the countdown.
+- `202` when scheduled, `200` when an earlier or equally early power-off was already pending. The earlier time always wins, so repeating the request never extends the countdown. A scheduled reboot is replaced.
 - `409 blocked` when a program holds a block inhibitor for shutdown, e.g. a running system update.
 
 ```json
@@ -100,11 +100,11 @@ Schedules a power-off after `shutdown_delay_seconds`. No body.
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off. `204`, also when nothing was pending.
+Cancels the pending power-off. `204`, also when nothing was pending. A scheduled reboot is left alone.
 
 ### `GET /v1/events`
 
-`200`, `text/event-stream`. Sends one event type, `status`, whose data is the same object as `GET /v1/status` on a single line. The first event comes right after connecting, the next ones whenever any field changes.
+`200`, `text/event-stream`. Sends one event type, `status`, whose data is the same object as `GET /v1/status` on a single line. The first event comes right after connecting, the next ones whenever any field changes. Changes of the host name and the network may take up to 15 seconds to appear.
 
 ```
 event: status
@@ -127,7 +127,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `PATCH /v1/settings`
 
-Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value. Either all changes are saved or none.
+Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value. Either all changes are saved or none. The certificate is checked only when the request contains `https`, so a broken one doesn't block changing the delay.
 
 - `shutdown_delay_seconds`: integer, 5–600. Applies to the next shutdown, not to a pending one.
 - `https.cert_file`, `https.key_file`: absolute paths to PEM files readable by the `ha-pc-agent` account. The certificate file may contain the chain.
