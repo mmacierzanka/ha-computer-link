@@ -53,7 +53,7 @@ int main(int argc, char *argv[])
     QApplication::setQuitLockEnabled(false);
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QApplication::translate("main", "Lets Home Assistant shut down this computer."));
+    parser.setApplicationDescription(QApplication::translate("main", "Connects this computer to Home Assistant."));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption background(u"background"_s,

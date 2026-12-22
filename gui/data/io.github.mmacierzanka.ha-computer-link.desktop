@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=HA Computer Link
-GenericName=Remote Shutdown
-Comment=Let Home Assistant shut down this computer
+GenericName=Home Assistant Connection
+Comment=Connect this computer to Home Assistant
 Exec=ha-computer-link-tray
 Icon=io.github.mmacierzanka.ha-computer-link
 Categories=Settings;Qt;

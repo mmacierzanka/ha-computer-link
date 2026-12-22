@@ -1,6 +1,6 @@
 # HA Computer Link
 
-Turn your Linux PC off from Home Assistant, with a countdown you can see and cancel.
+Connect your Linux PC to Home Assistant and control it from there. Today Home Assistant can shut it down with a countdown you can see and cancel, wake it with Wake-on-LAN and show its state.
 
 > **Status:** early development. See [Installation](docs/install.md).
 

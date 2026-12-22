@@ -1,4 +1,4 @@
-// Command ha-computer-linkd lets Home Assistant shut down this computer.
+// Command ha-computer-linkd connects this computer to Home Assistant, which can control it from there.
 package main
 
 import (

@@ -24,7 +24,7 @@ check() {
 }
 
 package_ha-computer-link() {
-  pkgdesc="Shut down this computer from Home Assistant, with a countdown (system service)"
+  pkgdesc="Connect this computer to Home Assistant and control it from there (system service)"
   depends=(glibc systemd polkit)
   install=ha-computer-link.install
   cd "$pkgbase-$pkgver"

@@ -9,7 +9,7 @@
 
   <action id="io.github.mmacierzanka.ha-computer-link.configure">
     <description>Configure HA Computer Link</description>
-    <message>Authentication is required to change how Home Assistant can shut down this computer</message>
+    <message>Authentication is required to change how Home Assistant can control this computer</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
