@@ -54,7 +54,7 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 
    polkit older than 126 doesn't read `/usr/local`. There, add `PREFIX=/usr` to every `make` command in this guide.
 
-3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down:
+3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down and to lock the screen:
 
    ```sh
    sudo systemd-sysusers

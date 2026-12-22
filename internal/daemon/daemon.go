@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +52,7 @@ type daemon struct {
 	configPath string
 	ownUID     uint32
 	agentID    string
+	dryRun     bool
 	system     system
 	timing     timing
 	clocks     func() (boot, monotonic time.Duration)
@@ -78,6 +81,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		version:    opts.Version,
 		configPath: filepath.Join(opts.StateDir, "config.json"),
 		ownUID:     uint32(os.Getuid()),
+		dryRun:     opts.DryRun,
 		system:     sys,
 		timing:     defaultTiming,
 		clocks:     clocks,
@@ -456,4 +460,64 @@ func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
 	}
 	log.Print("power-off cancelled")
 	return nil
+}
+
+// allLocked returns nil when there is no screen.
+func allLocked(screens []screen) *bool {
+	if len(screens) == 0 {
+		return nil
+	}
+	locked := !slices.ContainsFunc(screens, func(s screen) bool { return !s.locked })
+	return &locked
+}
+
+// lockScreens waits until the desktop confirms the lock.
+func (d *daemon) lockScreens(ctx context.Context, check func() error) error {
+	changed := d.changes()
+	screens, err := d.system.screens(ctx)
+	if err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	locked := allLocked(screens)
+	if locked == nil {
+		return errNoSession
+	}
+	if *locked {
+		return nil
+	}
+	if d.dryRun {
+		log.Print("dry run: the screen would be locked now")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, d.timing.lock)
+	defer cancel()
+	for _, s := range screens {
+		if !s.locked {
+			err = errors.Join(err, d.system.lockScreen(ctx, s.id))
+		}
+	}
+	if err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return errLockUnconfirmed
+		}
+		changed = d.changes()
+		if screens, err = d.system.screens(ctx); err != nil {
+			continue // logind may be restarting
+		}
+		if locked = allLocked(screens); locked == nil {
+			return errNoSession
+		}
+		if *locked {
+			log.Print("screen locked by Home Assistant")
+			return nil
+		}
+	}
 }

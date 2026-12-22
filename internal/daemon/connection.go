@@ -45,6 +45,7 @@ type timing struct {
 	silence  time.Duration // the longest time since the last answered ping
 	poll     time.Duration // changes of the host name and the network
 	command  time.Duration // for carrying it out, the rest up to 8 seconds is for the status
+	lock     time.Duration // for the desktop to confirm the lock
 	report   time.Duration
 	closing  time.Duration
 	sleep    time.Duration // for letting the computer sleep
@@ -62,6 +63,7 @@ var defaultTiming = timing{
 	silence:  25 * time.Second,
 	poll:     15 * time.Second,
 	command:  6 * time.Second,
+	lock:     5 * time.Second,
 	report:   7500 * time.Millisecond,
 	closing:  1500 * time.Millisecond,
 	sleep:    1800 * time.Millisecond,
@@ -482,6 +484,7 @@ type report struct {
 	Version  string          `json:"version"`
 	Hostname string          `json:"hostname"`
 	Shutdown *shutdownStatus `json:"shutdown"`
+	Locked   *bool           `json:"locked"`
 	MAC      *string         `json:"mac"`
 }
 
@@ -501,7 +504,11 @@ func (s *session) sendStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r := report{Version: s.d.version, Hostname: c.hostname, Shutdown: c.shutdown}
+	screens, err := s.d.system.screens(ctx)
+	if err != nil {
+		return err
+	}
+	r := report{Version: s.d.version, Hostname: c.hostname, Shutdown: c.shutdown, Locked: allLocked(screens)}
 	if c.network != nil {
 		r.MAC = &c.network.MAC
 	}
@@ -570,6 +577,8 @@ func (s *session) carryOut(ctx context.Context, action string) error {
 		return s.d.scheduleShutdown(ctx, s.checkFresh)
 	case "cancel_shutdown":
 		return s.d.cancelShutdown(ctx, s.checkFresh)
+	case "lock":
+		return s.d.lockScreens(ctx, s.checkFresh)
 	}
 	return &problem{"unknown_action", "Unknown action"}
 }

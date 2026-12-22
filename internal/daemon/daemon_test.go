@@ -11,10 +11,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 )
 
 type fakeSystem struct {
@@ -29,6 +32,8 @@ type fakeSystem struct {
 	sleep        bool
 	shutdown     bool
 	sleepLocks   int
+	sessions     []screen
+	lockCalls    []string
 }
 
 func (f *fakeSystem) scheduled(ctx context.Context) (time.Time, error) {
@@ -59,6 +64,19 @@ func (f *fakeSystem) cancel(context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.at = time.Time{}
+	return nil
+}
+
+func (f *fakeSystem) screens(context.Context) ([]screen, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sessions), nil
+}
+
+func (f *fakeSystem) lockScreen(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lockCalls = append(f.lockCalls, id)
 	return nil
 }
 
@@ -274,6 +292,32 @@ func TestPowerOffTime(t *testing.T) {
 	for _, usec := range []uint64{5_000_000, math.MaxUint64} {
 		if got := powerOffTime("poweroff", usec); time.Since(got).Abs() > time.Minute {
 			t.Errorf("powering off with time %d: %s", usec, got)
+		}
+	}
+}
+
+func TestIsScreen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change map[string]any
+		want   bool
+	}{
+		"wayland":             {nil, true},
+		"x11, in background":  {map[string]any{"Type": "x11", "State": "online"}, true},
+		"text terminal":       {map[string]any{"Type": "tty"}, false},
+		"login screen":        {map[string]any{"CanLock": false}, false},
+		"remote":              {map[string]any{"Remote": true}, false},
+		"after logging out":   {map[string]any{"State": "closing"}, false},
+		"unexpected property": {map[string]any{"CanLock": "yes"}, false},
+	} {
+		session := map[string]dbus.Variant{
+			"Type": dbus.MakeVariant("wayland"), "State": dbus.MakeVariant("active"),
+			"CanLock": dbus.MakeVariant(true), "Remote": dbus.MakeVariant(false),
+		}
+		for property, value := range tc.change {
+			session[property] = dbus.MakeVariant(value)
+		}
+		if got := isScreen(session); got != tc.want {
+			t.Errorf("%s: %t", name, got)
 		}
 	}
 }
