@@ -19,6 +19,7 @@
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -47,6 +48,19 @@ bool shows(const QWidget *window, const QString &text)
     const auto labels = window->findChildren<QLabel *>();
     return std::any_of(labels.begin(), labels.end(),
                        [&text](const QLabel *label) { return label->isVisible() && label->text().contains(text); });
+}
+
+QString currentTab(const QWidget *window)
+{
+    const auto *tabs = window->findChild<QTabWidget *>();
+    return tabs->tabText(tabs->currentIndex()).remove(u'&');
+}
+
+void openTab(const QWidget *window, const QString &name)
+{
+    if (currentTab(window) != name)
+        window->findChild<QTabWidget *>()->setCurrentIndex(name == u"General" ? 0 : 1);
+    QCOMPARE(currentTab(window), name);
 }
 
 QJsonObject pending(int seconds)
@@ -767,6 +781,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
+        openTab(&app.window, u"Power"_s);
         delay->setFocus();
         QSignalSpy changed(&app.client, &AgentClient::changed);
         m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
@@ -782,14 +797,156 @@ private Q_SLOTS:
         QTRY_VERIFY(app.client.isConnected());
         QTest::qWait(100);
         app.window.resize(1, app.window.height());
-        const auto *scroll = app.window.findChild<QScrollArea *>();
-        QTest::qWait(100);
-        for (const QString &text : {u"Disable service"_s, u"New token…"_s, u"Cancel shutdown"_s, u"Copy"_s}) {
-            const QAbstractButton *candidate = button(&app.window, text);
-            QVERIFY(candidate->width() >= candidate->minimumSizeHint().width());
-            const int right = candidate->mapTo(scroll->viewport(), candidate->rect().topRight()).x();
-            QVERIFY2(right < scroll->viewport()->width(), qPrintable(text));
+        const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"New token…"_s, u"Browse…"_s}},
+                                              {u"Power"_s, {u"Cancel shutdown"_s, u"Copy"_s}}};
+        for (auto tab = tabs.begin(); tab != tabs.end(); ++tab) {
+            openTab(&app.window, tab.key());
+            QTest::qWait(100);
+            for (const QString &text : tab.value()) {
+                const QAbstractButton *candidate = button(&app.window, text);
+                QVERIFY(candidate->width() >= candidate->minimumSizeHint().width());
+                const QWidget *viewport = nullptr;
+                const auto scrolls = app.window.findChildren<QScrollArea *>();
+                for (const QScrollArea *scroll : scrolls) {
+                    if (scroll->isVisible())
+                        viewport = scroll->viewport();
+                }
+                const int right = candidate->mapTo(viewport, candidate->rect().topRight()).x();
+                QVERIFY2(right < viewport->width(), qPrintable(text));
+            }
         }
+    }
+
+    void opensWhereTheCountdownIs()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+
+        // An open window stays where it is and keeps the changes.
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        delay->setValue(45);
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(app.client.shutdownAt().isValid());
+        app.window.present();
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+        QCOMPARE(delay->value(), 45);
+
+        app.window.close();
+        app.window.present();
+        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QVERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
+        QTRY_VERIFY(button(&app.window, u"Close"_s)->hasFocus());
+
+        openTab(&app.window, u"General"_s);
+        m_daemon->setStatus(pending(50));
+        QTest::qWait(100);
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+
+        openTab(&app.window, u"Power"_s);
+        app.window.close();
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(!app.client.shutdownAt().isValid());
+        app.window.present();
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+    }
+
+    void firstStatusChoosesTheTab()
+    {
+        m_daemon->setStatus(pending(60));
+        {
+            Fixture app; // the window opens before the first status comes
+            app.window.present();
+            QVERIFY(!app.client.isConnected());
+            QCOMPARE(currentTab(&app.window), u"General"_s);
+            QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
+        }
+        m_daemon->sendFirstEvent = false;
+        Fixture late;
+        late.window.present();
+        QTRY_COMPARE(m_daemon->streams(), 1);
+        QTest::qWait(1100);
+        m_daemon->setStatus({});
+        QTRY_VERIFY(late.client.isConnected());
+        QCOMPARE(currentTab(&late.window), u"General"_s);
+    }
+
+    void focusStaysInTheVisibleTab()
+    {
+        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_daemon->setStatus(pending(60));
+        Fixture app;
+        app.window.present();
+        QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
+        QTRY_VERIFY(app.window.findChild<QSpinBox *>()->isEnabled());
+        QVERIFY(button(&app.window, u"Close"_s)->hasFocus());
+        // The next step waits for its tab. Ctrl+Tab works also from the buttons below the tabs.
+        QAbstractButton *close = button(&app.window, u"Close"_s);
+        close->setFocus();
+        QTest::keyClick(close, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+        QTRY_VERIFY(button(&app.window, u"New token…"_s)->hasFocus());
+        QVERIFY(shows(&app.window, u"create a token"_s));
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QVERIFY(app.window.focusWidget()->isVisible());
+        app.window.findChild<QSpinBox *>()->setFocus();
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        QVERIFY(!button(&app.window, u"Disable service"_s)->hasFocus());
+
+        // The answer comes after the user has gone to the other tab.
+        openTab(&app.window, u"General"_s);
+        m_daemon->hold = true;
+        button(&app.window, u"New token…"_s)->setFocus();
+        button(&app.window, u"New token…"_s)->click();
+        QTRY_VERIFY(journal.contains(u"POST /v1/token"));
+        openTab(&app.window, u"Power"_s);
+        m_daemon->release({403, apiError("forbidden")});
+        QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
+        QVERIFY(app.window.focusWidget()->isVisible());
+    }
+
+    void rejectedFieldInTheOtherTab()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body =
+            R"({"shutdown_delay_seconds":15,"https":{"enabled":true,"cert_file":"/a","key_file":"/b"}})";
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("key_unreadable")};
+        Fixture app;
+        app.window.present();
+        QLineEdit *key = nullptr;
+        const auto findKey = [&] {
+            const auto fields = app.window.findChildren<QLineEdit *>();
+            for (QLineEdit *field : fields) {
+                if (field->text() == u"/b")
+                    key = field;
+            }
+            return key != nullptr;
+        };
+        QTRY_VERIFY(findKey());
+        app.window.resize(1, 300); // a small screen
+        key->setText(u"/c"_s);
+        openTab(&app.window, u"Power"_s);
+        app.window.findChild<QSpinBox *>()->setValue(30);
+        journal.clear();
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_VERIFY(shows(&app.window, u"can't read the key file"_s));
+        QCOMPARE(journal, QStringList{
+                              u"PATCH /v1/settings {\"https\":{\"key_file\":\"/c\"},\"shutdown_delay_seconds\":30}"_s});
+        QCOMPARE(currentTab(&app.window), u"General"_s);
+        QVERIFY(key->hasFocus());
+        QTest::qWait(100);
+        QCOMPARE(key->visibleRegion().boundingRect(), key->rect());
+        QCOMPARE(app.window.findChild<QSpinBox *>()->value(), 30);
+
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_delay")};
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_VERIFY(shows(&app.window, u"between 5 and 600"_s));
+        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QVERIFY(app.window.findChild<QSpinBox *>()->hasFocus());
     }
 
     void refusedAuthorization()
@@ -837,6 +994,7 @@ private Q_SLOTS:
         Fixture app;
         app.window.present();
         QTRY_VERIFY(app.client.isConnected());
+        openTab(&app.window, u"General"_s);
         QTRY_VERIFY(button(&app.window, u"Disable service"_s));
         QTRY_COMPARE(journal, QStringList{u"GET /v1/settings"_s});
         journal.clear();
@@ -854,6 +1012,7 @@ private Q_SLOTS:
         Fixture app;
         app.window.present();
         QTRY_VERIFY(app.client.isConnected());
+        openTab(&app.window, u"General"_s);
         QTRY_VERIFY(button(&app.window, u"Disable service"_s));
         button(&app.window, u"Disable service"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
@@ -869,6 +1028,7 @@ private Q_SLOTS:
         m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
         Fixture app;
         app.window.present();
+        QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
         QTRY_VERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         button(&app.window, u"Cancel shutdown"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
@@ -885,11 +1045,13 @@ private Q_SLOTS:
             {{u"last_contact"_s, QDateTime::currentDateTimeUtc().addSecs(-8).toString(Qt::ISODate)}});
         QTRY_VERIFY(shows(&app.window, u" s ago"_s));
         QTRY_VERIFY(app.window.findChild<QSpinBox *>()->value() == 15);
+        screenshot(&app.window, u"ready-general"_s);
+        openTab(&app.window, u"Power"_s);
         QVERIFY(!button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
         button(&app.window, u"Copy"_s)->click();
         QCOMPARE(QApplication::clipboard()->text(), u"aa:bb:cc:dd:ee:ff"_s);
-        screenshot(&app.window, u"ready"_s);
+        screenshot(&app.window, u"ready-power"_s);
 
         m_daemon->setStatus(pending(12));
         const auto secondsLeft = [&app] {
@@ -932,9 +1094,11 @@ private Q_SLOTS:
         Fixture app;
         app.window.present();
         QTRY_VERIFY(shows(&app.window, u"8127 is closed"_s));
+        screenshot(&app.window, u"warnings-general"_s);
+        openTab(&app.window, u"Power"_s);
         QVERIFY(shows(&app.window, u"Warning: disabled"_s));
         QVERIFY(shows(&app.window, u"needs a cable"_s));
-        screenshot(&app.window, u"warnings"_s);
+        screenshot(&app.window, u"warnings-power"_s);
     }
 
     void changesSettings()
@@ -951,6 +1115,7 @@ private Q_SLOTS:
         delay->setValue(30);
         m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
         m_daemon->hold = true;
+        openTab(&app.window, u"Power"_s);
         delay->setFocus();
         QTest::keyClick(delay, Qt::Key_Return);
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
@@ -971,6 +1136,7 @@ private Q_SLOTS:
         QVERIFY(!apply->isEnabled());
 
         // HTTPS
+        openTab(&app.window, u"General"_s);
         const auto paths = app.window.findChildren<QLineEdit *>();
         const auto field = [&paths](const QString &label) {
             for (QLineEdit *path : paths) {
