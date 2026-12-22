@@ -150,7 +150,7 @@ The agent appends `device_path` to the address entered by the user. It accepts o
 }
 ```
 
-Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds. When logind doesn't answer right after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
+Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds, and so may a logout that leaves a process running and isn't followed by a login screen, because logind doesn't announce it. When logind doesn't answer right after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
