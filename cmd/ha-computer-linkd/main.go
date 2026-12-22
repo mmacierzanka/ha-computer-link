@@ -20,14 +20,13 @@ func main() {
 	flag.BoolVar(&opts.DryRun, "dry-run", false, "count down, but don't power off")
 	flag.StringVar(&opts.StateDir, "state-dir", "/var/lib/ha-computer-link", "directory of config.json")
 	flag.StringVar(&opts.Socket, "socket", "/run/ha-computer-link/agent.sock", "path of the local API socket")
-	flag.IntVar(&opts.Port, "port", 0, "network port, overrides the one in config.json")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("ha-computer-linkd", version)
 		return
 	}
-	if flag.NArg() > 0 || opts.Port < 0 || opts.Port > 65535 {
+	if flag.NArg() > 0 {
 		log.Fatal("invalid arguments, see --help")
 	}
 

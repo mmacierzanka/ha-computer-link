@@ -1,82 +1,110 @@
-// Package daemon implements the API described in docs/api.md.
+// Package daemon implements the protocol and the API described in docs.
 package daemon
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/godbus/dbus/v5"
 )
-
-// The network port is checked this often for a renewed, expired or repaired
-// certificate and for a port that has become free.
-const listenerCheckInterval = 30 * time.Second
 
 type Options struct {
 	Version  string
 	StateDir string
 	Socket   string
-	Port     int // 0 means the one from the configuration
 	DryRun   bool
 }
+
+// lock is a mutex that can be waited for with a time limit.
+type lock chan struct{}
+
+func newLock() lock { return make(lock, 1) }
+
+func (l lock) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case l <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l lock) release() { <-l }
 
 type daemon struct {
 	version    string
 	configPath string
-	port       int
 	ownUID     uint32
+	agentID    string
 	system     system
-	failed     chan error
+	timing     timing
+	clocks     func() (boot, monotonic time.Duration)
 
-	shutdownMu sync.Mutex // makes "read the pending time, then schedule" atomic
+	scheduling lock       // makes "read the pending time, then schedule" atomic
+	pairing    lock       // one request to pair or to unpair at a time
+	linkMu     sync.Mutex // one relink at a time
 
-	mu            sync.Mutex // guards the fields below
-	config        config
-	listenerError *problem
-	lastContact   *time.Time
-	lastInterface string
-	changed       chan struct{} // closed and replaced on every change
+	mu           sync.Mutex // guards the fields below
+	config       config
+	changed      chan struct{} // closed and replaced on every change
+	link         linkStatus
+	run          *run // nil when the computer shouldn't be connected
+	held         bool // no new connections while a pairing request is running
+	asleep       bool
+	shuttingDown bool
+	stopped      bool
 
-	listenerMu  sync.Mutex // guards the fields below
-	server      *http.Server
-	serverHTTPS bool
-
-	certificate atomic.Pointer[tls.Certificate]
+	// Used only while handling the events of logind, which come one at a time.
+	sleepLock    io.Closer
+	disconnected chan struct{} // closed when the connection has been closed for sleep
 }
 
 func newDaemon(opts Options, sys system) (*daemon, error) {
 	d := &daemon{
 		version:    opts.Version,
 		configPath: filepath.Join(opts.StateDir, "config.json"),
-		port:       opts.Port,
 		ownUID:     uint32(os.Getuid()),
 		system:     sys,
-		failed:     make(chan error, 3),
+		timing:     defaultTiming,
+		clocks:     clocks,
+		scheduling: newLock(),
+		pairing:    newLock(),
 		changed:    make(chan struct{}),
 	}
 	var err error
+	if d.agentID, err = agentID(); err != nil {
+		return nil, err
+	}
 	if d.config, err = loadConfig(d.configPath); err != nil {
 		return nil, err
 	}
-	if d.port == 0 {
-		d.port = d.config.Port
+	if ha := d.config.HomeAssistant; ha != nil && ha.AgentID != d.agentID {
+		log.Print("the configuration comes from another computer, forgetting its pairing")
+		d.config.HomeAssistant = nil
+		if err := d.config.save(d.configPath); err != nil {
+			return nil, err
+		}
 	}
+	d.resetLink()
 	return d, nil
 }
 
-// Run serves the API until ctx is done. A pending shutdown survives, logind owns it.
+// Run keeps the connection to Home Assistant and serves the local API until ctx is done.
+// A pending shutdown survives, logind owns it.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
 		return err
@@ -91,37 +119,32 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	go func() { d.failed <- bus.watch(d.notify) }()
 
 	socket, err := listenLocal(opts.Socket)
 	if err != nil {
 		return err
 	}
 	local := &http.Server{
-		Handler:           d.handler(false),
+		Handler:           d.handler(),
 		ConnContext:       withConn,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// No read or write timeout: they would cut the event stream and the password prompt.
 	}
 	defer local.Close()
-	go func() { d.failed <- local.Serve(socket) }()
+	failed := make(chan error, 2)
+	go func() { failed <- local.Serve(socket) }()
 
-	d.syncListener()
-	defer d.stopListener()
-	log.Printf("ha-computer-linkd %s started, socket %s, port %d, dry run: %t", d.version, opts.Socket, d.port, opts.DryRun)
+	log.Printf("ha-computer-linkd %s started, socket %s, dry run: %t", d.version, opts.Socket, opts.DryRun)
+	d.relink("", 0, func() error { return nil })
+	defer d.stop()
+	go func() { failed <- bus.watch(d) }()
 
-	ticker := time.NewTicker(listenerCheckInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case err := <-d.failed:
-			return err
-		case <-ticker.C:
-			d.syncListener()
-		}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-failed:
+		return err
 	}
 }
 
@@ -147,95 +170,290 @@ func listenLocal(path string) (net.Listener, error) {
 	return l, nil
 }
 
-// syncListener brings the network port in line with the settings and the
-// certificate files. It never falls back to HTTP.
-func (d *daemon) syncListener() {
-	d.listenerMu.Lock()
-	defer d.listenerMu.Unlock()
-	d.mu.Lock()
-	https := d.config.HTTPS
-	d.mu.Unlock()
-
-	var failure *problem
-	if https.Enabled {
-		var cert *tls.Certificate
-		if cert, failure = loadCertificate(https, time.Now()); failure == nil {
-			d.certificate.Store(cert)
-		}
-	}
-	if d.server != nil && (failure != nil || d.serverHTTPS != https.Enabled) {
-		d.stopServer()
-	}
-	if d.server == nil && failure == nil {
-		if err := d.startServer(https.Enabled); err != nil {
-			failure = &problem{"listen_failed", err.Error()}
-		}
-	}
-
-	d.mu.Lock()
-	previous := d.listenerError
-	d.listenerError = failure
-	d.mu.Unlock()
-	if failure != nil && (previous == nil || *previous != *failure) {
-		log.Printf("network port %d is closed: %s: %s", d.port, failure.Code, failure.Message)
-	} else if failure == nil && previous != nil {
-		log.Printf("network port %d is open again", d.port)
-	}
-	d.notify()
-}
-
-func (d *daemon) startServer(https bool) error {
-	l, err := net.Listen("tcp", ":"+strconv.Itoa(d.port))
-	if err != nil {
-		return err
-	}
-	server := &http.Server{
-		Handler:           d.handler(true),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    16 << 10,
-		TLSConfig: &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return d.certificate.Load(), nil
-		}},
-	}
-	d.server, d.serverHTTPS = server, https
-	go func() {
-		var err error
-		if https {
-			err = server.ServeTLS(l, "", "")
-		} else {
-			err = server.Serve(l)
-		}
-		if !errors.Is(err, http.ErrServerClosed) {
-			d.failed <- err
-		}
-	}()
-	return nil
-}
-
-func (d *daemon) stopServer() {
+// stop closes the connection for good.
+func (d *daemon) stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if d.server.Shutdown(ctx) != nil {
-		d.server.Close()
+	bye, code := "", websocket.StatusGoingAway
+	if _, shutdown, err := d.system.preparing(ctx); err == nil && shutdown {
+		bye, code = byeShutdown, websocket.StatusNormalClosure
 	}
-	d.server = nil
+	d.relink(bye, code, func() error {
+		d.stopped = true
+		return nil
+	})
 }
 
-func (d *daemon) stopListener() {
-	d.listenerMu.Lock()
-	defer d.listenerMu.Unlock()
-	if d.server != nil {
-		d.stopServer()
-	}
+func (d *daemon) changes() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.changed
 }
 
-// notify wakes every event stream; each one sends the status only if it differs.
+// notify wakes everyone who sends the status; it is sent only if it differs.
 func (d *daemon) notify() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.announce()
+}
+
+func (d *daemon) announce() {
 	close(d.changed)
 	d.changed = make(chan struct{})
+}
+
+// relink applies a change of whether or where to connect. It closes the present connection,
+// with bye if there is a reason, and opens a new one if there should be one.
+func (d *daemon) relink(bye string, code websocket.StatusCode, change func() error) error {
+	d.linkMu.Lock()
+	defer d.linkMu.Unlock()
+	d.mu.Lock()
+	if err := change(); err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	old := d.run
+	d.run = nil
+	d.resetLink()
+	d.announce()
+	d.mu.Unlock()
+
+	if old != nil {
+		old.stop(bye, code)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.config.HomeAssistant != nil && !d.asleep && !d.shuttingDown && !d.stopped {
+		d.run = newRun(d, *d.config.HomeAssistant)
+		go d.run.loop()
+	}
+	return nil
+}
+
+// resetLink brings the state in line with the configuration while there is no connection.
+func (d *daemon) resetLink() {
+	ha := d.config.HomeAssistant
+	if ha == nil {
+		d.link = linkStatus{State: stateNotPaired}
+		return
+	}
+	next := linkStatus{State: stateConnecting, Since: d.link.Since, URL: &ha.URL, PageURL: d.link.PageURL}
+	if d.link.State != stateConnecting {
+		since := now()
+		next.Since = &since
+	}
+	if next.PageURL == nil {
+		next.PageURL = &ha.URL
+	}
+	d.link = next
+}
+
+// setState does nothing and returns false when r has been stopped. A nil page keeps the last one.
+func (d *daemon) setState(r *run, state string, failure *problem, page *string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.run != r {
+		return false
+	}
+	if failure != nil && (d.link.Error == nil || d.link.Error.Code != failure.Code) {
+		log.Printf("not connected to %s: %v", r.to.URL, failure)
+	}
+	if d.link.State != state {
+		since := now()
+		d.link.State, d.link.Since = state, &since
+	}
+	d.link.Error = failure
+	if page != nil {
+		d.link.PageURL = page
+	}
+	d.announce()
+	return true
+}
+
+func (d *daemon) hold(held bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.held = held
+	if held && d.run != nil && d.run.interrupt != nil {
+		d.run.interrupt(errHeld)
+	}
+	d.announce()
+}
+
+func (d *daemon) pair(ctx context.Context, url, code string) error {
+	address, ok := parseAddress(url)
+	if !ok {
+		return &problem{"invalid_url", "The address must be http:// or https:// with a host, without a user name, a query or a fragment"}
+	}
+	code = strings.NewReplacer(" ", "", "-", "").Replace(code)
+	if !codePattern.MatchString(code) {
+		return &problem{"invalid_code", "The code has 8 digits"}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, d.timing.pairing)
+	defer cancel()
+	if err := d.pairing.acquire(ctx); err != nil {
+		return fmt.Errorf("another request to pair is still running: %w", err)
+	}
+	defer d.pairing.release()
+	d.hold(true)
+	defer d.hold(false)
+
+	key, err := d.requestKey(ctx, address, code)
+	if err != nil {
+		return err
+	}
+	if err := d.setPairing(&pairing{address, key, d.agentID}); err != nil {
+		return err
+	}
+	log.Printf("paired with %s", address)
+	return nil
+}
+
+func (d *daemon) unpair(ctx context.Context) error {
+	if err := d.pairing.acquire(ctx); err != nil {
+		return err
+	}
+	defer d.pairing.release()
+	d.mu.Lock()
+	paired := d.config.HomeAssistant != nil
+	d.mu.Unlock()
+	if !paired {
+		return nil
+	}
+	if err := d.setPairing(nil); err != nil {
+		return err
+	}
+	log.Print("disconnected from Home Assistant")
+	return nil
+}
+
+func (d *daemon) setPairing(ha *pairing) error {
+	return d.relink(byeUnpaired, websocket.StatusNormalClosure, func() error {
+		next := d.config
+		next.HomeAssistant = ha
+		if err := next.save(d.configPath); err != nil {
+			return err
+		}
+		d.config = next
+		d.link.PageURL = nil
+		return nil
+	})
+}
+
+// syncLogind catches up with logind after the start of either side.
+func (d *daemon) syncLogind() {
+	sleep, shutdown, err := d.system.preparing(context.Background())
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	d.prepareForShutdown(shutdown)
+	d.prepareForSleep(sleep)
+}
+
+func (d *daemon) prepareForShutdown(active bool) {
+	d.mu.Lock()
+	same := d.shuttingDown == active
+	d.mu.Unlock()
+	if same {
+		return
+	}
+	d.relink(byeShutdown, websocket.StatusNormalClosure, func() error {
+		d.shuttingDown = active
+		return nil
+	})
+}
+
+func (d *daemon) prepareForSleep(active bool) {
+	if d.disconnected != nil {
+		if active {
+			return
+		}
+		<-d.disconnected
+		d.disconnected = nil
+		d.setAsleep(false)
+	} else if active {
+		done := make(chan struct{})
+		d.disconnected = done
+		go func() {
+			d.setAsleep(true)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(d.timing.sleep):
+		}
+		if d.sleepLock != nil {
+			d.sleepLock.Close()
+			d.sleepLock = nil
+		}
+		return
+	}
+	if d.sleepLock == nil {
+		var err error
+		if d.sleepLock, err = d.system.delaySleep(context.Background()); err != nil {
+			d.sleepLock = nil
+			log.Printf("Home Assistant won't be told about sleep: %v", err)
+		}
+	}
+}
+
+func (d *daemon) setAsleep(asleep bool) {
+	d.relink(byeSleep, websocket.StatusNormalClosure, func() error {
+		d.asleep = asleep
+		return nil
+	})
+}
+
+// scheduleShutdown calls check right before scheduling. An earlier pending power-off stays.
+func (d *daemon) scheduleShutdown(ctx context.Context, check func() error) error {
+	if err := d.scheduling.acquire(ctx); err != nil {
+		return err
+	}
+	defer d.scheduling.release()
+	pending, err := d.system.scheduled(ctx)
+	if err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	delay := time.Duration(d.config.ShutdownDelaySeconds) * time.Second
+	d.mu.Unlock()
+	// Whole seconds, rounded up, so that the reported time is the exact one.
+	at := timestamp(time.Now().Add(delay + time.Second - 1))
+	if !pending.IsZero() && !pending.After(at) {
+		return nil
+	}
+	if err := d.system.schedule(ctx, at); err != nil {
+		return err
+	}
+	log.Printf("power-off scheduled for %s by Home Assistant", at.Format(time.RFC3339))
+	return nil
+}
+
+func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
+	if err := d.scheduling.acquire(ctx); err != nil {
+		return err
+	}
+	defer d.scheduling.release()
+	// Cancelling blindly would also drop a scheduled reboot.
+	pending, err := d.system.scheduled(ctx)
+	if err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if pending.IsZero() {
+		return nil
+	}
+	if err := d.system.cancel(ctx); err != nil {
+		return err
+	}
+	log.Print("power-off cancelled")
+	return nil
 }
