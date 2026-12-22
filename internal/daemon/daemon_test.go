@@ -544,3 +544,15 @@ func TestEvents(t *testing.T) {
 		t.Errorf("after scheduling: %+v", s)
 	}
 }
+
+func TestInterfaceWithoutHardwareAddressIsSkipped(t *testing.T) {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range interfaces {
+		if info := describeInterface(iface.Name); (info == nil) != (len(iface.HardwareAddr) == 0) {
+			t.Errorf("%s with hardware address %q: got %+v", iface.Name, iface.HardwareAddr, info)
+		}
+	}
+}

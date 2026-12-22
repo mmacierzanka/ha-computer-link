@@ -14,10 +14,11 @@ type networkInfo struct {
 	WakeOnLAN string `json:"wake_on_lan"`
 }
 
-// describeInterface returns nil when the interface doesn't exist.
+// describeInterface returns nil when the interface doesn't exist or has no
+// hardware address, like a VPN tunnel: it can't be woken up.
 func describeInterface(name string) *networkInfo {
 	iface, err := net.InterfaceByName(name)
-	if err != nil {
+	if err != nil || len(iface.HardwareAddr) == 0 {
 		return nil
 	}
 	info := &networkInfo{Interface: name, MAC: iface.HardwareAddr.String(), Type: "other", WakeOnLAN: "unknown"}
