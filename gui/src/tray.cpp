@@ -155,7 +155,7 @@ void Tray::updateQuestion()
     const bool stopped = service.activeState == u"inactive" || service.activeState == u"failed";
     const QDateTime at = m_client->shutdownAt();
     QString text;
-    if (at.isValid() && !stopped)
+    if (at.isValid() && m_client->isConnected())
         text = tr("The service stays on. This computer will still shut down at %1, unless you also disable the "
                   "service. The notification about it will disappear.")
                    .arg(Texts::shutdownTime(at));

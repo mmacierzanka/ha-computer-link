@@ -86,6 +86,8 @@ private Q_SLOTS:
 
     void init()
     {
+        while (const QMessageBox *left = messageBox()) // by a test that failed
+            delete left;
         m_daemon.reset(); // removes its socket, so it has to go first
         m_daemon = std::make_unique<FakeDaemon>(socketPath());
         m_daemon->responses = {{u"GET /v1/settings"_s, {200, Settings}}, {u"DELETE /v1/shutdown"_s, {204, {}}}};
@@ -411,10 +413,13 @@ private Q_SLOTS:
         m_systemd->setUnit(u"failed"_s, u"enabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"isn't running now"_s));
         QVERIFY(messageBox()->checkBox()->isEnabled());
-        m_daemon->setStatus(pending(60)); // logind counts down without the service too
-        QTRY_VERIFY(shows(messageBox(), u"will still shut down"_s));
-        QVERIFY(!shows(messageBox(), u"stays on"_s));
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->stop(); // logind counts down without the service too
+        QTRY_VERIFY(!shows(messageBox(), u"stays on"_s));
+        QVERIFY(shows(messageBox(), u"will still shut down"_s));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        m_daemon->start();
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         QTRY_VERIFY(shows(messageBox(), u"The service is disabled"_s));
         QVERIFY(!messageBox()->checkBox()->isEnabled());
