@@ -36,7 +36,6 @@ jobs:
           /usr/share/applications/io.github.mmacierzanka.ha-pc-agent.desktop
           /usr/share/icons/hicolor/scalable/apps/io.github.mmacierzanka.ha-pc-agent.svg
           /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-pc-agent-offline-symbolic.svg
-          /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-pc-agent-pending-symbolic.svg
           /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-pc-agent-symbolic.svg
           /usr/share/knotifications6/ha-pc-agent.notifyrc
           /usr/share/polkit-1/actions/io.github.mmacierzanka.ha-pc-agent.policy

@@ -28,6 +28,10 @@ public:
     static QString token(const QJsonObject &status);
     static QString shutdownTime(const QDateTime &at);
     static QString countdown(const QDateTime &at, const QDateTime &now);
+    // Seconds up to the longest delay in the settings, minutes above.
+    static QString shutdownNotice(const QDateTime &at, qint64 seconds);
+    // Up to three characters for the tray icon.
+    static QString shortCountdown(qint64 seconds);
     // For the `code` of an API error, `message` is used for codes unknown here.
     static QString error(const QString &code, const QString &message);
     // For a failed API request: its status and body.

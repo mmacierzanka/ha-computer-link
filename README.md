@@ -5,7 +5,7 @@ Turn your Linux PC off from Home Assistant, with a countdown you can see and can
 > **Status:** early development. See [Installation](docs/install.md).
 
 - **Delayed shutdown:** Home Assistant asks, the PC counts down (15 seconds by default) and powers off.
-- **Desktop notification** with a Cancel button, a tray icon and a settings window.
+- **Desktop notification** with a Cancel button, a tray icon that shows the countdown, and a settings window.
 - **Local only:** Home Assistant talks to the PC over HTTP or HTTPS with a token. The PC never connects to Home Assistant, and no MQTT is needed.
 - **Works without a logged-in user**, because the agent is a system service.
 

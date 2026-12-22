@@ -128,6 +128,22 @@ QString Texts::countdown(const QDateTime &at, const QDateTime &now)
     return tr("At %1, in %2 h %3 min").arg(shutdownTime(at)).arg(seconds / (60 * 60)).arg(seconds / 60 % 60);
 }
 
+QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds)
+{
+    if (seconds <= 600)
+        return tr("Shutdown at %1, in %2 s").arg(shutdownTime(at)).arg(seconds);
+    return tr("Shutdown at %1, in %2 min").arg(shutdownTime(at)).arg(qRound64(seconds / 60.0));
+}
+
+QString Texts::shortCountdown(qint64 seconds)
+{
+    if (seconds < 100)
+        return QString::number(seconds);
+    // Rounded, because "1m" followed by "99" would look like more time.
+    const qint64 minutes = qRound64(seconds / 60.0);
+    return minutes < 100 ? tr("%1m").arg(minutes) : tr("%1h").arg(qRound64(minutes / 60.0));
+}
+
 QString Texts::error(const QString &code, const QString &message)
 {
     const QString readable = tr("The ha-pc-agent account must be able to read it. Recommended directory: %1")

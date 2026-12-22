@@ -137,7 +137,10 @@ private:
             m_held = socket;
             return;
         }
-        answer(socket, responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"}));
+        const Response response =
+            responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"});
+        if (response.status) // else it hangs
+            answer(socket, response);
     }
 
     static void answer(QLocalSocket *socket, const Response &response)
@@ -303,7 +306,13 @@ public:
         if (message.member() == u"GetCapabilities") {
             connection.send(message.createReply(QStringList{u"actions"_s, u"body"_s, u"persistence"_s}));
         } else if (message.member() == u"Notify") {
-            const uint id = ++shown;
+            // Like Plasma, show a notification that is no longer there again.
+            const uint replaced = arguments[1].toUInt();
+            if (visible.contains(replaced))
+                ++updated;
+            else
+                ++shown;
+            const uint id = replaced ? replaced : shown;
             visible[id] = {arguments[3].toString(), arguments[4].toString(), arguments[5].toStringList(),
                            qdbus_cast<QVariantMap>(arguments[6])};
             connection.send(message.createReply(id));
@@ -318,6 +327,7 @@ public:
 
     QMap<uint, Notification> visible;
     uint shown = 0; // how many there have been so far
+    uint updated = 0; // how many times one of them changed in place
 
 private:
     inline static const QString Path = u"/org/freedesktop/Notifications"_s;

@@ -110,6 +110,8 @@ private Q_SLOTS:
         m_systemd->hold = false;
         m_notifications->visible.clear();
         m_notifications->shown = 0;
+        m_notifications->updated = 0;
+        qunsetenv("XDG_CURRENT_DESKTOP");
         journal.clear();
     }
 
@@ -270,9 +272,129 @@ private Q_SLOTS:
         client.connectToAgent();
         QTRY_COMPARE(m_notifications->visible.size(), 1);
         m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
-        QTRY_COMPARE(journal, QStringList{u"DELETE /v1/shutdown"_s});
+        QTRY_VERIFY(journal.contains(u"DELETE /v1/shutdown"));
         QTest::qWait(100);
         QVERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void notificationTellsTheDelay_data()
+    {
+        QTest::addColumn<int>("phase"); // milliseconds since the last whole second
+        QTest::addColumn<int>("seconds");
+        QTest::addColumn<int>("setting");
+        QTest::addColumn<QString>("text");
+        // The daemon rounds up, so between 60 and 61 seconds are left, less the time until the tray knows.
+        QTest::newRow("from Home Assistant") << 10 << 61 << 60 << u", in 60 s"_s;
+        QTest::newRow("from Home Assistant, later in the second") << 900 << 61 << 60 << u", in 60 s"_s;
+        QTest::newRow("from Home Assistant, late") << 100 << 60 << 60 << u", in 60 s"_s;
+        QTest::newRow("another delay") << 100 << 300 << 60 << u", in 300 s"_s;
+        QTest::newRow("no settings") << 100 << 30 << 0 << u", in 30 s"_s;
+        QTest::newRow("long") << 100 << 3600 << 60 << u", in 60 min"_s;
+        QTest::newRow("just passed") << 700 << 0 << 60 << u", in 0 s"_s;
+    }
+
+    void notificationTellsTheDelay()
+    {
+        QFETCH(const int, phase);
+        QFETCH(const int, seconds);
+        QFETCH(const int, setting);
+        QFETCH(const QString, text);
+        if (setting)
+            m_daemon->responses[u"GET /v1/settings"_s] = {
+                200, "{\"shutdown_delay_seconds\":" + QByteArray::number(setting) + "}"};
+        else
+            m_daemon->responses.remove(u"GET /v1/settings"_s);
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait((1000 + phase - QTime::currentTime().msec()) % 1000);
+        m_daemon->setStatus(pending(seconds));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        const QString shown = m_notifications->visible.first().text;
+        QVERIFY2(shown.endsWith(text), qPrintable(shown));
+
+        // Only another time changes it.
+        QTest::qWait(2050 - QTime::currentTime().msec());
+        QCOMPARE(m_notifications->shown, 1U);
+        QCOMPARE(m_notifications->updated, 0U);
+        m_daemon->setStatus(pending(20));
+        QTRY_COMPARE(m_notifications->shown, 2U);
+        QVERIFY(m_notifications->visible.first().text.endsWith(u", in 20 s"));
+    }
+
+    void notificationDoesNotWaitForSettings()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s] = {0, {}};
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+
+        // Cancelled and ordered again for the same time, before the settings are known.
+        const QJsonObject shutdown = pending(30);
+        const QJsonObject none{{u"shutdown"_s, QJsonValue::Null}};
+        for (const QJsonObject &status : {shutdown, none, shutdown}) {
+            m_daemon->setStatus(status);
+            QTRY_COMPARE(client.shutdownAt().isValid(), status == shutdown);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(m_notifications->shown, 1U, 2s);
+        QTest::qWait(300);
+        QCOMPARE(m_notifications->shown, 1U);
+        m_daemon->setStatus(none);
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void notificationCountsDownInPlasma()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "test:KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        const auto ends = [this](const QString &text) {
+            return m_notifications->visible.size() == 1 && m_notifications->visible.first().text.endsWith(text);
+        };
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(1000 - QTime::currentTime().msec()); // the daemon gives whole seconds
+        m_daemon->setStatus(pending(16));
+        QTRY_VERIFY(ends(u", in 15 s"_s));
+        QTRY_VERIFY(ends(u", in 14 s"_s));
+        QTRY_VERIFY(ends(u", in 13 s"_s));
+        QCOMPARE(m_notifications->shown, 1U);
+
+        // Without the service nobody knows whether it still counts down.
+        m_daemon->drop();
+        QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
+        QTRY_VERIFY(ends(u" s"_s));
+        QCOMPARE(m_notifications->shown, 1U);
+
+        // Another time counts down from the start. An unchanged text isn't sent again.
+        m_daemon->setStatus(pending(3600));
+        QTRY_VERIFY(ends(u", in 60 min"_s));
+        const uint updated = m_notifications->updated;
+        QTest::qWait(1500);
+        QCOMPARE(m_notifications->updated, updated);
+        QCOMPARE(m_notifications->shown, 2U);
+
+        // Once closed by the user, it stays closed.
+        m_daemon->setStatus(pending(30));
+        QTRY_COMPARE(m_notifications->shown, 3U);
+        QTRY_VERIFY(m_notifications->updated > updated);
+        m_notifications->close(m_notifications->visible.firstKey(), 2);
+        QTest::qWait(2200);
+        QVERIFY(m_notifications->visible.isEmpty());
+        QCOMPARE(m_notifications->shown, 3U);
+
+        // The service is lost before the notification appears.
+        m_daemon->responses[u"GET /v1/settings"_s] = {0, {}};
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+        m_daemon->stop();
+        QTRY_COMPARE(m_notifications->shown, 4U);
+        QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
     }
 
     void failedCancelIsReported()
@@ -308,13 +430,46 @@ private Q_SLOTS:
         QVERIFY(!cancel->isEnabled());
 
         m_daemon->setStatus(pending(60));
-        QTRY_VERIFY(icon->toolTip().contains(u"Shutting down at"));
-        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-pending-symbolic"));
+        QTRY_VERIFY(icon->toolTip().contains(u"Shutting down"));
         QVERIFY(cancel->isEnabled());
 
         m_daemon->drop();
         QTRY_VERIFY(icon->toolTip().contains(u"not running"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
+    }
+
+    void trayCountsDown()
+    {
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        // Whether the ring is still there, half of the way from 12 o'clock to 3 and to 9 o'clock.
+        const auto ring = [icon] {
+            const QImage image = icon->icon().pixmap(64, 64).toImage();
+            return std::pair(qAlpha(image.pixel(50, 13)) == 255, qAlpha(image.pixel(13, 13)) == 255);
+        };
+        client.connectToAgent();
+        QTest::qWait(1050 - QTime::currentTime().msec()); // the daemon gives whole seconds, so 6.95 s are left
+        m_daemon->setStatus(pending(7));
+        QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"_s));
+        QCOMPARE(ring(), std::pair(true, true));
+        QTRY_VERIFY(icon->toolTip().endsWith(u"in 5 s"));
+        QCOMPARE(ring(), std::pair(false, true));
+
+        // A reconnect goes on where it was.
+        m_daemon->drop();
+        QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
+        QTRY_VERIFY(icon->icon().name().isEmpty());
+        QCOMPARE(ring(), std::pair(false, true));
+        QTRY_VERIFY_WITH_TIMEOUT(icon->toolTip().endsWith(u"in 0 s"), 7s);
+        QCOMPARE(ring(), std::pair(false, false));
+
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        QTest::qWait(1100);
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
     }
 
     // Quitting
@@ -363,9 +518,11 @@ private Q_SLOTS:
         quitAction(tray)->trigger();
         QMessageBox *question = messageBox();
         QVERIFY(shows(question, Texts::shutdownTime(app.client.shutdownAt())));
+        QTRY_COMPARE(m_notifications->shown, 1U);
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         QTRY_VERIFY(shows(question, u"you won't see a notification"_s));
         question->checkBox()->click();
+        journal.clear(); // of the settings read for the notification
         m_daemon->hold = true;
         QVERIFY(!quits([&] { button(question, u"Quit"_s)->click(); }, 300ms));
 
@@ -594,6 +751,12 @@ private Q_SLOTS:
         QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
         QVERIFY(Texts::countdown(now.addSecs(7260), now).endsWith(u"in 2 h 1 min"));
         QVERIFY(Texts::countdown(now.addSecs(-1), now).endsWith(u"in 0 s"));
+
+        QCOMPARE(Texts::shortCountdown(99), u"99"_s);
+        QCOMPARE(Texts::shortCountdown(100), u"2m"_s);
+        QCOMPARE(Texts::shortCountdown(300), u"5m"_s);
+        QCOMPARE(Texts::shortCountdown(5969), u"99m"_s);
+        QCOMPARE(Texts::shortCountdown(5970), u"2h"_s);
 
         const auto wake = [](const QString &type, const QString &state) {
             return Texts::wakeOnLan({{u"network"_s, QJsonObject{{u"type"_s, type}, {u"wake_on_lan"_s, state}}}});
