@@ -2,6 +2,7 @@
 
 #include "texts.h"
 
+#include <QDeadlineTimer>
 #include <QDialog>
 #include <QPointer>
 
@@ -12,6 +13,7 @@ class QLineEdit;
 class QPushButton;
 class QScrollArea;
 class QSpinBox;
+class QTabWidget;
 
 class SettingsWindow : public QDialog
 {
@@ -31,7 +33,9 @@ protected:
 
 private:
     enum class MessageKind { Information, Warning };
+    enum Tab { General, Power };
 
+    QScrollArea *createTab(const QList<QWidget *> &sections);
     QWidget *createServiceSection();
     QWidget *createHomeAssistantSection();
     QWidget *createShutdownSection();
@@ -42,6 +46,7 @@ private:
     void updateTimes();
     void updateButtons();
     void focusNextStep();
+    void showField(const QString &errorCode);
     void growToFit();
 
     void showMessage(MessageKind kind, const QString &text);
@@ -67,6 +72,7 @@ private:
     ServiceAction m_action = ServiceAction::None;
     QJsonObject m_settings;
     bool m_wasConnected = false;
+    QDeadlineTimer m_tabChoice; // until then the window may still choose the tab by itself
     bool m_waiting = false;
     int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
@@ -74,7 +80,8 @@ private:
     bool m_tokenFocused = false;
     QTimer m_clock;
 
-    QScrollArea *m_scroll;
+    QTabWidget *m_tabs;
+    QList<QScrollArea *> m_scrolls; // one in each tab
     QLabel *m_serviceState;
     QPushButton *m_serviceButton;
     QLabel *m_lastContact;

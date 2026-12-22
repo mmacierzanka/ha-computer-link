@@ -19,8 +19,11 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QStyle>
+#include <QTabBar>
+#include <QTabWidget>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -84,26 +87,23 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    // Scrolls on small screens, while the message and the buttons stay visible.
-    auto *sections = new QWidget;
-    auto *sectionsLayout = new QVBoxLayout(sections);
-    sectionsLayout->setContentsMargins({});
-    sectionsLayout->addWidget(createServiceSection());
-    sectionsLayout->addWidget(createHomeAssistantSection());
-    sectionsLayout->addWidget(createShutdownSection());
-    sectionsLayout->addWidget(createWakeOnLanSection());
-    sectionsLayout->addWidget(createHttpsSection());
-    sectionsLayout->addStretch();
-    m_scroll = new QScrollArea;
-    m_scroll->setFrameShape(QFrame::NoFrame);
-    m_scroll->setFocusPolicy(Qt::NoFocus);
-    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_scroll->setWidgetResizable(true);
-    m_scroll->setWidget(sections);
-    sections->installEventFilter(this);
+    m_tabs = new QTabWidget;
+    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection(), createHttpsSection()}),
+                 createTab({createShutdownSection(), createWakeOnLanSection()})};
+    m_tabs->addTab(m_scrolls[General], tr("&General"));
+    m_tabs->addTab(m_scrolls[Power], tr("&Power"));
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
+        m_tabChoice.setRemainingTime(0);
+        m_tabs->tabBar()->setFocus(); // Qt would choose the first button, which disables the service
+        focusNextStep();
+    });
+    // The tab widget handles these keys only while the focus is inside it.
+    for (const auto key : {QKeySequence::NextChild, QKeySequence::PreviousChild})
+        connect(new QShortcut(key, this), &QShortcut::activated, this,
+                [this] { m_tabs->setCurrentIndex(m_tabs->currentIndex() == General ? Power : General); });
 
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(m_scroll, 1);
+    layout->addWidget(m_tabs, 1);
     layout->addWidget(m_messageArea);
     layout->addWidget(buttons);
     m_apply->setDefault(true); // works only once the button is in the window
@@ -115,7 +115,28 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 
     clearMessage();
     updateState();
-    resize(600, sections->sizeHint().height() + 80);
+    resize(600, m_scrolls[General]->widget()->sizeHint().height() + 80);
+}
+
+// Scrolls on small screens, while the tabs, the message and the buttons stay visible.
+QScrollArea *SettingsWindow::createTab(const QList<QWidget *> &sections)
+{
+    auto *content = new QWidget;
+    auto *layout = new QVBoxLayout(content);
+    for (QWidget *section : sections)
+        layout->addWidget(section);
+    layout->addStretch();
+    content->installEventFilter(this);
+    auto *scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setFocusPolicy(Qt::NoFocus);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(content);
+    // Lets the background of the tab through.
+    scroll->viewport()->setAutoFillBackground(false);
+    content->setAutoFillBackground(false);
+    return scroll;
 }
 
 QWidget *SettingsWindow::createServiceSection()
@@ -223,6 +244,8 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_clock.start();
     if (event->spontaneous())
         return;
+    m_tabs->setCurrentIndex(General);
+    m_tabChoice.setRemainingTime(1000);
     // Unsaved changes from the last time are dropped.
     fillFields(m_settings, false);
     clearMessage();
@@ -257,11 +280,17 @@ bool SettingsWindow::eventFilter(QObject *watched, QEvent *event)
 // Makes room for text that got longer, as far as the screen allows. Leaves the size chosen by the user alone otherwise.
 void SettingsWindow::growToFit()
 {
-    const QWidget *viewport = m_scroll->viewport();
-    setMinimumWidth(m_scroll->widget()->minimumSizeHint().width() + m_scroll->verticalScrollBar()->sizeHint().width()
-                    + width() - m_scroll->width());
-    const int needed =
-        m_scroll->widget()->layout()->totalHeightForWidth(viewport->width()) + height() - viewport->height();
+    // Only the visible tab has its final size, but the other one gets the same.
+    const QScrollArea *current = m_scrolls[m_tabs->currentIndex()];
+    const QWidget *viewport = current->viewport();
+    int contentWidth = 0;
+    int contentHeight = 0;
+    for (const QScrollArea *scroll : std::as_const(m_scrolls)) {
+        contentWidth = qMax(contentWidth, scroll->widget()->minimumSizeHint().width());
+        contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(viewport->width()));
+    }
+    setMinimumWidth(contentWidth + current->verticalScrollBar()->sizeHint().width() + width() - current->width());
+    const int needed = contentHeight + height() - viewport->height();
     if (needed > m_neededHeight && height() >= m_neededHeight) {
         const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());
         resize(width(), qMax(height(), qMin(needed, available)));
@@ -302,6 +331,14 @@ void SettingsWindow::updateState()
 
     updateTimes();
     updateButtons();
+    // When the application has just started, the first status comes after the window has opened.
+    if (!m_tabChoice.hasExpired() && (connected || m_client->shutdownAt().isValid())) {
+        m_tabChoice.setRemainingTime(0);
+        if (m_client->shutdownAt().isValid()) {
+            m_tabs->setCurrentIndex(Power);
+            m_close->setFocus();
+        }
+    }
     focusNextStep();
 }
 
@@ -335,7 +372,7 @@ void SettingsWindow::updateButtons()
 
 void SettingsWindow::focusNextStep()
 {
-    if (m_waiting)
+    if (m_waiting || m_tabs->currentIndex() != General)
         return;
     if (m_action == ServiceAction::Enable) {
         if (!m_enableFocused)
@@ -346,6 +383,23 @@ void SettingsWindow::focusNextStep()
         m_newToken->setFocus();
         showMessage(MessageKind::Information, tr("Next step: create a token and enter it in Home Assistant."));
     }
+}
+
+// Brings up the rejected field when it is in the other tab.
+void SettingsWindow::showField(const QString &errorCode)
+{
+    QWidget *field = nullptr;
+    if (errorCode == u"invalid_delay")
+        field = m_delay;
+    else if (errorCode == u"key_unreadable")
+        field = m_key;
+    else if (errorCode.startsWith(u"certificate_") || errorCode == u"key_mismatch")
+        field = m_certificate;
+    if (!field || field->isVisible())
+        return;
+    m_tabs->setCurrentIndex(field == m_delay ? Power : General);
+    field->setFocus();
+    m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(field);
 }
 
 void SettingsWindow::showMessage(MessageKind kind, const QString &text)
@@ -383,7 +437,7 @@ void SettingsWindow::finishWaiting()
     m_waiting = false;
     clearMessage();
     updateButtons();
-    if (m_focusBefore)
+    if (m_focusBefore && m_focusBefore->isVisible())
         m_focusBefore->setFocus();
     updateState();
 }
@@ -539,6 +593,7 @@ void SettingsWindow::applyChanges()
             fillFields(reply.body, false);
         finishWaiting();
         if (!reply.ok()) {
+            showField(reply.body[u"error"][u"code"].toString());
             showMessage(reply.status == 403 ? MessageKind::Information : MessageKind::Warning,
                         Texts::requestError(reply.status, reply.body));
             return;
