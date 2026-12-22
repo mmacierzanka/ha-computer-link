@@ -88,9 +88,9 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 - *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result. Any other open reauthentication of that entry ends at once.
 - *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. It must take effect only once, even if both run it at the same moment. If the flow is removed before, the key is dropped.
 
-**Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself. **Add integration** whose code expired or became invalid stays open instead until the browser returns, so that the user sees the reason.
+**Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself. **Add integration** whose code expired or became invalid stays open instead, so that a browser whose connection survived can still show the reason.
 
-If the browser was offline when the integration finished the flow itself, Home Assistant's page shows "Invalid flow specified" instead of the result once it is back, even after a successful pairing. The integration can't change that.
+A browser that was offline meanwhile may not show the result once it is back, even after a successful pairing. If its connection to Home Assistant survived, the page shows "Invalid flow specified" when the integration has already finished the flow. If the page had to reconnect, it keeps showing the old code, also in **Add integration**. The integration can't change that.
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
