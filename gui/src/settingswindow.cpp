@@ -233,7 +233,8 @@ QWidget *SettingsWindow::createHttpsSection()
 void SettingsWindow::present()
 {
     setWindowState(windowState() & ~Qt::WindowMinimized);
-    show();
+    if (!isVisible()) // Qt 6.8 would send another show event to an open window, which resets the fields and the tab
+        show();
     raise();
     activateWindow();
 }

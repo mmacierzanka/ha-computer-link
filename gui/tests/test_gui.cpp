@@ -662,11 +662,15 @@ private Q_SLOTS:
         QTRY_VERIFY(app.client.isConnected());
         QCOMPARE(currentTab(&app.window), u"General"_s);
 
-        // An open window stays where it is.
+        // An open window stays where it is and keeps the changes.
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        delay->setValue(45);
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(app.client.shutdownAt().isValid());
         app.window.present();
         QCOMPARE(currentTab(&app.window), u"General"_s);
+        QCOMPARE(delay->value(), 45);
 
         app.window.close();
         app.window.present();
