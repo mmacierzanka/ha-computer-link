@@ -7,7 +7,8 @@ pkgrel=1
 arch=(x86_64)
 url=https://github.com/mmacierzanka/ha-pc-agent
 license=(MIT)
-makedepends=(git go cmake extra-cmake-modules qt6-base knotifications)
+options=(!debug)
+makedepends=(git go cmake qt6-base qt6-svg knotifications)
 # Builds the last commit of the local checkout. For a release (updpkgsums fills in the checksum):
 # source=("$url/archive/v$pkgver/$pkgbase-$pkgver.tar.gz")
 source=("$pkgbase-$pkgver::git+file://$startdir/../..#commit=$(git -C "$startdir" rev-parse HEAD)")
@@ -32,7 +33,7 @@ package_ha-pc-agent() {
 
 package_ha-pc-agent-tray() {
   pkgdesc="Tray icon, notification and settings window for ha-pc-agent"
-  depends=(ha-pc-agent qt6-base knotifications hicolor-icon-theme)
+  depends=(ha-pc-agent qt6-base qt6-svg knotifications hicolor-icon-theme)
   cd "$pkgbase-$pkgver"
   make install-gui DESTDIR="$pkgdir" PREFIX=/usr
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
