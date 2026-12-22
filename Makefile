@@ -3,9 +3,7 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 
 BUILD := build
-SYSUSERS := $(wildcard packaging/systemd/*.conf)
-POLICIES := $(wildcard packaging/polkit/*.policy)
-RULES := $(wildcard packaging/polkit/*.rules)
+APP_ID := io.github.mmacierzanka.ha-pc-agent
 
 bindir := $(PREFIX)/bin
 unitdir := $(PREFIX)/lib/systemd/system
@@ -23,7 +21,7 @@ install: install-daemon install-gui
 uninstall: uninstall-daemon uninstall-gui
 
 build-daemon:
-	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-pc-agentd ./cmd/ha-pc-agentd
+	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-pc-agentd ./cmd/ha-pc-agentd
 
 test-daemon:
 	go test ./...
@@ -38,15 +36,13 @@ install-daemon:
 	install -d "$(DESTDIR)$(unitdir)"
 	sed 's|/usr/bin/ha-pc-agentd|$(bindir)/ha-pc-agentd|' packaging/systemd/ha-pc-agentd.service > "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
 	chmod 644 "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
-	install -Dm644 -t "$(DESTDIR)$(sysusersdir)" $(SYSUSERS)
-	install -Dm644 -t "$(DESTDIR)$(actionsdir)" $(POLICIES)
-	install -Dm644 -t "$(DESTDIR)$(rulesdir)" $(RULES)
+	install -Dm644 packaging/systemd/ha-pc-agent.sysusers "$(DESTDIR)$(sysusersdir)/ha-pc-agent.conf"
+	install -Dm644 -t "$(DESTDIR)$(actionsdir)" packaging/polkit/$(APP_ID).policy
+	install -Dm644 -t "$(DESTDIR)$(rulesdir)" packaging/polkit/ha-pc-agent.rules
 
 uninstall-daemon:
 	rm -f "$(DESTDIR)$(bindir)/ha-pc-agentd" "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
-	rm -f $(foreach f,$(notdir $(SYSUSERS)),"$(DESTDIR)$(sysusersdir)/$(f)")
-	rm -f $(foreach f,$(notdir $(POLICIES)),"$(DESTDIR)$(actionsdir)/$(f)")
-	rm -f $(foreach f,$(notdir $(RULES)),"$(DESTDIR)$(rulesdir)/$(f)")
+	rm -f "$(DESTDIR)$(sysusersdir)/ha-pc-agent.conf" "$(DESTDIR)$(actionsdir)/$(APP_ID).policy" "$(DESTDIR)$(rulesdir)/ha-pc-agent.rules"
 
 # Without /etc, autostart would land in /usr/local/etc, which desktops don't read.
 build-gui:
