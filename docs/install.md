@@ -128,6 +128,8 @@ sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X PATCH http://localhost/v1
   -d '{"https": {"enabled": true, "cert_file": "/etc/ha-pc-agent/tls/fullchain.pem", "key_file": "/etc/ha-pc-agent/tls/privkey.pem"}}'
 ```
 
+Finally turn HTTPS on for this computer in Home Assistant too.
+
 After renewing the certificate, run the second `install` command again, for example from your ACME client's deploy hook. The service picks up the new files by itself. If the certificate is broken or expired, the port stays closed instead of falling back to HTTP.
 
 ## Changing the port
