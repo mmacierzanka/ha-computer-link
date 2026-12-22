@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStyle>
 
@@ -114,7 +115,6 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 
     clearMessage();
     updateState();
-    setMinimumWidth(sections->minimumSizeHint().width() + 40);
     resize(600, sections->sizeHint().height() + 80);
 }
 
@@ -147,7 +147,7 @@ QWidget *SettingsWindow::createShutdownSection()
 {
     auto *section = new QGroupBox(tr("Shutdown"));
     m_pending = createValueLabel();
-    m_cancel = new QPushButton(tr("&Cancel shutdown"));
+    m_cancel = new QPushButton(tr("Cancel s&hutdown"));
     connect(m_cancel, &QPushButton::clicked, this, &SettingsWindow::cancelShutdown);
     m_delay = new QSpinBox;
     m_delay->setRange(5, 600);
@@ -229,6 +229,12 @@ void SettingsWindow::showEvent(QShowEvent *event)
     updateState();
 }
 
+void SettingsWindow::hideEvent(QHideEvent *event)
+{
+    QDialog::hideEvent(event);
+    m_clock.stop();
+}
+
 bool SettingsWindow::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
@@ -248,6 +254,8 @@ bool SettingsWindow::eventFilter(QObject *watched, QEvent *event)
 void SettingsWindow::growToFit()
 {
     const QWidget *viewport = m_scroll->viewport();
+    setMinimumWidth(m_scroll->widget()->minimumSizeHint().width() + m_scroll->verticalScrollBar()->sizeHint().width()
+                    + width() - m_scroll->width());
     const int needed =
         m_scroll->widget()->layout()->totalHeightForWidth(viewport->width()) + height() - viewport->height();
     if (needed > m_neededHeight && height() >= m_neededHeight) {
@@ -259,10 +267,8 @@ void SettingsWindow::growToFit()
 
 void SettingsWindow::updateState()
 {
-    if (!isVisible()) {
-        m_clock.stop();
+    if (!isVisible())
         return;
-    }
     const bool connected = m_client->isConnected();
     if (connected && !m_wasConnected)
         loadSettings();
@@ -327,9 +333,10 @@ void SettingsWindow::focusNextStep()
 {
     if (m_waiting)
         return;
-    if (m_action == ServiceAction::Enable && !m_enableFocused) {
+    if (m_action == ServiceAction::Enable) {
+        if (!m_enableFocused)
+            m_serviceButton->setFocus();
         m_enableFocused = true;
-        m_serviceButton->setFocus();
     } else if (m_client->isConnected() && !m_client->status()[u"token"][u"configured"].toBool() && !m_tokenFocused) {
         m_tokenFocused = true;
         m_newToken->setFocus();

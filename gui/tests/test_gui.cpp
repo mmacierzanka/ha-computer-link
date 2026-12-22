@@ -15,6 +15,7 @@
 #include <QMimeData>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -440,6 +441,41 @@ private Q_SLOTS:
         button(&app.window, u"New token…"_s)->click();
         QTRY_VERIFY(tokenDialog(app.window));
         checkTokenDialog(app.window);
+    }
+
+    void focusStaysWhereTheUserPutIt()
+    {
+        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_systemd->setUnit(u"active"_s, u"disabled"_s);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        delay->setFocus();
+        QSignalSpy changed(&app.client, &AgentClient::changed);
+        m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
+        QTRY_COMPARE(changed.count(), 1);
+        QVERIFY(delay->hasFocus());
+    }
+
+    void narrowWindowShowsEverything()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        QTRY_VERIFY(app.client.isConnected());
+        QTest::qWait(100);
+        app.window.resize(1, app.window.height());
+        const auto *scroll = app.window.findChild<QScrollArea *>();
+        QTest::qWait(100);
+        for (const QString &text : {u"Disable service"_s, u"New token…"_s, u"Cancel shutdown"_s, u"Copy"_s}) {
+            const QAbstractButton *candidate = button(&app.window, text);
+            QVERIFY(candidate->width() >= candidate->minimumSizeHint().width());
+            const int right = candidate->mapTo(scroll->viewport(), candidate->rect().topRight()).x();
+            QVERIFY2(right < scroll->viewport()->width(), qPrintable(text));
+        }
     }
 
     void refusedAuthorization()
