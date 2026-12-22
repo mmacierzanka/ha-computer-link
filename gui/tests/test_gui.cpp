@@ -91,6 +91,7 @@ private Q_SLOTS:
         m_daemon->responses = {{u"GET /v1/settings"_s, {200, Settings}}, {u"DELETE /v1/shutdown"_s, {204, {}}}};
         m_systemd->setUnit(u"active"_s, u"enabled"_s);
         m_systemd->refuse.clear();
+        m_systemd->hold = false;
         m_notifications->visible.clear();
         m_notifications->shown = 0;
         journal.clear();
