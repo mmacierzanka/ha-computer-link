@@ -97,8 +97,8 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
         m_tabs->tabBar()->setFocus(); // Qt would choose the first button, which disables the service
         focusNextStep();
     });
-    // The tab widget handles these keys only while the focus is inside it.
-    for (const auto key : {QKeySequence::NextChild, QKeySequence::PreviousChild})
+    // The tab widget handles these keys only while the focus is inside it. QKeySequence::NextChild lacks them in Plasma.
+    for (const auto key : {Qt::CTRL | Qt::Key_Tab, Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab})
         connect(new QShortcut(key, this), &QShortcut::activated, this,
                 [this] { m_tabs->setCurrentIndex(m_tabs->currentIndex() == General ? Power : General); });
 
