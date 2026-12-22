@@ -145,6 +145,7 @@ The agent appends `device_path` to the address entered by the user. It accepts o
   "version": "0.2.0",
   "hostname": "my-pc",
   "shutdown": { "at": "2026-12-22T20:15:30Z" },
+  "locked": false,
   "mac": "aa:bb:cc:dd:ee:ff"
 }
 ```
@@ -154,11 +155,15 @@ Always the complete state, sent right after connecting and whenever a field othe
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off scheduled in logind, also one scheduled outside the agent (`shutdown +5`). Scheduled reboots are not reported.
+- `locked`: whether the screen is locked. It covers the graphical sessions of users on this computer, also those in the background after switching users, but no remote ones:
+  - `true`: there is at least one and all of them are locked.
+  - `false`: at least one isn't locked, so `lock` has something to do.
+  - `null`: there is none, e.g. nobody is logged in, the login screen is shown, or only text terminals and remote sessions are open. A missing field, from an agent older than 0.4.0, means the same.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 
 Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
 
-**Clocks.** When `time` differs from Home Assistant's clock by more than 2 seconds, Home Assistant uses `shutdown.at` + (its own time − `time`), rounded to a second. It does so once for each new value of `shutdown.at`, so that the sensor doesn't flicker. Nothing else depends on equal clocks, except the validity of the certificate.
+**Clocks.** Home Assistant only looks at whether `shutdown` is `null`, not at the time in it. So nothing depends on equal clocks, except the validity of the certificate.
 
 ### `command` (from Home Assistant)
 
@@ -170,6 +175,7 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it
 
 - `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A scheduled reboot is replaced.
 - `cancel_shutdown`: cancels the pending power-off, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled reboot is left alone.
+- `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds. There is no action that unlocks, and there won't be one.
 
 The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it.
 
@@ -233,15 +239,28 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 
 | Entity | State | Action |
 |---|---|---|
-| Switch, named after the computer | on when connected with no pending shutdown, or while starting. Otherwise off when disconnected or during a countdown, unknown before that | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
-| Binary sensor **Connectivity** | on when connected, also during a countdown | – |
+| Sensor **State** | see below | – |
+| Switch, named after the computer | on when connected with no pending shutdown, also when locked, or while starting. Otherwise off when disconnected or during a countdown, unknown before that | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
 | Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
 | Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
-| Sensor **Scheduled shutdown** | `shutdown.at`, unknown when there is none or when disconnected | – |
+| Button **Lock** | available only when connected and `locked` is `false` | `lock` |
 
-All but **Cancel shutdown** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
+All but **Cancel shutdown** and **Lock** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
 
-**Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. The other entities keep showing the actual state, and turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
+**State** has one of these values, the first that applies. Until one does, after the entry has been set up, it is unknown.
+
+| Value | When |
+|---|---|
+| `shutting_down` | connected, during a countdown |
+| `locked` | connected, `locked` is `true` |
+| `on` | connected |
+| `starting` | no connection, while starting |
+| `asleep` | disconnected by a `bye` with `sleep`, until the next `status` or `starting`. Not stored, so after a restart of Home Assistant it is `off` |
+| `off` | disconnected |
+
+More values may be added later.
+
+**Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. Turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
 
 An entry without a key (after `unpaired`) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it. When that code expires or becomes invalid, it returns to the form instead of aborting: the end of the flow would also remove the request from the user's sight.
 
@@ -264,13 +283,16 @@ The integration has to take care of these, all true for Home Assistant 2026.10:
 - **Build with cgo.** Without it Go doesn't resolve `.local` names through Avahi, and `homeassistant.local` is the default address of Home Assistant.
 - Go reads the system's CA list once per process, so a newly added CA works after a restart of the service.
 - `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
+- The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
+- Locking needs a desktop that locks on the `Lock` signal of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed` or `locked` stays `false`.
 - No failure of the connection stops the service or affects the local API.
 
 ## Security
 
-- With `http://` anyone who can read the traffic can take over the code or the key, and anyone who can change it can shut down the computer. The settings window warns about it before pairing and as long as such an address is used.
+- With `http://` anyone who can read the traffic can take over the code or the key, and anyone who can change it can shut down or lock the computer. The settings window warns about it before pairing and as long as such an address is used.
 - Whoever has the key can pretend to be the computer, but can't log in to Home Assistant.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
+- logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both. The agent contains no code that unlocks.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
 
 ## Error codes
@@ -311,6 +333,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | `code` | Meaning |
 |---|---|
 | `blocked` | another program is blocking shutdown, e.g. a running system update |
+| `no_session` | `locked` is `null`: there is nothing to lock |
+| `lock_unconfirmed` | the desktop didn't confirm the lock within 5 seconds. The screen may be locked or not, so the text must not claim either |
 | `unknown_action` | the agent doesn't know the `action`: update it |
 | `internal` | anything else, e.g. logind is unavailable |
 
