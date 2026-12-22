@@ -63,7 +63,7 @@ void screenshot(QWidget *window, const QString &name)
     const QString directory = qEnvironmentVariable("SCREENSHOT_DIR");
     if (!directory.isEmpty()) {
         QTest::qWait(100); // let the layout settle
-        QVERIFY(window->grab().save(directory + u'/' + name + u".png"));
+        QVERIFY(window->grab().save(directory + u'/' + name + u".png"_s));
     }
 }
 }
