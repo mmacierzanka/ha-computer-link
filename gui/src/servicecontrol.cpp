@@ -20,7 +20,7 @@ const QString Systemd = u"org.freedesktop.systemd1"_s;
 const QString ManagerPath = u"/org/freedesktop/systemd1"_s;
 const QString Manager = u"org.freedesktop.systemd1.Manager"_s;
 const QString Properties = u"org.freedesktop.DBus.Properties"_s;
-const QString Unit = u"ha-pc-agentd.service"_s;
+const QString Unit = u"ha-computer-linkd.service"_s;
 
 void call(QObject *context, const QString &path, const QString &interface, const QString &method,
           const QVariantList &arguments, const std::function<void(const QDBusPendingCall &)> &done)

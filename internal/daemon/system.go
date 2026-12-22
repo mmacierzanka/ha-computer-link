@@ -19,7 +19,7 @@ const (
 	logindTimeout = 5 * time.Second
 
 	polkitAuthority = "org.freedesktop.PolicyKit1.Authority"
-	polkitAction    = "io.github.mmacierzanka.ha-pc-agent.configure"
+	polkitAction    = "io.github.mmacierzanka.ha-computer-link.configure"
 	allowUserPrompt = uint32(1)
 )
 

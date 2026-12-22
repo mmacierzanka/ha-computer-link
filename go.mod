@@ -1,4 +1,4 @@
-module github.com/mmacierzanka/ha-pc-agent
+module github.com/mmacierzanka/ha-computer-link
 
 go 1.24.0
 

@@ -1,4 +1,4 @@
-# HA PC Agent
+# HA Computer Link
 
 Turn your Linux PC off from Home Assistant, with a countdown you can see and cancel.
 
@@ -13,9 +13,9 @@ Turn your Linux PC off from Home Assistant, with a countdown you can see and can
 
 | Part | Description |
 |---|---|
-| `ha-pc-agentd` | the service with the [HTTP API](docs/api.md) |
-| `ha-pc-agent-tray` | tray icon and settings window |
-| `ha-pc-agent-integration` | the Home Assistant integration, in its own repository |
+| `ha-computer-linkd` | the service with the [HTTP API](docs/api.md) |
+| `ha-computer-link-tray` | tray icon and settings window |
+| `ha-computer-link-integration` | the Home Assistant integration, in its own repository |
 
 ## Requirements
 

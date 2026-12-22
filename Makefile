@@ -3,7 +3,7 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 
 BUILD := build
-APP_ID := io.github.mmacierzanka.ha-pc-agent
+APP_ID := io.github.mmacierzanka.ha-computer-link
 
 bindir := $(PREFIX)/bin
 unitdir := $(PREFIX)/lib/systemd/system
@@ -21,7 +21,7 @@ install: install-daemon install-gui
 uninstall: uninstall-daemon uninstall-gui
 
 build-daemon:
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-pc-agentd ./cmd/ha-pc-agentd
+	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-X main.version=$(VERSION)" -o $(BUILD)/ha-computer-linkd ./cmd/ha-computer-linkd
 
 test-daemon:
 	go test ./...
@@ -32,17 +32,17 @@ lint-daemon:
 
 # The install targets only copy what the build targets made, so that nothing is compiled as root.
 install-daemon:
-	install -Dm755 -t "$(DESTDIR)$(bindir)" $(BUILD)/ha-pc-agentd
+	install -Dm755 -t "$(DESTDIR)$(bindir)" $(BUILD)/ha-computer-linkd
 	install -d "$(DESTDIR)$(unitdir)"
-	sed 's|/usr/bin/ha-pc-agentd|$(bindir)/ha-pc-agentd|' packaging/systemd/ha-pc-agentd.service > "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
-	chmod 644 "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
-	install -Dm644 packaging/systemd/ha-pc-agent.sysusers "$(DESTDIR)$(sysusersdir)/ha-pc-agent.conf"
+	sed 's|/usr/bin/ha-computer-linkd|$(bindir)/ha-computer-linkd|' packaging/systemd/ha-computer-linkd.service > "$(DESTDIR)$(unitdir)/ha-computer-linkd.service"
+	chmod 644 "$(DESTDIR)$(unitdir)/ha-computer-linkd.service"
+	install -Dm644 packaging/systemd/ha-computer-link.sysusers "$(DESTDIR)$(sysusersdir)/ha-computer-link.conf"
 	install -Dm644 -t "$(DESTDIR)$(actionsdir)" packaging/polkit/$(APP_ID).policy
-	install -Dm644 -t "$(DESTDIR)$(rulesdir)" packaging/polkit/ha-pc-agent.rules
+	install -Dm644 -t "$(DESTDIR)$(rulesdir)" packaging/polkit/ha-computer-link.rules
 
 uninstall-daemon:
-	rm -f "$(DESTDIR)$(bindir)/ha-pc-agentd" "$(DESTDIR)$(unitdir)/ha-pc-agentd.service"
-	rm -f "$(DESTDIR)$(sysusersdir)/ha-pc-agent.conf" "$(DESTDIR)$(actionsdir)/$(APP_ID).policy" "$(DESTDIR)$(rulesdir)/ha-pc-agent.rules"
+	rm -f "$(DESTDIR)$(bindir)/ha-computer-linkd" "$(DESTDIR)$(unitdir)/ha-computer-linkd.service"
+	rm -f "$(DESTDIR)$(sysusersdir)/ha-computer-link.conf" "$(DESTDIR)$(actionsdir)/$(APP_ID).policy" "$(DESTDIR)$(rulesdir)/ha-computer-link.rules"
 
 # Without /etc, autostart would land in /usr/local/etc, which desktops don't read.
 build-gui:

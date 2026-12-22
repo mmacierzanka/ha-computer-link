@@ -1,19 +1,19 @@
 [Unit]
-Description=Home Assistant PC agent
-Documentation=https://github.com/mmacierzanka/ha-pc-agent
+Description=HA Computer Link
+Documentation=https://github.com/mmacierzanka/ha-computer-link
 After=dbus.service systemd-logind.service
 
 [Service]
-ExecStart=/usr/bin/ha-pc-agentd
-User=ha-pc-agent
+ExecStart=/usr/bin/ha-computer-linkd
+User=ha-computer-link
 Restart=on-failure
 RestartSec=5
 UMask=0077
 
 # The socket is open to every local user on purpose: the daemon checks who connects.
-RuntimeDirectory=ha-pc-agent
+RuntimeDirectory=ha-computer-link
 RuntimeDirectoryMode=0755
-StateDirectory=ha-pc-agent
+StateDirectory=ha-computer-link
 StateDirectoryMode=0700
 
 CapabilityBoundingSet=

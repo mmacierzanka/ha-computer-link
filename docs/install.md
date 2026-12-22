@@ -2,17 +2,17 @@
 
 Supported: Linux 6.5+ with systemd 257+ and polkit 124+ and, for the GUI, Qt 6.8+ and KDE Frameworks 6. That means current Arch Linux, Debian 13, Ubuntu 26.04, Fedora 43, openSUSE Tumbleweed, and later versions.
 
-There are two parts: the service `ha-pc-agentd` and the optional GUI `ha-pc-agent-tray`. A computer without a desktop needs only the service.
+There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-computer-link-tray`. A computer without a desktop needs only the service.
 
 ## Arch Linux and derivatives
 
 ```sh
-git clone https://github.com/mmacierzanka/ha-pc-agent.git
-cd ha-pc-agent/packaging/arch
+git clone https://github.com/mmacierzanka/ha-computer-link.git
+cd ha-computer-link/packaging/arch
 makepkg -si
 ```
 
-This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the service alone:
+This installs both packages, `ha-computer-link` and `ha-computer-link-tray`. For the service alone:
 
 ```sh
 makepkg -sf
@@ -44,8 +44,8 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 2. Build and install under `/usr/local`:
 
    ```sh
-   git clone https://github.com/mmacierzanka/ha-pc-agent.git
-   cd ha-pc-agent
+   git clone https://github.com/mmacierzanka/ha-computer-link.git
+   cd ha-computer-link
    make
    sudo make install
    ```
@@ -66,7 +66,7 @@ Keep the directory: uninstalling uses it.
 
 ## First run
 
-With the GUI: start **HA PC Agent** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
+With the GUI: start **HA Computer Link** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
 
 From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
 
@@ -77,13 +77,13 @@ If KDE Plasma shows no tray icon after an installation from source, log out and 
 Without the GUI, enable the service:
 
 ```sh
-sudo systemctl enable --now ha-pc-agentd
+sudo systemctl enable --now ha-computer-linkd
 ```
 
 Then create a token (`curl` is a package of the same name):
 
 ```sh
-sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X POST http://localhost/v1/token
+sudo curl --unix-socket /run/ha-computer-link/agent.sock -X POST http://localhost/v1/token
 ```
 
 Creating a token again replaces the previous one.
@@ -136,18 +136,18 @@ Home Assistant can turn the computer on only if both the network card and the fi
 
 ## HTTPS
 
-The service runs as the `ha-pc-agent` account and must be able to read the certificate and the key. Put copies in `/etc/ha-pc-agent/tls/`:
+The service runs as the `ha-computer-link` account and must be able to read the certificate and the key. Put copies in `/etc/ha-computer-link/tls/`:
 
 ```sh
-sudo install -d -m 750 -g ha-pc-agent /etc/ha-pc-agent /etc/ha-pc-agent/tls
-sudo install -m 640 -g ha-pc-agent fullchain.pem privkey.pem /etc/ha-pc-agent/tls/
+sudo install -d -m 750 -g ha-computer-link /etc/ha-computer-link /etc/ha-computer-link/tls
+sudo install -m 640 -g ha-computer-link fullchain.pem privkey.pem /etc/ha-computer-link/tls/
 ```
 
 Then turn on HTTPS in the GUI settings and type the full paths of both files, because *Browse…* can't open this protected directory. Without the GUI:
 
 ```sh
-sudo curl --unix-socket /run/ha-pc-agent/agent.sock -X PATCH http://localhost/v1/settings \
-  -d '{"https": {"enabled": true, "cert_file": "/etc/ha-pc-agent/tls/fullchain.pem", "key_file": "/etc/ha-pc-agent/tls/privkey.pem"}}'
+sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localhost/v1/settings \
+  -d '{"https": {"enabled": true, "cert_file": "/etc/ha-computer-link/tls/fullchain.pem", "key_file": "/etc/ha-computer-link/tls/privkey.pem"}}'
 ```
 
 Finally turn HTTPS on for this computer in Home Assistant too.
@@ -159,12 +159,12 @@ After renewing the certificate, run the second `install` command again, for exam
 The port is set only in the configuration file, which appears once you have created a token. Edit it while the service is stopped, because the service overwrites it:
 
 ```sh
-sudo systemctl stop ha-pc-agentd
-sudoedit /var/lib/ha-pc-agent/config.json
-sudo systemctl start ha-pc-agentd
+sudo systemctl stop ha-computer-linkd
+sudoedit /var/lib/ha-computer-link/config.json
+sudo systemctl start ha-computer-linkd
 ```
 
-Change the number in `"port": 8127` and leave the rest as it is. Then use the new port in the firewall rules and in Home Assistant. If the file contains a mistake, the service doesn't start and `journalctl -u ha-pc-agentd` says why.
+Change the number in `"port": 8127` and leave the rest as it is. Then use the new port in the firewall rules and in Home Assistant. If the file contains a mistake, the service doesn't start and `journalctl -u ha-computer-linkd` says why.
 
 ## Upgrading
 
@@ -179,7 +179,7 @@ sudo make install
 sudo systemd-sysusers
 sudo systemctl daemon-reload
 sudo systemctl restart polkit
-sudo systemctl try-restart ha-pc-agentd
+sudo systemctl try-restart ha-computer-linkd
 ```
 
 The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
@@ -189,25 +189,25 @@ The GUI runs the new version after you restart it or log in again. KDE Plasma ma
 Arch Linux and derivatives:
 
 ```sh
-sudo pacman -Rs ha-pc-agent-tray ha-pc-agent
+sudo pacman -Rs ha-computer-link-tray ha-computer-link
 ```
 
-For the service alone: `sudo pacman -Rs ha-pc-agent`.
+For the service alone: `sudo pacman -Rs ha-computer-link`.
 
 Debian and Ubuntu, Fedora, openSUSE, in the directory you installed from:
 
 ```sh
-sudo systemctl disable --now ha-pc-agentd
+sudo systemctl disable --now ha-computer-linkd
 sudo make uninstall
 sudo systemctl daemon-reload
 ```
 
 For the service alone use `sudo make uninstall-daemon`.
 
-This leaves the settings and the token's hash in `/var/lib/ha-pc-agent`, your certificates in `/etc/ha-pc-agent` and the `ha-pc-agent` account, so a later installation continues where you left off. To remove them too:
+This leaves the settings and the token's hash in `/var/lib/ha-computer-link`, your certificates in `/etc/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
 
 ```sh
-sudo rm -r /var/lib/ha-pc-agent
-sudo rm -rf /etc/ha-pc-agent
-sudo userdel ha-pc-agent
+sudo rm -r /var/lib/ha-computer-link
+sudo rm -rf /etc/ha-computer-link
+sudo userdel ha-computer-link
 ```

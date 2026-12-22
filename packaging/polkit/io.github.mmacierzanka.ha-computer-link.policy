@@ -3,12 +3,12 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>HA PC Agent</vendor>
-  <vendor_url>https://github.com/mmacierzanka/ha-pc-agent</vendor_url>
-  <icon_name>io.github.mmacierzanka.ha-pc-agent</icon_name>
+  <vendor>HA Computer Link</vendor>
+  <vendor_url>https://github.com/mmacierzanka/ha-computer-link</vendor_url>
+  <icon_name>io.github.mmacierzanka.ha-computer-link</icon_name>
 
-  <action id="io.github.mmacierzanka.ha-pc-agent.configure">
-    <description>Configure the Home Assistant PC agent</description>
+  <action id="io.github.mmacierzanka.ha-computer-link.configure">
+    <description>Configure HA Computer Link</description>
     <message>Authentication is required to change how Home Assistant can shut down this computer</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
@@ -16,6 +16,6 @@
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <!-- Without this only root may ask polkit about another user's process. -->
-    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-pc-agent</annotate>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
   </action>
 </policyconfig>

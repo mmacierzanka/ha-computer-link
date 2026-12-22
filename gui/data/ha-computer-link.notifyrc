@@ -1,8 +1,8 @@
 [Global]
-IconName=io.github.mmacierzanka.ha-pc-agent
-Name=HA PC Agent
+IconName=io.github.mmacierzanka.ha-computer-link
+Name=HA Computer Link
 Comment=Shutdowns scheduled by Home Assistant
-DesktopEntry=io.github.mmacierzanka.ha-pc-agent
+DesktopEntry=io.github.mmacierzanka.ha-computer-link
 
 [Event/shutdownScheduled]
 Name=Shutdown scheduled

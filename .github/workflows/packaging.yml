@@ -28,18 +28,18 @@ jobs:
           make install DESTDIR="$PWD/build/root" PREFIX=/usr
           (cd build/root && find . -type f | sort | sed 's|^\.||') > build/installed
           sort > build/expected <<'LIST'
-          /etc/xdg/autostart/io.github.mmacierzanka.ha-pc-agent.desktop
-          /usr/bin/ha-pc-agent-tray
-          /usr/bin/ha-pc-agentd
-          /usr/lib/systemd/system/ha-pc-agentd.service
-          /usr/lib/sysusers.d/ha-pc-agent.conf
-          /usr/share/applications/io.github.mmacierzanka.ha-pc-agent.desktop
-          /usr/share/icons/hicolor/scalable/apps/io.github.mmacierzanka.ha-pc-agent.svg
-          /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-pc-agent-offline-symbolic.svg
-          /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-pc-agent-symbolic.svg
-          /usr/share/knotifications6/ha-pc-agent.notifyrc
-          /usr/share/polkit-1/actions/io.github.mmacierzanka.ha-pc-agent.policy
-          /usr/share/polkit-1/rules.d/ha-pc-agent.rules
+          /etc/xdg/autostart/io.github.mmacierzanka.ha-computer-link.desktop
+          /usr/bin/ha-computer-link-tray
+          /usr/bin/ha-computer-linkd
+          /usr/lib/systemd/system/ha-computer-linkd.service
+          /usr/lib/sysusers.d/ha-computer-link.conf
+          /usr/share/applications/io.github.mmacierzanka.ha-computer-link.desktop
+          /usr/share/icons/hicolor/scalable/apps/io.github.mmacierzanka.ha-computer-link.svg
+          /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-computer-link-offline-symbolic.svg
+          /usr/share/icons/hicolor/symbolic/apps/io.github.mmacierzanka.ha-computer-link-symbolic.svg
+          /usr/share/knotifications6/ha-computer-link.notifyrc
+          /usr/share/polkit-1/actions/io.github.mmacierzanka.ha-computer-link.policy
+          /usr/share/polkit-1/rules.d/ha-computer-link.rules
           LIST
           diff -u build/expected build/installed
       - name: Check that uninstall leaves nothing behind
@@ -63,4 +63,4 @@ jobs:
           chown -R builder: .
           cd packaging/arch
           sudo -u builder makepkg -si --noconfirm
-          pacman -Ql ha-pc-agent ha-pc-agent-tray
+          pacman -Ql ha-computer-link ha-computer-link-tray

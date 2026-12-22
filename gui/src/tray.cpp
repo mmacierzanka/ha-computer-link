@@ -136,7 +136,7 @@ void Tray::update()
         if (m_notification && m_notificationCountsDown)
             m_notification->setText(tr("Shutdown at %1").arg(Texts::shutdownTime(at)));
     }
-    m_icon.setToolTip(tr("HA PC Agent: %1").arg(state));
+    m_icon.setToolTip(tr("HA Computer Link: %1").arg(state));
     m_cancel->setEnabled(connected && at.isValid());
 }
 
@@ -202,7 +202,7 @@ void Tray::quit()
         return;
     }
     if (!m_question) {
-        m_question = createDialog(QMessageBox::Question, tr("Quit HA PC Agent?"), QMessageBox::Cancel);
+        m_question = createDialog(QMessageBox::Question, tr("Quit HA Computer Link?"), QMessageBox::Cancel);
         auto *disable = new QCheckBox(tr("Also &disable the service"));
         m_question->setCheckBox(disable);
         auto *quit = m_question->addButton(tr("&Quit"), QMessageBox::AcceptRole);
@@ -257,7 +257,8 @@ void Tray::disableServiceAndQuit()
         updateQuestion();
         QMessageBox *dialog =
             createDialog(QMessageBox::Warning,
-                         tr("HA PC Agent didn't quit, because the service couldn't be disabled."), QMessageBox::Ok);
+                         tr("HA Computer Link didn't quit, because the service couldn't be disabled."),
+                         QMessageBox::Ok);
         dialog->setInformativeText(error.message());
         present(dialog);
     });

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=HA Computer Link
+Comment=Show shutdowns scheduled by Home Assistant
+Exec=ha-computer-link-tray --background
+Icon=io.github.mmacierzanka.ha-computer-link
+StartupNotify=false

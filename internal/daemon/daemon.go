@@ -109,7 +109,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	d.syncListener()
 	defer d.stopListener()
-	log.Printf("ha-pc-agentd %s started, socket %s, port %d, dry run: %t", d.version, opts.Socket, d.port, opts.DryRun)
+	log.Printf("ha-computer-linkd %s started, socket %s, port %d, dry run: %t", d.version, opts.Socket, d.port, opts.DryRun)
 
 	ticker := time.NewTicker(listenerCheckInterval)
 	defer ticker.Stop()

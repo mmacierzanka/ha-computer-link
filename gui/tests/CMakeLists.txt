@@ -6,7 +6,7 @@ if(NOT DBUS_DAEMON)
 endif()
 
 # KNotifications shows only events that it finds in the data directories.
-configure_file(../data/ha-pc-agent.notifyrc ${CMAKE_CURRENT_BINARY_DIR}/share/knotifications6/ha-pc-agent.notifyrc COPYONLY)
+configure_file(../data/ha-computer-link.notifyrc ${CMAKE_CURRENT_BINARY_DIR}/share/knotifications6/ha-computer-link.notifyrc COPYONLY)
 
 # A minimal icon theme with the tray icons.
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/share/icons/hicolor/index.theme
@@ -19,7 +19,7 @@ target_link_libraries(test_gui PRIVATE core Qt6::Test)
 target_compile_definitions(test_gui PRIVATE
     DBUS_DAEMON="${DBUS_DAEMON}"
     DATA_DIR="${CMAKE_CURRENT_BINARY_DIR}/share"
-    TRAY_BINARY="$<TARGET_FILE:ha-pc-agent-tray>"
+    TRAY_BINARY="$<TARGET_FILE:ha-computer-link-tray>"
 )
-add_dependencies(test_gui ha-pc-agent-tray)
+add_dependencies(test_gui ha-computer-link-tray)
 add_test(NAME gui COMMAND test_gui)

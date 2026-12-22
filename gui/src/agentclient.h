@@ -9,7 +9,7 @@
 
 class QNetworkReply;
 
-// The local API of ha-pc-agentd, see docs/api.md.
+// The local API of ha-computer-linkd, see docs/api.md.
 class AgentClient : public QObject
 {
     Q_OBJECT

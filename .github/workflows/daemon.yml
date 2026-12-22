@@ -26,6 +26,6 @@ jobs:
       - run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go build -o build/ha-pc-agentd ./cmd/ha-pc-agentd
+      - run: go build -o build/ha-computer-linkd ./cmd/ha-computer-linkd
         env:
           CGO_ENABLED: 0

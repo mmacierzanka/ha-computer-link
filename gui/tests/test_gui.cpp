@@ -650,7 +650,7 @@ private Q_SLOTS:
         const QString disabled = u"disabled"_s;
         using enum ServiceAction;
         QTest::newRow("no systemd") << ServiceInfo() << false << None << u"Unknown"_s;
-        QTest::newRow("missing") << info(u"not-found"_s, u"inactive"_s, {}) << false << None << u"ha-pc-agent package"_s;
+        QTest::newRow("missing") << info(u"not-found"_s, u"inactive"_s, {}) << false << None << u"ha-computer-link package"_s;
         QTest::newRow("disabled") << info(loaded, u"inactive"_s, disabled) << false << Enable << u"Disabled"_s;
         QTest::newRow("stopped") << info(loaded, u"inactive"_s, enabled) << false << Enable << u"Stopped"_s;
         QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Running"_s;
@@ -683,8 +683,8 @@ private Q_SLOTS:
         QTest::addColumn<QString>("text");
         QTest::newRow("invalid_delay") << u"between 5 and 600"_s;
         QTest::newRow("certificate_missing") << u"both a certificate and a key"_s;
-        QTest::newRow("certificate_unreadable") << u"certificate file. The ha-pc-agent account must be able"_s;
-        QTest::newRow("key_unreadable") << u"key file. The ha-pc-agent account must be able"_s;
+        QTest::newRow("certificate_unreadable") << u"certificate file. The ha-computer-link account must be able"_s;
+        QTest::newRow("key_unreadable") << u"key file. The ha-computer-link account must be able"_s;
         QTest::newRow("certificate_invalid") << u"not a valid PEM"_s;
         QTest::newRow("key_mismatch") << u"doesn't belong"_s;
         QTest::newRow("certificate_expired") << u"expired"_s;
@@ -699,7 +699,7 @@ private Q_SLOTS:
         const QString message = Texts::error(code, u"For the log"_s);
         QVERIFY2(message.contains(text), qPrintable(message));
         if (code.endsWith(u"unreadable"))
-            QVERIFY(message.contains(u"/etc/ha-pc-agent/tls/"));
+            QVERIFY(message.contains(u"/etc/ha-computer-link/tls/"));
     }
 
     void shutdownTime_data()
@@ -1000,7 +1000,7 @@ private Q_SLOTS:
         m_systemd->setUnit(u"inactive"_s, {}, u"not-found"_s);
         Fixture app;
         app.window.present();
-        QTRY_VERIFY(shows(&app.window, u"Install the ha-pc-agent package"_s));
+        QTRY_VERIFY(shows(&app.window, u"Install the ha-computer-link package"_s));
         for (const QString &text : {u"Enable service"_s, u"Disable service"_s, u"Restart service"_s})
             QVERIFY(!button(&app.window, text));
         screenshot(&app.window, u"service-missing"_s);
@@ -1183,8 +1183,8 @@ private Q_SLOTS:
         QVERIFY(!field(u"Certificate:"_s)->isEnabled());
         https->click();
         QVERIFY(field(u"Certificate:"_s)->isEnabled());
-        field(u"Certificate:"_s)->setText(u"/etc/ha-pc-agent/tls/fullchain.pem"_s);
-        field(u"Key:"_s)->setText(u"/etc/ha-pc-agent/tls/privkey.pem"_s);
+        field(u"Certificate:"_s)->setText(u"/etc/ha-computer-link/tls/fullchain.pem"_s);
+        field(u"Key:"_s)->setText(u"/etc/ha-computer-link/tls/privkey.pem"_s);
         m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("key_unreadable")};
         apply->click();
         QTRY_VERIFY(shows(&app.window, u"can't read the key file"_s));
@@ -1193,12 +1193,12 @@ private Q_SLOTS:
 
         m_daemon->responses[u"PATCH /v1/settings"_s] = {
             200, R"({"shutdown_delay_seconds":30,"https":{"enabled":true,)"
-                 R"("cert_file":"/etc/ha-pc-agent/tls/fullchain.pem","key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})"};
+                 R"("cert_file":"/etc/ha-computer-link/tls/fullchain.pem","key_file":"/etc/ha-computer-link/tls/privkey.pem"}})"};
         journal.clear();
         apply->click();
         QTRY_VERIFY(shows(&app.window, u"turn HTTPS on"_s));
-        const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-pc-agent/tls/fullchain.pem",)"
-                                    R"("enabled":true,"key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})";
+        const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-computer-link/tls/fullchain.pem",)"
+                                    R"("enabled":true,"key_file":"/etc/ha-computer-link/tls/privkey.pem"}})";
         QCOMPARE(journal, QStringList{u"PATCH /v1/settings "_s + QString::fromUtf8(expected)});
     }
 
@@ -1287,7 +1287,7 @@ private Q_SLOTS:
 
     void singleInstance()
     {
-        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        qputenv("HA_COMPUTER_LINK_SOCKET", socketPath().toUtf8());
         QProcess first;
         first.setProcessChannelMode(QProcess::ForwardedChannels);
         first.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
@@ -1342,7 +1342,7 @@ private Q_SLOTS:
         m_systemd->setUnit(active, unitFile, load);
         if (load.isEmpty())
             m_systemd->refuse = u"LoadUnit"_s;
-        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        qputenv("HA_COMPUTER_LINK_SOCKET", socketPath().toUtf8());
         QProcess tray;
         tray.setProcessChannelMode(QProcess::ForwardedChannels);
         tray.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
@@ -1364,7 +1364,7 @@ private Q_SLOTS:
     {
         m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
         m_systemd->hold = true;
-        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        qputenv("HA_COMPUTER_LINK_SOCKET", socketPath().toUtf8());
         QProcess first;
         first.setProcessChannelMode(QProcess::ForwardedChannels);
         first.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
@@ -1493,7 +1493,7 @@ int main(int argc, char *argv[])
     int result = 0;
     {
         QApplication app(argc, argv);
-        QApplication::setApplicationName(u"ha-pc-agent"_s);
+        QApplication::setApplicationName(u"ha-computer-link"_s);
         QApplication::setQuitOnLastWindowClosed(false);
         // Only the icons from the source tree, not the installed ones.
         QIcon::setThemeSearchPaths({QStringLiteral(DATA_DIR "/icons")});
