@@ -300,7 +300,6 @@ void Tray::updateQuestion()
         return;
     const ServiceInfo &service = m_service->info();
     const bool inUse = service.inUse();
-    const bool stopped = service.activeState == u"inactive" || service.activeState == u"failed";
     const QDateTime at = m_client->shutdownAt();
     QString text;
     if (at.isValid() && m_client->isConnected())
@@ -312,7 +311,7 @@ void Tray::updateQuestion()
                    .arg(Texts::shutdownTime(at));
     else if (!inUse)
         text = tr("The service is disabled, so Home Assistant can't shut down this computer.");
-    else if (stopped)
+    else if (service.stopped())
         text = tr("The service isn't running now, but it is still enabled and starts with the computer.");
     else
         text = tr("The service stays on. Home Assistant can still shut down this computer, but you won't see a "

@@ -26,6 +26,8 @@ public:
 
     // Shows the window and brings it to the front.
     void present();
+    // Presents the window unless the computer turns out to be paired. Waits for the service for a few seconds.
+    void presentUnlessPaired();
 
 protected:
     bool event(QEvent *event) override;
@@ -42,6 +44,7 @@ private:
     QWidget *createShutdownSection();
     QWidget *createWakeOnLanSection();
 
+    void decideLaunch();
     void updateState();
     void updateTimes();
     void updateButtons();
@@ -80,6 +83,7 @@ private:
     bool m_enableFocused = false;
     bool m_pairFocused = false;
     QTimer m_clock;
+    QTimer m_launch; // runs until it is known whether to present the window
 
     QTabWidget *m_tabs;
     QList<QScrollArea *> m_scrolls; // one in each tab

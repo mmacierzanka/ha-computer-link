@@ -68,7 +68,9 @@ Keep the directory: uninstalling uses it.
 
 First install the integration [`ha-computer-link-integration`](https://github.com/mmacierzanka/ha-computer-link-integration) in Home Assistant.
 
-With the GUI: start **HA Computer Link** from the application menu and enable the service in its window. From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
+With the GUI: start **HA Computer Link** from the application menu and enable the service in its window. From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself.
+
+Once the computer is paired, the application menu starts only the tray icon. It opens the window if the program is already running, the computer isn't paired, the service doesn't answer or the desktop has no system tray.
 
 In KDE Plasma the icon hides behind the arrow of the system tray while everything works. It comes out during a countdown, when the service isn't running, when the computer isn't paired and when Home Assistant has been out of reach for a minute. To see it all the time, select **Always shown** for it in the settings of the system tray.
 

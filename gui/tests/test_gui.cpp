@@ -1580,6 +1580,69 @@ private Q_SLOTS:
 
     // The program itself
 
+    void launchOpensTheWindowUnlessPaired_data()
+    {
+        QTest::addColumn<QJsonObject>("status");
+        QTest::addColumn<QString>("active");
+        QTest::addColumn<bool>("runs");
+        QTest::addColumn<bool>("opens");
+        QTest::newRow("paired") << homeAssistant(u"connected"_s) << u"active"_s << true << false;
+        QTest::newRow("Home Assistant doesn't answer") << homeAssistant(u"connecting"_s) << u"active"_s << true << false;
+        QTest::newRow("not paired") << NotPaired << u"active"_s << true << true;
+        QTest::newRow("stopped") << homeAssistant(u"connected"_s) << u"inactive"_s << false << true;
+        QTest::newRow("failed") << homeAssistant(u"connected"_s) << u"failed"_s << false << true;
+    }
+
+    void launchOpensTheWindowUnlessPaired()
+    {
+        QFETCH(const QJsonObject, status);
+        QFETCH(const QString, active);
+        QFETCH(const bool, runs);
+        QFETCH(const bool, opens);
+        m_systemd->setUnit(active, u"enabled"_s);
+        m_daemon->setStatus(status);
+        if (!runs)
+            m_daemon->stop();
+        qputenv("XDG_ACTIVATION_TOKEN", "token");
+        Fixture gui;
+        gui.window.presentUnlessPaired();
+        QVERIFY(!gui.window.isVisible());
+        if (opens) {
+            QTRY_VERIFY_WITH_TIMEOUT(gui.window.isVisible(), 2s); // doesn't wait for the service in vain
+            QCOMPARE(qgetenv("XDG_ACTIVATION_TOKEN"), "token"); // for the window
+        } else {
+            QTRY_VERIFY(gui.client.isConnected());
+            QVERIFY(!qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN"));
+            // Nothing opens it later either.
+            m_daemon->setStatus(NotPaired);
+            QTest::qWait(3200);
+            QVERIFY(!gui.window.isVisible());
+        }
+        qunsetenv("XDG_ACTIVATION_TOKEN");
+    }
+
+    void launchDoesNotWaitForever()
+    {
+        m_daemon->sendFirstEvent = false;
+        Fixture gui;
+        gui.window.presentUnlessPaired();
+        QTest::qWait(1000);
+        QVERIFY(!gui.window.isVisible());
+        QTRY_VERIFY(gui.window.isVisible());
+    }
+
+    void launchTwiceWhileDeciding()
+    {
+        m_daemon->sendFirstEvent = false;
+        Fixture gui;
+        gui.window.presentUnlessPaired();
+        gui.window.present(); // the second launch
+        QVERIFY(gui.window.isVisible());
+        gui.window.close();
+        QTest::qWait(3200);
+        QVERIFY(!gui.window.isVisible());
+    }
+
     void singleInstance()
     {
         qputenv("HA_COMPUTER_LINK_SOCKET", socketPath().toUtf8());

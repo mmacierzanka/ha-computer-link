@@ -20,6 +20,7 @@ struct ServiceInfo {
 
     // Neither enabled nor running means not in use. When systemd doesn't tell, assume that it is.
     bool inUse() const;
+    bool stopped() const;
 };
 
 // Reads and changes the state of the system service over the systemd D-Bus API.
