@@ -419,7 +419,7 @@ private Q_SLOTS:
             return std::pair(qAlpha(image.pixel(50, 13)) == 255, qAlpha(image.pixel(13, 13)) == 255);
         };
         client.connectToAgent();
-        QTest::qWait(1000 - QTime::currentTime().msec()); // the daemon gives whole seconds
+        QTest::qWait(1050 - QTime::currentTime().msec()); // the daemon gives whole seconds, so 6.95 s are left
         m_daemon->setStatus(pending(7));
         QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"_s));
         QCOMPARE(ring(), std::pair(true, true));

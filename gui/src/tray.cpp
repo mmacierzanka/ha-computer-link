@@ -109,13 +109,13 @@ Tray::~Tray()
 
 void Tray::update()
 {
-    updateNotification();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    updateNotification(now);
     m_clock.stop();
     const QDateTime at = m_client->shutdownAt();
     const bool connected = m_client->isConnected();
     QString state;
     if (connected && at.isValid()) {
-        const QDateTime now = QDateTime::currentDateTimeUtc();
         const qint64 left = qMax(0, now.msecsTo(at));
         m_icon.setIcon(countdownIcon(left / 1000, m_total));
         state = tr("Shutting down. %1").arg(Texts::countdown(at, now));
@@ -136,14 +136,14 @@ void Tray::update()
     m_cancel->setEnabled(connected && at.isValid());
 }
 
-void Tray::updateNotification()
+void Tray::updateNotification(const QDateTime &now)
 {
     // Stays through a disconnect (the client keeps the last status): logind goes on counting down.
     const QDateTime at = m_client->shutdownAt();
     if (at == m_notifiedAt)
         return;
     m_notifiedAt = at;
-    const qint64 left = QDateTime::currentDateTimeUtc().msecsTo(at);
+    const qint64 left = now.msecsTo(at);
     m_total = qMax(1, left / 1000);
     if (m_notification)
         m_notification->close();
