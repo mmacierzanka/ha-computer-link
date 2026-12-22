@@ -77,7 +77,8 @@ void Tray::updateNotification()
 void Tray::cancelShutdown()
 {
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
-        if (reply.ok())
+        // Something else may have cancelled it in the meantime.
+        if (reply.ok() || !m_client->shutdownAt().isValid())
             return;
         if (m_cancelFailed)
             m_cancelFailed->close();

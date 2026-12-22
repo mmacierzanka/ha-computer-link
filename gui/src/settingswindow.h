@@ -67,7 +67,6 @@ private:
     QJsonObject m_settings;
     bool m_wasConnected = false;
     bool m_waiting = false;
-    bool m_cancelFailed = false; // and the message says so
     int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
     bool m_enableFocused = false;

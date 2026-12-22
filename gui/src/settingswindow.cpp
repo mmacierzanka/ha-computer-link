@@ -107,7 +107,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     layout->addWidget(buttons);
     m_apply->setDefault(true); // works only once the button is in the window
 
-    m_clock.setInterval(1s);
+    m_clock.setInterval(250ms); // once a second would skip some seconds
     connect(&m_clock, &QTimer::timeout, this, &SettingsWindow::updateTimes);
     connect(client, &AgentClient::changed, this, &SettingsWindow::updateState);
     connect(service, &ServiceControl::changed, this, &SettingsWindow::updateState);
@@ -250,7 +250,7 @@ void SettingsWindow::growToFit()
     const QWidget *viewport = m_scroll->viewport();
     const int needed =
         m_scroll->widget()->layout()->totalHeightForWidth(viewport->width()) + height() - viewport->height();
-    if (needed > m_neededHeight) {
+    if (needed > m_neededHeight && height() >= m_neededHeight) {
         const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());
         resize(width(), qMax(height(), qMin(needed, available)));
     }
@@ -267,7 +267,7 @@ void SettingsWindow::updateState()
     if (connected && !m_wasConnected)
         loadSettings();
     m_wasConnected = connected;
-    if (m_cancelFailed && !m_client->shutdownAt().isValid())
+    if (m_message->text() == Texts::cancelFailed() && !m_client->shutdownAt().isValid())
         clearMessage();
 
     const ServiceView service = Texts::service(m_service->info(), connected);
@@ -344,7 +344,6 @@ void SettingsWindow::showMessage(MessageKind kind, const QString &text)
     const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
     m_messageIcon->setPixmap(style()->standardIcon(icon).pixmap(size));
     m_message->setText(text);
-    m_cancelFailed = false;
     m_messageArea->show();
     QAccessibleAnnouncementEvent announcement(m_message, text);
     QAccessible::updateAccessibility(&announcement);
@@ -352,11 +351,12 @@ void SettingsWindow::showMessage(MessageKind kind, const QString &text)
 
 void SettingsWindow::clearMessage()
 {
-    m_cancelFailed = false;
-    if (m_waiting)
+    if (m_waiting) {
         showMessage(MessageKind::Information, tr("Waiting for authorization…"));
-    else
+    } else {
+        m_message->clear();
         m_messageArea->hide();
+    }
 }
 
 void SettingsWindow::startWaiting()
@@ -401,10 +401,9 @@ void SettingsWindow::changeService()
 void SettingsWindow::cancelShutdown()
 {
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
-        if (reply.ok())
-            return;
-        showMessage(MessageKind::Warning, Texts::cancelFailed());
-        m_cancelFailed = true;
+        // Something else may have cancelled it in the meantime.
+        if (!reply.ok() && m_client->shutdownAt().isValid())
+            showMessage(MessageKind::Warning, Texts::cancelFailed());
     });
 }
 
@@ -509,12 +508,17 @@ QJsonObject SettingsWindow::changes() const
     if (m_delay->value() != m_settings[u"shutdown_delay_seconds"].toInt())
         result[u"shutdown_delay_seconds"] = m_delay->value();
     // Field by field, because the daemon may know more fields than this application.
-    const QJsonValue https = m_settings[u"https"];
-    if (m_https->isChecked() != https[u"enabled"].toBool() || m_certificate->text() != https[u"cert_file"].toString()
-        || m_key->text() != https[u"key_file"].toString())
-        result[u"https"] = QJsonObject{{u"enabled"_s, m_https->isChecked()},
-                                       {u"cert_file"_s, m_certificate->text()},
-                                       {u"key_file"_s, m_key->text()}};
+    // The paths can't be edited while HTTPS is off, so they aren't sent then.
+    const QJsonValue current = m_settings[u"https"];
+    QJsonObject https;
+    if (m_https->isChecked() != current[u"enabled"].toBool())
+        https[u"enabled"] = m_https->isChecked();
+    if (m_https->isChecked() && m_certificate->text() != current[u"cert_file"].toString())
+        https[u"cert_file"] = m_certificate->text();
+    if (m_https->isChecked() && m_key->text() != current[u"key_file"].toString())
+        https[u"key_file"] = m_key->text();
+    if (!https.isEmpty())
+        result[u"https"] = https;
     return result;
 }
 

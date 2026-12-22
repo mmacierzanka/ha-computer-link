@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -365,6 +366,19 @@ private Q_SLOTS:
         QCOMPARE(QString(text).replace(QChar(0xa0), u' ').replace(QChar(0x202f), u' '), time);
     }
 
+    void shutdownTimeHasNoLeftovers()
+    {
+        const auto locales =
+            QLocale::matchingLocales(QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyTerritory);
+        for (const QLocale &locale : locales) {
+            QLocale::setDefault(locale);
+            const QString text = Texts::shutdownTime(QDateTime(QDate::currentDate(), QTime(20, 15, 30)));
+            QVERIFY2(!u",()[]"_s.contains(text.front()) && !u",()[]"_s.contains(text.back()),
+                     qPrintable(locale.name() + u' ' + text));
+        }
+        QLocale::setDefault(QLocale::system());
+    }
+
     void statusTexts()
     {
         const QDateTime now = QDateTime::fromString(u"2026-12-22T20:15:20Z"_s, Qt::ISODate);
@@ -494,6 +508,9 @@ private Q_SLOTS:
         button(&app.window, u"Disable service"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
         QCOMPARE(systemdCalls(), QStringList());
+
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
     }
 
     void failedCancelMessageGoesAway()
@@ -525,8 +542,20 @@ private Q_SLOTS:
         screenshot(&app.window, u"ready"_s);
 
         m_daemon->setStatus(pending(12));
-        QTRY_VERIFY(shows(&app.window, u"in 11 s"_s));
-        QTRY_VERIFY(shows(&app.window, u"in 10 s"_s));
+        const auto secondsLeft = [&app] {
+            const auto labels = app.window.findChildren<QLabel *>();
+            for (const QLabel *label : labels) {
+                static const QRegularExpression countdown(u", in (\\d+) s$"_s);
+                if (const auto match = countdown.match(label->text()); match.hasMatch())
+                    return match.capturedView(1).toInt();
+            }
+            return -1;
+        };
+        QTRY_VERIFY(secondsLeft() > 0);
+        for (int i = 0, last = secondsLeft(); i < 3; ++i, --last) {
+            QTRY_VERIFY(secondsLeft() != last);
+            QCOMPARE(secondsLeft(), last - 1);
+        }
         screenshot(&app.window, u"counting-down"_s);
         button(&app.window, u"Cancel shutdown"_s)->click();
         QTRY_VERIFY(journal.contains(u"DELETE /v1/shutdown"));
@@ -616,6 +645,25 @@ private Q_SLOTS:
         const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-pc-agent/tls/fullchain.pem",)"
                                     R"("enabled":true,"key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})";
         QCOMPARE(journal, QStringList{u"PATCH /v1/settings "_s + QString::fromUtf8(expected)});
+    }
+
+    void pathsAreNotSentWithoutHttps()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body =
+            R"({"shutdown_delay_seconds":15,"https":{"enabled":true,"cert_file":"/a","key_file":"/b"}})";
+        Fixture app;
+        app.window.present();
+        auto *https = app.window.findChild<QCheckBox *>();
+        QTRY_VERIFY(https->isChecked());
+        journal.clear();
+        const auto fields = app.window.findChildren<QLineEdit *>();
+        for (QLineEdit *field : fields) {
+            if (field->text() == u"/a")
+                field->setText(u"relative.pem"_s);
+        }
+        https->click();
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"https\":{\"enabled\":false}}"_s});
     }
 
     void keepsEditsAcrossReconnect()
