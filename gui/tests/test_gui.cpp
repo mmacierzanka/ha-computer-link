@@ -407,7 +407,7 @@ private Q_SLOTS:
         client.connectToAgent();
         QTest::qWait(1000 - QTime::currentTime().msec()); // the daemon gives whole seconds
         m_daemon->setStatus(pending(7));
-        QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"));
+        QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"_s));
         QCOMPARE(ring(), std::pair(true, true));
         QTRY_VERIFY(icon->toolTip().endsWith(u"in 5 s"));
         QCOMPARE(ring(), std::pair(false, true));
