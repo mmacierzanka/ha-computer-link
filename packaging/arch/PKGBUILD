@@ -2,7 +2,7 @@
 
 pkgbase=ha-computer-link
 pkgname=(ha-computer-link ha-computer-link-tray)
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 arch=(x86_64)
 url=https://github.com/mmacierzanka/ha-computer-link
@@ -25,7 +25,7 @@ check() {
 
 package_ha-computer-link() {
   pkgdesc="Shut down this computer from Home Assistant, with a countdown (system service)"
-  depends=(systemd polkit)
+  depends=(glibc systemd polkit)
   install=ha-computer-link.install
   cd "$pkgbase-$pkgver"
   make install-daemon DESTDIR="$pkgdir" PREFIX=/usr
