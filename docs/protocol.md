@@ -88,7 +88,7 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 - *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result. Any other open reauthentication of that entry ends at once.
 - *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. It must take effect only once, even if both run it at the same moment. If the flow is removed before, the key is dropped.
 
-A reauthentication whose own code was used is finished by the integration after the same 10 seconds, so that Home Assistant doesn't keep asking for it.
+**Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself.
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
@@ -212,7 +212,7 @@ When only the service stops, e.g. for an update, it closes the connection with `
 - **Sleep.** The agent holds a logind delay inhibitor for `sleep`. On `PrepareForSleep(true)` it sends `bye`, closes the connection and releases the inhibitor within 2 seconds. On `PrepareForSleep(false)` it opens a new connection.
 - **Sleep or a freeze without that signal.** Before every command and every ping of its own the agent drops the connection and opens a new one, without carrying out the command, when either is true:
   - `CLOCK_BOOTTIME` − `CLOCK_MONOTONIC` has grown by more than a second since connecting: the computer has slept.
-  - The last answered ping was sent, or the connection opened, more than 25 seconds ago by `CLOCK_BOOTTIME`: the service was frozen. The time of reading the pong doesn't count, because it may have waited in the buffer.
+  - More than 25 seconds by `CLOCK_BOOTTIME` have passed since the last answered ping was sent, or since the connection opened if none has been answered yet: the service was frozen. The time of reading the pong doesn't count, because it may have waited in the buffer.
 - The agent closes the old connection before it opens another and carries out nothing more from the old one.
 
 A command can therefore be at most about 25 seconds late, after a short network failure or freeze. The only exception is a paused virtual machine whose clock stops too: it can't notice the pause.
@@ -241,11 +241,13 @@ All but **Cancel shutdown** are always available. The magic packet goes to the b
 
 An entry without a key (after `unpaired`) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it. When that code expires or becomes invalid, it returns to the form instead of aborting: the end of the flow would also remove the request from the user's sight.
 
-The integration has to take care of these, all checked with Home Assistant 2026.10:
+The integration has to take care of these, all true for Home Assistant 2026.10:
 
 - **Register both views from the config flow too.** Before the first entry exists Home Assistant doesn't run the integration's `async_setup`.
 - **Return `401` and `403` as a response.** Raising `HTTPUnauthorized` counts as a failed login: it notifies the user, and with `login_attempts_threshold` set Home Assistant blocks the address of the computer.
 - **Show the code in a progress step.** Its last step runs only when the browser or the integration calls `async_configure` for the flow, so the agent may connect before the entry exists.
+- **Don't reload the entry** when the key, the `agent_id` or the `mac` is written. A reload aborts its open reauthentication.
+- **Start reauthentication again when a Reconfigure flow ends** and the entry still has no key. Home Assistant ignores the request while another such flow of the entry is open.
 - **Clean up in `finally`.** Home Assistant cancels the handler of a WebSocket when the connection breaks.
 - **Don't wait for the old connection** when replacing it: closing a dead one takes seconds.
 - `WebSocketResponse(heartbeat=15)` is the whole liveness check. A missing pong leaves a `TimeoutError` in `exception()`.
