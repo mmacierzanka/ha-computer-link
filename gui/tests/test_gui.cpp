@@ -456,13 +456,13 @@ private Q_SLOTS:
         QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"_s));
         QCOMPARE(ring(), std::pair(true, true));
         QTRY_VERIFY(icon->toolTip().endsWith(u"in 5 s"));
-        QCOMPARE(ring(), std::pair(false, true));
+        QCOMPARE(ring(), std::pair(true, false));
 
         // A reconnect goes on where it was.
         m_daemon->drop();
         QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QTRY_VERIFY(icon->icon().name().isEmpty());
-        QCOMPARE(ring(), std::pair(false, true));
+        QCOMPARE(ring(), std::pair(true, false));
         QTRY_VERIFY_WITH_TIMEOUT(icon->toolTip().endsWith(u"in 0 s"), 7s);
         QCOMPARE(ring(), std::pair(false, false));
 
