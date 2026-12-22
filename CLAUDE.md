@@ -32,7 +32,7 @@ Lets Home Assistant shut down this computer after a countdown that the user can 
 
 | Path | Contents | Build |
 |---|---|---|
-| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=0` |
+| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
@@ -43,7 +43,7 @@ Lets Home Assistant shut down this computer after a countdown that the user can 
 Never schedule a real shutdown while developing or testing. Run the daemon as your own user:
 
 ```sh
-build/ha-computer-linkd --dry-run --state-dir /tmp/hacl --socket /tmp/hacl/agent.sock --port 18127
+build/ha-computer-linkd --dry-run --state-dir /tmp/hacl --socket /tmp/hacl/agent.sock
 HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
