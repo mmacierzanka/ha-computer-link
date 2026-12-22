@@ -290,6 +290,7 @@ private Q_SLOTS:
         QTest::newRow("another delay") << 100 << 300 << 60 << u", in 300 s"_s;
         QTest::newRow("no settings") << 100 << 30 << 0 << u", in 30 s"_s;
         QTest::newRow("long") << 100 << 3600 << 60 << u", in 60 min"_s;
+        QTest::newRow("just passed") << 700 << 0 << 60 << u", in 0 s"_s;
     }
 
     void notificationTellsTheDelay()
@@ -315,12 +316,35 @@ private Q_SLOTS:
         QVERIFY2(shown.endsWith(text), qPrintable(shown));
 
         // Only another time changes it.
-        QTest::qWait(1100);
+        QTest::qWait(2050 - QTime::currentTime().msec());
         QCOMPARE(m_notifications->shown, 1U);
         QCOMPARE(m_notifications->updated, 0U);
         m_daemon->setStatus(pending(20));
         QTRY_COMPARE(m_notifications->shown, 2U);
         QVERIFY(m_notifications->visible.first().text.endsWith(u", in 20 s"));
+    }
+
+    void notificationDoesNotWaitForSettings()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s] = {0, {}};
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+
+        // Cancelled and ordered again for the same time, before the settings are known.
+        const QJsonObject shutdown = pending(30);
+        const QJsonObject none{{u"shutdown"_s, QJsonValue::Null}};
+        for (const QJsonObject &status : {shutdown, none, shutdown}) {
+            m_daemon->setStatus(status);
+            QTRY_COMPARE(client.shutdownAt().isValid(), status == shutdown);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(m_notifications->shown, 1U, 2s);
+        QTest::qWait(300);
+        QCOMPARE(m_notifications->shown, 1U);
+        m_daemon->setStatus(none);
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
     void notificationCountsDownInPlasma()
@@ -363,6 +387,14 @@ private Q_SLOTS:
         QTest::qWait(2200);
         QVERIFY(m_notifications->visible.isEmpty());
         QCOMPARE(m_notifications->shown, 3U);
+
+        // The service is lost before the notification appears.
+        m_daemon->responses[u"GET /v1/settings"_s] = {0, {}};
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+        m_daemon->stop();
+        QTRY_COMPARE(m_notifications->shown, 4U);
+        QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
     }
 
     void failedCancelIsReported()

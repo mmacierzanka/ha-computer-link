@@ -22,6 +22,7 @@ public:
         bool ok() const { return status >= 200 && status < 300; }
     };
     using Callback = std::function<void(const Reply &)>;
+    static constexpr std::chrono::seconds RequestTimeout{10};
 
     explicit AgentClient(const QString &socketPath, std::chrono::milliseconds idleTimeout = std::chrono::seconds(45),
                          QObject *parent = nullptr);
@@ -34,7 +35,7 @@ public:
     // Invalid when no shutdown is pending. After a disconnect the last known one counts until its time.
     QDateTime shutdownAt() const;
 
-    void loadSettings(const Callback &done);
+    void loadSettings(const Callback &done, std::chrono::milliseconds timeout = RequestTimeout);
     void changeSettings(const QJsonObject &changes, const Callback &done);
     void createToken(const Callback &done);
     void cancelShutdown(const Callback &done);

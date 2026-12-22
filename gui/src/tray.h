@@ -45,6 +45,7 @@ private:
     const bool m_notificationCountsDown =
         qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE"));
     QDateTime m_notifiedAt;
+    int m_countdown = 0; // tells the current one from earlier ones, even with the same time
     qint64 m_total = 0; // seconds that were left when the countdown was first seen
     QTimer m_clock; // runs only during a countdown
     QPointer<QMessageBox> m_question;

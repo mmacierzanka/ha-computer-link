@@ -137,7 +137,10 @@ private:
             m_held = socket;
             return;
         }
-        answer(socket, responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"}));
+        const Response response =
+            responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"});
+        if (response.status) // else it hangs
+            answer(socket, response);
     }
 
     static void answer(QLocalSocket *socket, const Response &response)

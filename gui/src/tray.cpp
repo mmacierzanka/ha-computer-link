@@ -13,6 +13,7 @@
 #include <QPushButton>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -143,7 +144,8 @@ void Tray::updateNotification(const QDateTime &now)
     if (at == m_notifiedAt)
         return;
     m_notifiedAt = at;
-    const qint64 left = now.msecsTo(at);
+    ++m_countdown;
+    const qint64 left = qMax(0, now.msecsTo(at));
     m_total = qMax(1, left / 1000);
     if (m_notification)
         m_notification->close();
@@ -154,11 +156,14 @@ void Tray::updateNotification(const QDateTime &now)
         return;
     // The daemon rounds the time up to a whole second and it takes a while to get here, so the delay from the
     // settings can't be told exactly from what is left. It may also have nothing to do with this shutdown.
-    m_client->loadSettings([this, at, left](const AgentClient::Reply &reply) {
+    const auto done = [this, at, left, countdown = m_countdown](const AgentClient::Reply &reply) {
+        if (countdown != m_countdown)
+            return;
         const qint64 delay = reply.body[u"shutdown_delay_seconds"].toInt();
-        if (at == m_notifiedAt)
-            notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0));
-    });
+        notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0));
+        update(); // the connection may be gone since then
+    };
+    m_client->loadSettings(done, 500ms); // the notification matters more than the exact number
 }
 
 void Tray::notify(const QDateTime &at, qint64 seconds)

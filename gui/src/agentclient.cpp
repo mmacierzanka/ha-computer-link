@@ -11,7 +11,6 @@ using namespace std::chrono_literals;
 namespace
 {
 constexpr auto RetryDelay = 2s;
-constexpr auto RequestTimeout = 10s;
 // The daemon keeps the request open while the user types the password.
 constexpr auto AdministratorTimeout = 10min;
 }
@@ -97,9 +96,9 @@ void AgentClient::send(const QByteArray &verb, const QString &path, const QByteA
     });
 }
 
-void AgentClient::loadSettings(const Callback &done)
+void AgentClient::loadSettings(const Callback &done, std::chrono::milliseconds timeout)
 {
-    send("GET", u"/v1/settings"_s, {}, RequestTimeout, done);
+    send("GET", u"/v1/settings"_s, {}, timeout, done);
 }
 
 void AgentClient::changeSettings(const QJsonObject &changes, const Callback &done)
