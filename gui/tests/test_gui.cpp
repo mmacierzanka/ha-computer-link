@@ -1,0 +1,744 @@
+#include "agentclient.h"
+#include "fakes.h"
+#include "settingswindow.h"
+#include "tray.h"
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QDir>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace std::chrono_literals;
+
+namespace
+{
+const QByteArray Settings =
+    R"({"shutdown_delay_seconds":15,"https":{"enabled":false,"cert_file":"","key_file":""}})";
+constexpr auto Token = "EXAMPLE-token-that-is-43-characters-long-00";
+const QByteArray TokenReply =
+    R"({"token":"EXAMPLE-token-that-is-43-characters-long-00","created_at":"2026-12-22T18:00:00Z"})";
+
+QAbstractButton *button(const QWidget *window, const QString &text)
+{
+    const auto buttons = window->findChildren<QAbstractButton *>();
+    for (QAbstractButton *candidate : buttons) {
+        if (candidate->isVisible() && candidate->text().remove(u'&') == text)
+            return candidate;
+    }
+    return nullptr;
+}
+
+bool shows(const QWidget *window, const QString &text)
+{
+    const auto labels = window->findChildren<QLabel *>();
+    return std::any_of(labels.begin(), labels.end(),
+                       [&text](const QLabel *label) { return label->isVisible() && label->text().contains(text); });
+}
+
+QJsonObject pending(int seconds)
+{
+    const QString at = QDateTime::currentDateTimeUtc().addSecs(seconds).toString(Qt::ISODate);
+    return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}}}};
+}
+
+QByteArray apiError(const QByteArray &code)
+{
+    return R"({"error":{"code":")" + code + R"(","message":"For the log"}})";
+}
+
+// Set SCREENSHOT_DIR to keep pictures of the main states.
+void screenshot(QWidget *window, const QString &name)
+{
+    const QString directory = qEnvironmentVariable("SCREENSHOT_DIR");
+    if (!directory.isEmpty()) {
+        QTest::qWait(100); // let the layout settle
+        QVERIFY(window->grab().save(directory + u'/' + name + u".png"));
+    }
+}
+}
+
+class TestGui : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        m_bus = QDBusConnection::connectToBus(qEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"), u"fakes"_s);
+        QVERIFY(m_bus.isConnected());
+        m_notifications = std::make_unique<FakeNotifications>(m_bus);
+        m_systemd = std::make_unique<FakeSystemd>(m_bus);
+    }
+
+    void init()
+    {
+        m_daemon.reset(); // removes its socket, so it has to go first
+        m_daemon = std::make_unique<FakeDaemon>(socketPath());
+        m_daemon->responses = {{u"GET /v1/settings"_s, {200, Settings}}, {u"DELETE /v1/shutdown"_s, {204, {}}}};
+        m_systemd->setUnit(u"active"_s, u"enabled"_s);
+        m_systemd->refuse.clear();
+        m_notifications->visible.clear();
+        m_notifications->shown = 0;
+        journal.clear();
+    }
+
+    void cleanupTestCase()
+    {
+        m_daemon.reset();
+        m_systemd.reset();
+        m_notifications.reset();
+    }
+
+    // Event stream
+
+    void eventsAcrossChunks()
+    {
+        m_daemon->sendFirstEvent = false;
+        AgentClient client(socketPath());
+        QSignalSpy changed(&client, &AgentClient::changed);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->streams(), 1);
+
+        const QByteArray event = m_daemon->event();
+        for (const char byte : event)
+            sendChunk(QByteArray(1, byte));
+        QTRY_COMPARE(changed.count(), 1);
+        QVERIFY(client.isConnected());
+        QCOMPARE(client.status(), m_daemon->status);
+
+        // The end of one event, a comment, a whole event and the start of another in one chunk.
+        sendChunk(event.first(20));
+        sendChunk(event.sliced(20) + ": keepalive\n\n" + event + event.first(30));
+        QTRY_COMPARE(changed.count(), 3);
+        sendChunk(event.sliced(30));
+        QTRY_COMPARE(changed.count(), 4);
+
+        sendChunk("data: broken\n\n");
+        QTest::qWait(50);
+        QCOMPARE(changed.count(), 4);
+        QVERIFY(client.isConnected());
+    }
+
+    void reconnects()
+    {
+        AgentClient client(socketPath());
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        QVERIFY(!client.status().isEmpty());
+        QTRY_VERIFY(client.isConnected());
+
+        m_daemon->stop();
+        QTRY_VERIFY(!client.isConnected());
+        QTest::qWait(2500); // at least one attempt fails
+        m_daemon->start();
+        QTRY_VERIFY(client.isConnected());
+    }
+
+    void reconnectsAfterSilence()
+    {
+        AgentClient client(socketPath(), 600ms);
+        QSignalSpy changed(&client, &AgentClient::changed);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        for (int i = 0; i < 4; ++i) {
+            QTest::qWait(300);
+            m_daemon->sendRaw(": keepalive\n\n");
+        }
+        QVERIFY(client.isConnected());
+        QCOMPARE(changed.count(), 1);
+
+        QTRY_VERIFY(!client.isConnected());
+        QTRY_VERIFY(client.isConnected());
+    }
+
+    // Tray and notification
+
+    void notificationFollowsTheShutdown()
+    {
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QCOMPARE(m_notifications->shown, 0U);
+
+        m_daemon->setStatus(pending(60));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        const auto notification = m_notifications->visible.first();
+        QCOMPARE(notification.hints[u"urgency"_s].toInt(), 2);
+        QVERIFY(notification.text.contains(Texts::shutdownTime(client.shutdownAt())));
+
+        // Neither other changes nor a reconnect show it again.
+        m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        QCOMPARE(m_notifications->visible.size(), 1);
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(100);
+        QCOMPARE(m_notifications->shown, 1U);
+
+        // An earlier time replaces it.
+        m_daemon->setStatus(pending(30));
+        QTRY_COMPARE(m_notifications->shown, 2U);
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void notificationDisappearsAfterCancelWhileDisconnected()
+    {
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        m_daemon->setStatus(pending(60));
+        client.connectToAgent();
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_daemon->drop();
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void notificationCancels()
+    {
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        m_daemon->setStatus(pending(60));
+        client.connectToAgent();
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
+        QTRY_COMPARE(journal, QStringList{u"DELETE /v1/shutdown"_s});
+        QTest::qWait(100);
+        QVERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void failedCancelIsReported()
+    {
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        m_daemon->setStatus(pending(60));
+        client.connectToAgent();
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        QVERIFY(m_notifications->visible.first().text.contains(u"shutdown -c"));
+    }
+
+    void trayShowsTheState()
+    {
+        AgentClient client(socketPath());
+        const Tray tray(&client);
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        const QAction *cancel = icon->contextMenu()->actions().first();
+        QVERIFY(icon->toolTip().contains(u"not running"));
+        QVERIFY(!cancel->isEnabled());
+
+        client.connectToAgent();
+        QTRY_VERIFY(icon->toolTip().contains(u"Ready"));
+        QVERIFY(!cancel->isEnabled());
+
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(icon->toolTip().contains(u"Shutting down at"));
+        QVERIFY(cancel->isEnabled());
+
+        m_daemon->drop();
+        QTRY_VERIFY(icon->toolTip().contains(u"not running"));
+        QVERIFY(!cancel->isEnabled());
+    }
+
+    // Texts
+
+    void serviceStates_data()
+    {
+        QTest::addColumn<ServiceInfo>("info");
+        QTest::addColumn<bool>("connected");
+        QTest::addColumn<ServiceAction>("action");
+        QTest::addColumn<QString>("text");
+
+        const auto info = [](const QString &load, const QString &active, const QString &file, const QString &sub = {},
+                             const QString &result = {}, int status = 0) {
+            return ServiceInfo{load, active, sub, file, result, status};
+        };
+        const QString loaded = u"loaded"_s;
+        const QString enabled = u"enabled"_s;
+        const QString disabled = u"disabled"_s;
+        using enum ServiceAction;
+        QTest::newRow("no systemd") << ServiceInfo() << false << None << u"Unknown"_s;
+        QTest::newRow("missing") << info(u"not-found"_s, u"inactive"_s, {}) << false << None << u"ha-pc-agent package"_s;
+        QTest::newRow("disabled") << info(loaded, u"inactive"_s, disabled) << false << Enable << u"Disabled"_s;
+        QTest::newRow("stopped") << info(loaded, u"inactive"_s, enabled) << false << Enable << u"Stopped"_s;
+        QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Running"_s;
+        QTest::newRow("no answer") << info(loaded, u"active"_s, enabled) << false << Disable << u"doesn't respond"_s;
+        QTest::newRow("not at boot") << info(loaded, u"active"_s, disabled) << true << Enable << u"won't start"_s;
+        QTest::newRow("starting") << info(loaded, u"activating"_s, enabled) << false << Disable << u"Starting"_s;
+        QTest::newRow("stopping") << info(loaded, u"deactivating"_s, enabled) << false << None << u"Stopping"_s;
+        QTest::newRow("failed") << info(loaded, u"failed"_s, enabled, {}, u"exit-code"_s, 3) << false << Restart
+                                << u"code 3"_s;
+        QTest::newRow("crashed") << info(loaded, u"failed"_s, enabled, {}, u"signal"_s) << false << Restart
+                                 << u"crashed"_s;
+        QTest::newRow("crash loop") << info(loaded, u"activating"_s, enabled, u"auto-restart"_s, u"exit-code"_s, 1)
+                                    << false << Restart << u"code 1"_s;
+        QTest::newRow("start limit") << info(loaded, u"failed"_s, enabled, {}, u"start-limit-hit"_s) << false << Restart
+                                     << u"kept crashing"_s;
+    }
+
+    void serviceStates()
+    {
+        QFETCH(const ServiceInfo, info);
+        QFETCH(const bool, connected);
+        QFETCH(const QString, text);
+        const ServiceView view = Texts::service(info, connected);
+        QTEST(view.action, "action");
+        QVERIFY2(view.text.contains(text), qPrintable(view.text));
+    }
+
+    void errorCodes_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("invalid_delay") << u"between 5 and 600"_s;
+        QTest::newRow("certificate_missing") << u"both a certificate and a key"_s;
+        QTest::newRow("certificate_unreadable") << u"certificate file. The ha-pc-agent account must be able"_s;
+        QTest::newRow("key_unreadable") << u"key file. The ha-pc-agent account must be able"_s;
+        QTest::newRow("certificate_invalid") << u"not a valid PEM"_s;
+        QTest::newRow("key_mismatch") << u"doesn't belong"_s;
+        QTest::newRow("certificate_expired") << u"expired"_s;
+        QTest::newRow("listen_failed") << u"another program"_s;
+        QTest::newRow("internal") << u"For the log"_s;
+    }
+
+    void errorCodes()
+    {
+        QFETCH(const QString, text);
+        const QString code = QString::fromLatin1(QTest::currentDataTag());
+        const QString message = Texts::error(code, u"For the log"_s);
+        QVERIFY2(message.contains(text), qPrintable(message));
+        if (code.endsWith(u"unreadable"))
+            QVERIFY(message.contains(u"/etc/ha-pc-agent/tls/"));
+    }
+
+    void statusTexts()
+    {
+        const QDateTime now = QDateTime::fromString(u"2026-12-22T20:15:20Z"_s, Qt::ISODate);
+        const auto contact = [&now](qint64 seconds) {
+            return Texts::lastContact({{u"last_contact"_s, now.addSecs(-seconds).toString(Qt::ISODate)}}, now);
+        };
+        QCOMPARE(contact(8), u"8 s ago"_s);
+        QCOMPARE(contact(-3), u"0 s ago"_s); // the clock was set back
+        QCOMPARE(contact(61), u"1 min ago"_s);
+        QCOMPARE(contact(7300), u"2 h ago"_s);
+        const QString never = Texts::lastContact({{u"last_contact"_s, QJsonValue::Null}}, now);
+        QVERIFY(never.contains(u"firewall") && never.contains(u"token"));
+
+        QVERIFY(Texts::countdown(now.addSecs(12), now).endsWith(u"in 12 s"));
+        QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
+        QVERIFY(Texts::countdown(now.addSecs(7260), now).endsWith(u"in 2 h 1 min"));
+        QVERIFY(Texts::countdown(now.addSecs(-1), now).endsWith(u"in 0 s"));
+
+        const auto wake = [](const QString &type, const QString &state) {
+            return Texts::wakeOnLan({{u"network"_s, QJsonObject{{u"type"_s, type}, {u"wake_on_lan"_s, state}}}});
+        };
+        QVERIFY(wake(u"ethernet"_s, u"enabled"_s).startsWith(u"Enabled"));
+        QVERIFY(wake(u"ethernet"_s, u"disabled"_s).contains(u"docs/install.md"));
+        QVERIFY(wake(u"ethernet"_s, u"unknown"_s).startsWith(u"Unknown"));
+        QVERIFY(wake(u"wifi"_s, u"enabled"_s).contains(u"cable"));
+        QVERIFY(Texts::wakeOnLan({{u"network"_s, QJsonValue::Null}}).contains(u"no network connection"));
+
+        const QJsonObject failed{{u"port"_s, 8127}, {u"https"_s, false},
+                                 {u"error"_s, QJsonObject{{u"code"_s, u"listen_failed"_s}}}};
+        QVERIFY(Texts::networkPort({{u"listener"_s, failed}}).startsWith(u"8127 is closed"));
+    }
+
+    // Settings window
+
+    void firstRun()
+    {
+        m_daemon->stop();
+        m_daemon->status[u"token"_s] = QJsonObject{{u"configured"_s, false}, {u"created_at"_s, QJsonValue::Null}};
+        m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
+        QVERIFY(!button(&app.window, u"New token…"_s)->isEnabled());
+        screenshot(&app.window, u"service-disabled"_s);
+
+        m_daemon->start();
+        button(&app.window, u"Enable service"_s)->click();
+        QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
+        QVERIFY(!button(&app.window, u"Enable service"_s)->isEnabled());
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        QTRY_VERIFY(app.client.isConnected());
+        QTRY_VERIFY(button(&app.window, u"New token…"_s)->hasFocus());
+        QVERIFY(shows(&app.window, u"create a token"_s));
+        QCOMPARE(systemdCalls(), (QStringList{u"EnableUnitFiles"_s, u"Reload"_s, u"StartUnit"_s}));
+
+        // The first token needs no confirmation.
+        m_daemon->responses[u"POST /v1/token"_s] = {201, TokenReply};
+        button(&app.window, u"New token…"_s)->click();
+        QTRY_VERIFY(tokenDialog(app.window));
+        checkTokenDialog(app.window);
+    }
+
+    void refusedAuthorization()
+    {
+        m_systemd->setUnit(u"inactive"_s, u"disabled"_s);
+        m_systemd->refuse = u"EnableUnitFiles"_s;
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
+        button(&app.window, u"Enable service"_s)->click();
+        QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
+        QVERIFY(button(&app.window, u"Enable service"_s)->isEnabled());
+        QCOMPARE(systemdCalls(), QStringList{u"EnableUnitFiles"_s});
+    }
+
+    void missingUnit()
+    {
+        m_daemon->stop();
+        m_systemd->setUnit(u"inactive"_s, {}, u"not-found"_s);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"Install the ha-pc-agent package"_s));
+        for (const QString &text : {u"Enable service"_s, u"Disable service"_s, u"Restart service"_s})
+            QVERIFY(!button(&app.window, text));
+        screenshot(&app.window, u"service-missing"_s);
+    }
+
+    void failedService()
+    {
+        m_daemon->stop();
+        m_systemd->setUnit(u"failed"_s, u"enabled"_s);
+        m_systemd->setUnit({{u"Result"_s, u"exit-code"_s}, {u"ExecMainStatus"_s, 3}});
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"it exited with code 3"_s));
+        screenshot(&app.window, u"service-failed"_s);
+        button(&app.window, u"Restart service"_s)->click();
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        QCOMPARE(systemdCalls(), (QStringList{u"ResetFailedUnit"_s, u"RestartUnit"_s}));
+    }
+
+    void disablingCancelsThePendingShutdown()
+    {
+        m_daemon->setStatus(pending(60));
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        QTRY_COMPARE(journal, QStringList{u"GET /v1/settings"_s});
+        journal.clear();
+
+        button(&app.window, u"Disable service"_s)->click();
+        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
+        QTRY_COMPARE(journal, (QStringList{u"DELETE /v1/shutdown"_s, u"DisableUnitFiles"_s, u"Reload"_s,
+                                           u"DELETE /v1/shutdown"_s, u"StopUnit"_s}));
+    }
+
+    void disablingStopsWhenCancelFails()
+    {
+        m_daemon->setStatus(pending(60));
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
+        button(&app.window, u"Disable service"_s)->click();
+        QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
+        QCOMPARE(systemdCalls(), QStringList());
+    }
+
+    void readyAndCountingDown()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"Never since"_s));
+        m_daemon->setStatus(
+            {{u"last_contact"_s, QDateTime::currentDateTimeUtc().addSecs(-8).toString(Qt::ISODate)}});
+        QTRY_VERIFY(shows(&app.window, u" s ago"_s));
+        QTRY_VERIFY(app.window.findChild<QSpinBox *>()->value() == 15);
+        QVERIFY(!button(&app.window, u"Cancel shutdown"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        button(&app.window, u"Copy"_s)->click();
+        QCOMPARE(QApplication::clipboard()->text(), u"aa:bb:cc:dd:ee:ff"_s);
+        screenshot(&app.window, u"ready"_s);
+
+        m_daemon->setStatus(pending(12));
+        QTRY_VERIFY(shows(&app.window, u"in 11 s"_s));
+        QTRY_VERIFY(shows(&app.window, u"in 10 s"_s));
+        screenshot(&app.window, u"counting-down"_s);
+        button(&app.window, u"Cancel shutdown"_s)->click();
+        QTRY_VERIFY(journal.contains(u"DELETE /v1/shutdown"));
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(!button(&app.window, u"Cancel shutdown"_s)->isEnabled());
+    }
+
+    void warnings()
+    {
+        m_daemon->setStatus({{u"network"_s, QJsonObject{{u"interface"_s, u"wlan0"_s},
+                                                       {u"mac"_s, u"aa:bb:cc:dd:ee:ff"_s},
+                                                       {u"type"_s, u"wifi"_s},
+                                                       {u"wake_on_lan"_s, u"disabled"_s}}},
+                             {u"listener"_s, QJsonObject{{u"port"_s, 8127},
+                                                         {u"https"_s, false},
+                                                         {u"error"_s, QJsonObject{{u"code"_s, u"listen_failed"_s}}}}}});
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"8127 is closed"_s));
+        QVERIFY(shows(&app.window, u"Warning: disabled"_s));
+        QVERIFY(shows(&app.window, u"needs a cable"_s));
+        screenshot(&app.window, u"warnings"_s);
+    }
+
+    void changesSettings()
+    {
+        Fixture app;
+        app.window.present();
+        auto *delay = app.window.findChild<QSpinBox *>();
+        auto *https = app.window.findChild<QCheckBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        journal.clear();
+
+        // Only what changed is sent. Updates from the daemon don't touch the fields.
+        delay->setValue(30);
+        m_daemon->setStatus({{u"last_contact"_s, u"2026-12-22T20:15:12Z"_s}});
+        m_daemon->hold = true;
+        apply->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
+        QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
+        QVERIFY(!delay->isEnabled());
+        QVERIFY(!apply->isEnabled());
+
+        m_daemon->release({403, apiError("forbidden")});
+        QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
+        QCOMPARE(delay->value(), 30);
+        QVERIFY(apply->isEnabled());
+
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {
+            200, R"({"shutdown_delay_seconds":30,"https":{"enabled":false,"cert_file":"","key_file":""}})"};
+        apply->click();
+        QTRY_VERIFY(shows(&app.window, u"Saved."_s));
+        QVERIFY(!apply->isEnabled());
+
+        // HTTPS
+        const auto paths = app.window.findChildren<QLineEdit *>();
+        const auto field = [&paths](const QString &label) {
+            for (QLineEdit *path : paths) {
+                const auto labels = path->window()->findChildren<QLabel *>();
+                for (const QLabel *candidate : labels) {
+                    if (candidate->buddy() == path && candidate->text().remove(u'&') == label)
+                        return path;
+                }
+            }
+            return static_cast<QLineEdit *>(nullptr);
+        };
+        QVERIFY(!field(u"Certificate:"_s)->isEnabled());
+        https->click();
+        QVERIFY(field(u"Certificate:"_s)->isEnabled());
+        field(u"Certificate:"_s)->setText(u"/etc/ha-pc-agent/tls/fullchain.pem"_s);
+        field(u"Key:"_s)->setText(u"/etc/ha-pc-agent/tls/privkey.pem"_s);
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("key_unreadable")};
+        apply->click();
+        QTRY_VERIFY(shows(&app.window, u"can't read the key file"_s));
+        QVERIFY(https->isChecked());
+        screenshot(&app.window, u"https-error"_s);
+
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {
+            200, R"({"shutdown_delay_seconds":30,"https":{"enabled":true,)"
+                 R"("cert_file":"/etc/ha-pc-agent/tls/fullchain.pem","key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})"};
+        journal.clear();
+        apply->click();
+        QTRY_VERIFY(shows(&app.window, u"starts with https://"_s));
+        const QByteArray expected = R"({"https":{"cert_file":"/etc/ha-pc-agent/tls/fullchain.pem",)"
+                                    R"("enabled":true,"key_file":"/etc/ha-pc-agent/tls/privkey.pem"}})";
+        QCOMPARE(journal, QStringList{u"PATCH /v1/settings "_s + QString::fromUtf8(expected)});
+    }
+
+    void keepsEditsAcrossReconnect()
+    {
+        Fixture app;
+        app.window.present();
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        delay->setValue(45);
+        journal.clear();
+        m_daemon->drop();
+        QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
+        QTRY_VERIFY(delay->isEnabled());
+        QCOMPARE(delay->value(), 45);
+
+        app.window.close();
+        app.window.present();
+        QCOMPARE(delay->value(), 15);
+    }
+
+    void replacesToken()
+    {
+        m_daemon->responses[u"POST /v1/token"_s] = {201, TokenReply};
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+
+        const auto answerQuestion = [&app](const QString &text) {
+            QTimer::singleShot(100, &app.window, [&app, text] {
+                auto *question = app.window.findChild<QMessageBox *>();
+                QVERIFY(question);
+                button(question, text)->click();
+            });
+            button(&app.window, u"New token…"_s)->click();
+        };
+        answerQuestion(u"Cancel"_s);
+        QTest::qWait(100);
+        QVERIFY(!journal.contains(u"POST /v1/token"));
+
+        answerQuestion(u"Replace token"_s);
+        QTRY_VERIFY(tokenDialog(app.window));
+        QVERIFY(journal.contains(u"POST /v1/token"));
+        screenshot(tokenDialog(app.window), u"new-token"_s);
+        checkTokenDialog(app.window);
+
+        m_daemon->responses[u"POST /v1/token"_s] = {403, apiError("forbidden")};
+        answerQuestion(u"Replace token"_s);
+        QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
+        QVERIFY(!tokenDialog(app.window));
+    }
+
+    // The program itself
+
+    void singleInstance()
+    {
+        qputenv("HA_PC_AGENT_SOCKET", socketPath().toUtf8());
+        QProcess first;
+        first.setProcessChannelMode(QProcess::ForwardedChannels);
+        first.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
+        QTRY_COMPARE(m_daemon->streams(), 1);
+        QTest::qWait(300);
+        QVERIFY(journal.isEmpty()); // An open window loads the settings.
+
+        QProcess second;
+        second.start(QStringLiteral(TRAY_BINARY), {u"--background"_s});
+        QTRY_COMPARE(second.state(), QProcess::NotRunning);
+        QCOMPARE(second.exitCode(), 0);
+        QVERIFY(journal.isEmpty());
+
+        second.start(QStringLiteral(TRAY_BINARY), {});
+        QTRY_COMPARE(second.state(), QProcess::NotRunning);
+        QCOMPARE(second.exitCode(), 0);
+        QTRY_COMPARE(journal, QStringList{u"GET /v1/settings"_s});
+        QCOMPARE(first.state(), QProcess::Running);
+
+        first.terminate();
+        QVERIFY(first.waitForFinished());
+
+        first.start(QStringLiteral(TRAY_BINARY), {});
+        QTRY_COMPARE(journal.size(), 2);
+        first.terminate();
+        QVERIFY(first.waitForFinished());
+    }
+
+private:
+    struct Fixture {
+        AgentClient client{socketPath()};
+        ServiceControl service{&client};
+        SettingsWindow window{&client, &service};
+
+        Fixture() { client.connectToAgent(); }
+    };
+
+    static QString socketPath()
+    {
+        static const QTemporaryDir directory;
+        return directory.filePath(u"agent.sock"_s);
+    }
+
+    void sendChunk(const QByteArray &data)
+    {
+        m_daemon->sendRaw(data);
+        QTest::qWait(1);
+    }
+
+    static QStringList systemdCalls()
+    {
+        QStringList calls = journal;
+        calls.removeIf([](const QString &entry) { return entry.contains(u'/'); });
+        return calls;
+    }
+
+    static QDialog *tokenDialog(const SettingsWindow &window)
+    {
+        const auto dialogs = window.findChildren<QDialog *>();
+        for (QDialog *dialog : dialogs) {
+            if (dialog->isVisible() && shows(dialog, u"won't be shown again"_s))
+                return dialog;
+        }
+        return nullptr;
+    }
+
+    static void checkTokenDialog(const SettingsWindow &window)
+    {
+        const QPointer<QDialog> dialog = tokenDialog(window);
+        QCOMPARE(dialog->findChild<QLineEdit *>()->text(), QString::fromLatin1(Token));
+        button(dialog, u"Copy"_s)->click();
+        QCOMPARE(QApplication::clipboard()->text(), QString::fromLatin1(Token));
+        button(dialog, u"Close"_s)->click();
+        QTRY_VERIFY(!dialog);
+    }
+
+    QDBusConnection m_bus{QString()};
+    std::unique_ptr<FakeNotifications> m_notifications;
+    std::unique_ptr<FakeSystemd> m_systemd;
+    std::unique_ptr<FakeDaemon> m_daemon;
+};
+
+int main(int argc, char *argv[])
+{
+    // A private bus stands in for both the session and the system bus, so that no test reaches the real ones.
+    QTemporaryDir directory;
+    QFile config(directory.filePath(u"bus.conf"_s));
+    if (!config.open(QIODevice::WriteOnly))
+        return 1;
+    config.write("<busconfig><type>session</type><listen>unix:dir=" + directory.path().toUtf8()
+                 + R"(</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/>)"
+                   R"(<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>)");
+    config.close();
+    QProcess bus;
+    bus.start(QStringLiteral(DBUS_DAEMON), {u"--nofork"_s, u"--print-address"_s, u"--config-file="_s + config.fileName()});
+    if (!bus.waitForReadyRead())
+        qFatal("dbus-daemon didn't start");
+    const QByteArray address = bus.readLine().trimmed();
+    qputenv("DBUS_SESSION_BUS_ADDRESS", address);
+    qputenv("DBUS_SYSTEM_BUS_ADDRESS", address);
+
+    qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
+    qputenv("XDG_DATA_DIRS", DATA_DIR ":/usr/local/share:/usr/share");
+    qputenv("LC_ALL", "C.UTF-8");
+    qputenv("TZ", "UTC");
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+
+    int result = 0;
+    {
+        QApplication app(argc, argv);
+        QApplication::setApplicationName(u"ha-pc-agent"_s);
+        QApplication::setQuitOnLastWindowClosed(false);
+        TestGui test;
+        result = QTest::qExec(&test, argc, argv);
+    }
+    bus.terminate();
+    bus.waitForFinished();
+    return result;
+}
+
+#include "test_gui.moc"

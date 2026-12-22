@@ -1,0 +1,292 @@
+#pragma once
+
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusVirtualObject>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMap>
+#include <QPointer>
+
+using namespace Qt::StringLiterals;
+
+// What the application asked for, in order, over HTTP and D-Bus.
+inline QStringList journal;
+
+class FakeDaemon : public QObject
+{
+    Q_OBJECT
+
+public:
+    struct Response {
+        int status;
+        QByteArray body;
+    };
+
+    explicit FakeDaemon(const QString &path)
+        : m_path(path)
+    {
+        connect(&m_server, &QLocalServer::newConnection, this, [this] {
+            while (QLocalSocket *socket = m_server.nextPendingConnection()) {
+                m_sockets << socket;
+                connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
+            }
+        });
+        start();
+    }
+
+    void start()
+    {
+        QLocalServer::removeServer(m_path);
+        if (!m_server.listen(m_path))
+            qFatal("The fake daemon can't listen");
+    }
+
+    void stop()
+    {
+        m_server.close();
+        drop();
+    }
+
+    // Closes all connections, but goes on accepting new ones.
+    void drop()
+    {
+        m_streams.clear();
+        for (const QPointer<QLocalSocket> &socket : std::exchange(m_sockets, {}))
+            delete socket.data();
+    }
+
+    // Changes fields of the status and sends it to the clients.
+    void setStatus(const QJsonObject &fields)
+    {
+        for (auto field = fields.begin(); field != fields.end(); ++field)
+            status[field.key()] = field.value();
+        sendRaw(event());
+    }
+
+    QByteArray event() const
+    {
+        return "event: status\ndata: " + QJsonDocument(status).toJson(QJsonDocument::Compact) + "\n\n";
+    }
+
+    void sendRaw(const QByteArray &data)
+    {
+        for (const QPointer<QLocalSocket> &stream : std::as_const(m_streams)) {
+            if (stream) {
+                stream->write(data);
+                stream->flush();
+            }
+        }
+    }
+
+    // Answers a request for which `responses` had no entry because `hold` was set.
+    void release(const Response &response)
+    {
+        hold = false;
+        if (m_held)
+            answer(m_held, response);
+    }
+
+    qsizetype streams() const { return m_streams.size(); }
+
+    QJsonObject status = QJsonDocument::fromJson(R"({
+        "version": "0.1.0", "hostname": "my-pc", "shutdown": null,
+        "network": {"interface": "eth0", "mac": "aa:bb:cc:dd:ee:ff", "type": "ethernet", "wake_on_lan": "enabled"},
+        "listener": {"port": 8127, "https": false, "error": null},
+        "token": {"configured": true, "created_at": "2026-12-22T18:00:00Z"},
+        "last_contact": null})").object();
+    QMap<QString, Response> responses;
+    bool sendFirstEvent = true;
+    bool hold = false; // Leave everything except GET without an answer until release().
+
+private:
+    void read(QLocalSocket *socket)
+    {
+        QByteArray &buffer = m_buffers[socket];
+        buffer += socket->readAll();
+        const qsizetype headEnd = buffer.indexOf("\r\n\r\n");
+        if (headEnd < 0)
+            return;
+        qsizetype length = 0;
+        const QList<QByteArray> head = buffer.first(headEnd).split('\n');
+        for (const QByteArray &line : head) {
+            if (line.toLower().startsWith("content-length:"))
+                length = line.sliced(15).trimmed().toInt();
+        }
+        if (buffer.size() < headEnd + 4 + length)
+            return;
+        const QByteArray body = buffer.sliced(headEnd + 4, length);
+        buffer.clear();
+
+        const QList<QByteArray> words = head.first().split(' ');
+        const QString request = QString::fromUtf8(words[0] + ' ' + words[1]);
+        if (request == u"GET /v1/events") {
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: identity\r\n\r\n");
+            m_streams << socket;
+            if (sendFirstEvent)
+                socket->write(event());
+            return;
+        }
+        journal << (body.isEmpty() ? request : request + u' ' + QString::fromUtf8(body));
+        if (hold && !request.startsWith(u"GET")) {
+            m_held = socket;
+            return;
+        }
+        answer(socket, responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"}));
+    }
+
+    static void answer(QLocalSocket *socket, const Response &response)
+    {
+        socket->write("HTTP/1.1 " + QByteArray::number(response.status) + " Fake\r\n"
+                      + (response.status == 204 ? QByteArray()
+                                                : "Content-Length: " + QByteArray::number(response.body.size()) + "\r\n")
+                      + "\r\n" + response.body);
+    }
+
+    const QString m_path;
+    QLocalServer m_server;
+    QList<QPointer<QLocalSocket>> m_sockets;
+    QList<QPointer<QLocalSocket>> m_streams;
+    QMap<QLocalSocket *, QByteArray> m_buffers;
+    QPointer<QLocalSocket> m_held;
+};
+
+// org.freedesktop.systemd1 with one unit.
+class FakeSystemd : public QDBusVirtualObject
+{
+    Q_OBJECT
+
+public:
+    explicit FakeSystemd(QDBusConnection bus)
+        : m_bus(bus)
+    {
+        m_bus.registerVirtualObject(u"/org/freedesktop/systemd1"_s, this, QDBusConnection::SubPath);
+        if (!m_bus.registerService(u"org.freedesktop.systemd1"_s))
+            qFatal("The fake systemd can't start");
+    }
+
+    void setUnit(const QVariantMap &properties)
+    {
+        for (auto property = properties.begin(); property != properties.end(); ++property)
+            m_unit[property.key()] = property.value();
+        QDBusMessage signal = QDBusMessage::createSignal(UnitPath, u"org.freedesktop.DBus.Properties"_s,
+                                                         u"PropertiesChanged"_s);
+        signal << u"org.freedesktop.systemd1.Unit"_s << properties << QStringList();
+        m_bus.send(signal);
+    }
+
+    void setUnit(const QString &active, const QString &unitFile, const QString &load = u"loaded"_s)
+    {
+        setUnit({{u"LoadState"_s, load}, {u"ActiveState"_s, active}, {u"UnitFileState"_s, unitFile},
+                 {u"SubState"_s, QString()}, {u"Result"_s, u"success"_s}, {u"ExecMainStatus"_s, 0}});
+    }
+
+    QString introspect(const QString &) const override { return {}; }
+
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
+    {
+        const QString member = message.member();
+        if (member == u"LoadUnit") {
+            connection.send(message.createReply(QVariant::fromValue(QDBusObjectPath(UnitPath))));
+        } else if (member == u"GetAll") {
+            connection.send(message.createReply(m_unit));
+        } else if (member == u"Subscribe") {
+            connection.send(message.createReply());
+        } else {
+            journal << member;
+            if (!message.isInteractiveAuthorizationAllowed())
+                qFatal("systemd would refuse to ask for the password");
+            if (member == refuse) {
+                connection.send(message.createErrorReply(QDBusError::AccessDenied, u"Access denied"_s));
+                return true;
+            }
+            connection.send(message.createReply());
+            if (member == u"EnableUnitFiles")
+                setUnit({{u"UnitFileState"_s, u"enabled"_s}});
+            else if (member == u"DisableUnitFiles")
+                setUnit({{u"UnitFileState"_s, u"disabled"_s}});
+            else if (member == u"StartUnit" || member == u"RestartUnit")
+                setUnit({{u"ActiveState"_s, u"active"_s}});
+            else if (member == u"StopUnit")
+                setUnit({{u"ActiveState"_s, u"inactive"_s}});
+        }
+        return true;
+    }
+
+    QString refuse; // This method is answered as if the user had dismissed the password prompt.
+
+private:
+    inline static const QString UnitPath = u"/org/freedesktop/systemd1/unit/ha_2dpc_2dagentd_2eservice"_s;
+    QDBusConnection m_bus;
+    QVariantMap m_unit;
+};
+
+// org.freedesktop.Notifications, remembers what is on the screen.
+class FakeNotifications : public QDBusVirtualObject
+{
+    Q_OBJECT
+
+public:
+    struct Notification {
+        QString title;
+        QString text;
+        QStringList actions; // key, label, key, label...
+        QVariantMap hints;
+    };
+
+    explicit FakeNotifications(QDBusConnection bus)
+        : m_bus(bus)
+    {
+        m_bus.registerVirtualObject(Path, this);
+        if (!m_bus.registerService(Name))
+            qFatal("The fake notification server can't start");
+    }
+
+    void click(uint id, const QString &label)
+    {
+        const QStringList &actions = visible[id].actions;
+        const QString key = actions.value(actions.indexOf(label) - 1);
+        m_bus.send(QDBusMessage::createSignal(Path, Name, u"ActionInvoked"_s) << id << key);
+        close(id, 2);
+    }
+
+    void close(uint id, uint reason)
+    {
+        if (visible.remove(id))
+            m_bus.send(QDBusMessage::createSignal(Path, Name, u"NotificationClosed"_s) << id << reason);
+    }
+
+    QString introspect(const QString &) const override { return {}; }
+
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
+    {
+        const QVariantList arguments = message.arguments();
+        if (message.member() == u"GetCapabilities") {
+            connection.send(message.createReply(QStringList{u"actions"_s, u"body"_s, u"persistence"_s}));
+        } else if (message.member() == u"Notify") {
+            const uint id = ++shown;
+            visible[id] = {arguments[3].toString(), arguments[4].toString(), arguments[5].toStringList(),
+                           qdbus_cast<QVariantMap>(arguments[6])};
+            connection.send(message.createReply(id));
+        } else if (message.member() == u"CloseNotification") {
+            connection.send(message.createReply());
+            close(arguments[0].toUInt(), 3);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    QMap<uint, Notification> visible;
+    uint shown = 0; // how many there have been so far
+
+private:
+    inline static const QString Path = u"/org/freedesktop/Notifications"_s;
+    inline static const QString Name = u"org.freedesktop.Notifications"_s;
+    QDBusConnection m_bus;
+};
