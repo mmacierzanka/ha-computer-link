@@ -47,11 +47,12 @@ build/ha-computer-linkd --dry-run --state-dir /tmp/hacl --socket /tmp/hacl/agent
 HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
-- `--dry-run` schedules logind's `dry-poweroff`, which counts down but doesn't power off.
+- `--dry-run` schedules logind's `dry-poweroff`, which counts down but doesn't power off. It only logs a request to lock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 
 ## Conventions
 
+- The program and the integration always have the same version number, raised in both repositories together.
 - Everything in the repository is in English. User-visible GUI strings go through `tr()`.
 - Prefer the standard library. A new dependency needs a reason in the PR description.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
