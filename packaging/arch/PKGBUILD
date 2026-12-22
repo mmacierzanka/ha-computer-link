@@ -9,6 +9,7 @@ url=https://github.com/mmacierzanka/ha-pc-agent
 license=(MIT)
 options=(!debug)
 makedepends=(git go cmake qt6-base qt6-svg knotifications)
+checkdepends=(dbus)
 # Builds the last commit of the local checkout. For a release (updpkgsums fills in the checksum):
 # source=("$url/archive/v$pkgver/$pkgbase-$pkgver.tar.gz")
 source=("$pkgbase-$pkgver::git+file://$startdir/../..#commit=$(git -C "$startdir" rev-parse HEAD)")

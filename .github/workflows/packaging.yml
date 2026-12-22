@@ -18,7 +18,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make golang g++ cmake \
-            qt6-base-dev qt6-svg-dev libkf6notifications-dev desktop-file-utils
+            qt6-base-dev qt6-svg-dev qt6-svg-plugins libkf6notifications-dev dbus-daemon desktop-file-utils
       - uses: actions/checkout@v7
       - run: make build PREFIX=/usr
       - run: make lint

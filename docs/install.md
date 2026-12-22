@@ -21,7 +21,7 @@ This installs both packages, `ha-pc-agent` and `ha-pc-agent-tray`. For the servi
    Debian and Ubuntu:
 
    ```sh
-   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev libkf6notifications-dev
+   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev qt6-svg-plugins libkf6notifications-dev
    ```
 
    Fedora:
