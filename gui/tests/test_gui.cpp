@@ -747,6 +747,7 @@ private Q_SLOTS:
         app.window.findChild<QSpinBox *>()->setFocus();
         QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab, Qt::ControlModifier);
         QCOMPARE(currentTab(&app.window), u"General"_s);
+        QTRY_VERIFY(button(&app.window, u"Disable service"_s));
         QVERIFY(!button(&app.window, u"Disable service"_s)->hasFocus());
 
         // The answer comes after the user has gone to the other tab.
@@ -778,7 +779,7 @@ private Q_SLOTS:
             return key != nullptr;
         };
         QTRY_VERIFY(findKey());
-        app.window.resize(app.window.width(), 300); // a small screen
+        app.window.resize(1, 300); // a small screen
         key->setText(u"/c"_s);
         openTab(&app.window, u"Power"_s);
         app.window.findChild<QSpinBox *>()->setValue(30);

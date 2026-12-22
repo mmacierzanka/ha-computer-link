@@ -400,7 +400,6 @@ void SettingsWindow::showField(const QString &errorCode)
         return;
     m_tabs->setCurrentIndex(field == m_delay ? Power : General);
     field->setFocus();
-    m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(field);
 }
 
 void SettingsWindow::showMessage(MessageKind kind, const QString &text)
@@ -597,6 +596,8 @@ void SettingsWindow::applyChanges()
             showField(reply.body[u"error"][u"code"].toString());
             showMessage(reply.status == 403 ? MessageKind::Information : MessageKind::Warning,
                         Texts::requestError(reply.status, reply.body));
+            layout()->activate(); // the message has just taken some of the height
+            m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(focusWidget());
             return;
         }
         const bool hasHttps = m_settings[u"https"][u"enabled"].toBool();
