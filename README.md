@@ -2,7 +2,7 @@
 
 Turn your Linux PC off from Home Assistant, with a countdown you can see and cancel.
 
-> **Status:** early development, nothing to install yet.
+> **Status:** early development. See [Installation](docs/install.md).
 
 - **Delayed shutdown:** Home Assistant asks, the PC counts down (15 seconds by default) and powers off.
 - **Desktop notification** with a Cancel button, a tray icon and a settings window.
