@@ -291,13 +291,46 @@ private Q_SLOTS:
         QVERIFY(!cancel->isEnabled());
 
         m_daemon->setStatus(pending(60));
-        QTRY_VERIFY(icon->toolTip().contains(u"Shutting down at"));
-        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-pending-symbolic"));
+        QTRY_VERIFY(icon->toolTip().contains(u"Shutting down"));
         QVERIFY(cancel->isEnabled());
 
         m_daemon->drop();
         QTRY_VERIFY(icon->toolTip().contains(u"not running"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
+    }
+
+    void trayCountsDown()
+    {
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        // Whether the ring is still there, half of the way from 12 o'clock to 3 and to 9 o'clock.
+        const auto ring = [icon] {
+            const QImage image = icon->icon().pixmap(64, 64).toImage();
+            return std::pair(qAlpha(image.pixel(50, 13)) == 255, qAlpha(image.pixel(13, 13)) == 255);
+        };
+        client.connectToAgent();
+        QTest::qWait(1000 - QTime::currentTime().msec()); // the daemon gives whole seconds
+        m_daemon->setStatus(pending(7));
+        QTRY_VERIFY(icon->toolTip().contains(Texts::shutdownTime(client.shutdownAt()) + u", in 6 s"));
+        QCOMPARE(ring(), std::pair(true, true));
+        QTRY_VERIFY(icon->toolTip().endsWith(u"in 5 s"));
+        QCOMPARE(ring(), std::pair(false, true));
+
+        // A reconnect goes on where it was.
+        m_daemon->drop();
+        QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
+        QTRY_VERIFY(icon->icon().name().isEmpty());
+        QCOMPARE(ring(), std::pair(false, true));
+        QTRY_VERIFY_WITH_TIMEOUT(icon->toolTip().endsWith(u"in 0 s"), 7s);
+        QCOMPARE(ring(), std::pair(false, false));
+
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_COMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
+        QTest::qWait(1100);
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
     }
 
     // Quitting
@@ -548,6 +581,12 @@ private Q_SLOTS:
         QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
         QVERIFY(Texts::countdown(now.addSecs(7260), now).endsWith(u"in 2 h 1 min"));
         QVERIFY(Texts::countdown(now.addSecs(-1), now).endsWith(u"in 0 s"));
+
+        QCOMPARE(Texts::shortCountdown(99), u"99"_s);
+        QCOMPARE(Texts::shortCountdown(100), u"2m"_s);
+        QCOMPARE(Texts::shortCountdown(300), u"5m"_s);
+        QCOMPARE(Texts::shortCountdown(5969), u"99m"_s);
+        QCOMPARE(Texts::shortCountdown(5970), u"2h"_s);
 
         const auto wake = [](const QString &type, const QString &state) {
             return Texts::wakeOnLan({{u"network"_s, QJsonObject{{u"type"_s, type}, {u"wake_on_lan"_s, state}}}});

@@ -51,7 +51,6 @@ install(FILES data/${APP_ID}.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hico
 install(FILES
     data/${APP_ID}-symbolic.svg
     data/${APP_ID}-offline-symbolic.svg
-    data/${APP_ID}-pending-symbolic.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 install(FILES data/ha-pc-agent.notifyrc DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6)
 

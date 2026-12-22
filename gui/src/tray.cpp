@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 
 using namespace Qt::StringLiterals;
@@ -25,6 +26,43 @@ QMessageBox *createDialog(QMessageBox::Icon icon, const QString &text, QMessageB
     // The dialogs of some desktops don't follow later changes of the text and the checkbox.
     dialog->setOption(QMessageBox::Option::DontUseNativeDialog);
     return dialog;
+}
+
+// Drawn here, because a themed icon can't change every second. The panel gets it as pixels.
+QIcon countdownIcon(qint64 seconds, qint64 total)
+{
+    // The color of the panel is unknown. This one has a contrast of at least 3:1 with both light and dark ones.
+    static const QColor color(0xd95f00);
+    const QString text = Texts::shortCountdown(seconds);
+    QIcon icon;
+    for (const int size : {16, 22, 24, 32, 44, 48, 64}) { // Qt doesn't send larger ones
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(size / 2.0, size / 2.0);
+        painter.scale(size / 22.0, size / 22.0);
+
+        const QRectF ring(-9, -9, 18, 18);
+        painter.setOpacity(0.3);
+        painter.setPen(QPen(color, 2));
+        painter.drawEllipse(ring);
+        painter.setOpacity(1);
+        painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::FlatCap));
+        // In 1/16 of a degree, counterclockwise from 12 o'clock, so that the gap grows clockwise.
+        painter.drawArc(ring, 90 * 16, int(360 * 16 * qMin(seconds, total) / total));
+
+        QFont font = QApplication::font();
+        font.setPixelSize(10);
+        font.setBold(true);
+        painter.setFont(font);
+        const double fit = qMin(1.0, 13 / QFontMetricsF(font).horizontalAdvance(text));
+        painter.scale(fit, fit);
+        painter.drawText(QRectF(-50, -50, 100, 100), Qt::AlignCenter, text);
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
 }
 
 void present(QWidget *dialog)
@@ -51,6 +89,9 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     });
     connect(client, &AgentClient::changed, this, &Tray::update);
     connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
+    m_clock.setSingleShot(true);
+    m_clock.setTimerType(Qt::PreciseTimer);
+    connect(&m_clock, &QTimer::timeout, this, &Tray::update);
     connect(service, &ServiceControl::changed, this, &Tray::updateQuestion);
     update();
     m_icon.show();
@@ -64,22 +105,27 @@ Tray::~Tray()
 
 void Tray::update()
 {
+    updateNotification();
+    m_clock.stop();
     const QDateTime at = m_client->shutdownAt();
     const bool connected = m_client->isConnected();
-    QString icon = QStringLiteral(APP_ID "-offline-symbolic");
-    QString state = tr("Service not running");
+    QString state;
     if (connected && at.isValid()) {
-        icon = QStringLiteral(APP_ID "-pending-symbolic");
-        state = tr("Shutting down at %1").arg(Texts::shutdownTime(at));
-    } else if (connected) {
-        icon = QStringLiteral(APP_ID "-symbolic");
-        state = tr("Ready");
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const qint64 left = qMax(0, now.msecsTo(at));
+        m_icon.setIcon(countdownIcon(left / 1000, m_total));
+        state = tr("Shutting down. %1").arg(Texts::countdown(at, now));
+        if (left > 0)
+            m_clock.start(left % 1000 + 1); // when the number of seconds changes
+    } else {
+        // By name, so that the panel draws it in its own colors.
+        m_icon.setIcon(QIcon::fromTheme(connected ? QStringLiteral(APP_ID "-symbolic")
+                                                  : QStringLiteral(APP_ID "-offline-symbolic"),
+                                        QApplication::windowIcon()));
+        state = connected ? tr("Ready") : tr("Service not running");
     }
-    // By name, so that the panel draws it in its own colors.
-    m_icon.setIcon(QIcon::fromTheme(icon, QApplication::windowIcon()));
     m_icon.setToolTip(tr("HA PC Agent: %1").arg(state));
     m_cancel->setEnabled(connected && at.isValid());
-    updateNotification();
 }
 
 void Tray::updateNotification()
@@ -89,6 +135,7 @@ void Tray::updateNotification()
     if (at == m_notifiedAt)
         return;
     m_notifiedAt = at;
+    m_total = qMax(1, QDateTime::currentDateTimeUtc().secsTo(at));
     if (m_notification)
         m_notification->close();
     if (m_cancelFailed)

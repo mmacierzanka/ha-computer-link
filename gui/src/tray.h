@@ -4,6 +4,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QSystemTrayIcon>
+#include <QTimer>
 
 class AgentClient;
 class KNotification;
@@ -39,6 +40,8 @@ private:
     QPointer<KNotification> m_notification;
     QPointer<KNotification> m_cancelFailed;
     QDateTime m_notifiedAt;
+    qint64 m_total = 0; // seconds that were left when the countdown was first seen
+    QTimer m_clock; // runs only during a countdown
     QPointer<QMessageBox> m_question;
     bool m_disabling = false;
 };
