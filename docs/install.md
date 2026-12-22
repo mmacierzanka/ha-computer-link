@@ -70,6 +70,8 @@ With the GUI: start **HA PC Agent** from the application menu, enable the servic
 
 From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself, but the application menu always opens the window.
 
+If KDE Plasma shows no tray icon after an installation from source, log out and in again: a running panel may not find newly installed icons.
+
 Without the GUI, enable the service:
 
 ```sh
@@ -178,7 +180,7 @@ sudo systemctl restart polkit
 sudo systemctl try-restart ha-pc-agentd
 ```
 
-The GUI runs the new version after you restart it or log in again.
+The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
 
 ## Uninstalling
 

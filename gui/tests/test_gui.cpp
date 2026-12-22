@@ -275,14 +275,17 @@ private Q_SLOTS:
         const auto *icon = tray.findChild<QSystemTrayIcon *>();
         const QAction *cancel = icon->contextMenu()->actions().first();
         QVERIFY(icon->toolTip().contains(u"not running"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
 
         client.connectToAgent();
         QTRY_VERIFY(icon->toolTip().contains(u"Ready"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-symbolic"));
         QVERIFY(!cancel->isEnabled());
 
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(icon->toolTip().contains(u"Shutting down at"));
+        QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-pending-symbolic"));
         QVERIFY(cancel->isEnabled());
 
         m_daemon->drop();
@@ -968,6 +971,9 @@ int main(int argc, char *argv[])
         QApplication app(argc, argv);
         QApplication::setApplicationName(u"ha-pc-agent"_s);
         QApplication::setQuitOnLastWindowClosed(false);
+        // Only the icons from the source tree, not the installed ones.
+        QIcon::setThemeSearchPaths({QStringLiteral(DATA_DIR "/icons")});
+        QIcon::setThemeName(u"hicolor"_s);
         TestGui test;
         result = QTest::qExec(&test, argc, argv);
     }

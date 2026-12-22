@@ -37,16 +37,17 @@ void Tray::update()
 {
     const QDateTime at = m_client->shutdownAt();
     const bool connected = m_client->isConnected();
-    QString icon = u"offline"_s;
+    QString icon = QStringLiteral(APP_ID "-offline-symbolic");
     QString state = tr("Service not running");
     if (connected && at.isValid()) {
-        icon = u"pending"_s;
+        icon = QStringLiteral(APP_ID "-pending-symbolic");
         state = tr("Shutting down at %1").arg(Texts::shutdownTime(at));
     } else if (connected) {
-        icon = QStringLiteral(APP_ID);
+        icon = QStringLiteral(APP_ID "-symbolic");
         state = tr("Ready");
     }
-    m_icon.setIcon(QIcon(u":/icons/%1.svg"_s.arg(icon)));
+    // By name, so that the panel draws it in its own colors.
+    m_icon.setIcon(QIcon::fromTheme(icon, QApplication::windowIcon()));
     m_icon.setToolTip(tr("HA PC Agent: %1").arg(state));
     m_cancel->setEnabled(connected && at.isValid());
     updateNotification();

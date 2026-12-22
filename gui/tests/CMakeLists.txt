@@ -8,6 +8,12 @@ endif()
 # KNotifications shows only events that it finds in the data directories.
 configure_file(../data/ha-pc-agent.notifyrc ${CMAKE_CURRENT_BINARY_DIR}/share/knotifications6/ha-pc-agent.notifyrc COPYONLY)
 
+# A minimal icon theme with the tray icons.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/share/icons/hicolor/index.theme
+    "[Icon Theme]\nName=Test\nDirectories=symbolic/apps\n\n[symbolic/apps]\nSize=16\nType=Scalable\n")
+file(COPY ../data/ DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/share/icons/hicolor/symbolic/apps
+    FILES_MATCHING PATTERN "*-symbolic.svg")
+
 qt_add_executable(test_gui test_gui.cpp fakes.h)
 target_link_libraries(test_gui PRIVATE core Qt6::Test)
 target_compile_definitions(test_gui PRIVATE
