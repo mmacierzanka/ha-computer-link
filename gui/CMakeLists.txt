@@ -15,7 +15,7 @@ endif()
 include(GNUInstallDirs)
 include(CTest)
 
-# Svg isn't called directly: its image plugin renders the tray icons.
+# Svg isn't called directly: its image plugin renders the icons.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core DBus Network Svg Widgets)
 find_package(KF6Notifications 6.0 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
@@ -37,11 +37,7 @@ add_library(core OBJECT
 )
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::DBus Qt6::Network Qt6::Widgets KF6::Notifications)
-qt_add_resources(core icons PREFIX /icons BASE data FILES
-    data/${APP_ID}.svg
-    data/pending.svg
-    data/offline.svg
-)
+qt_add_resources(core icons PREFIX /icons BASE data FILES data/${APP_ID}.svg)
 
 qt_add_executable(ha-pc-agent-tray src/main.cpp)
 target_link_libraries(ha-pc-agent-tray PRIVATE core)
@@ -52,6 +48,11 @@ install(FILES data/${APP_ID}-autostart.desktop
     DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart
     RENAME ${APP_ID}.desktop)
 install(FILES data/${APP_ID}.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES
+    data/${APP_ID}-symbolic.svg
+    data/${APP_ID}-offline-symbolic.svg
+    data/${APP_ID}-pending-symbolic.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 install(FILES data/ha-pc-agent.notifyrc DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6)
 
 if(BUILD_TESTING)

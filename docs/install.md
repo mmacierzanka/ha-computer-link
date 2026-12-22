@@ -68,6 +68,8 @@ Keep the directory: uninstalling uses it.
 
 With the GUI: start **HA PC Agent** from the application menu, enable the service in its window and create a token. The token is shown only once, so paste it into Home Assistant right away.
 
+If KDE Plasma shows no tray icon after an installation from source, log out and in again: a running panel may not find newly installed icons.
+
 Without the GUI, enable the service:
 
 ```sh
@@ -176,7 +178,7 @@ sudo systemctl restart polkit
 sudo systemctl try-restart ha-pc-agentd
 ```
 
-The GUI runs the new version after you restart it or log in again.
+The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
 
 ## Uninstalling
 
