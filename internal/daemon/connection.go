@@ -73,8 +73,8 @@ var defaultTiming = timing{
 	slow:     6 * time.Minute,
 }
 
-func (t timing) retryDelay(failures int, p *problem) time.Duration {
-	if p.slow() {
+func (t timing) retryDelay(failures int, slow bool) time.Duration {
+	if slow {
 		return t.slow - rand.N(t.slow/3)
 	}
 	whole := t.retryMax
@@ -164,10 +164,11 @@ func (r *run) loop() {
 		failure := explain(err, r.to.Key)
 		r.d.setState(r, stateConnecting, failure, nil)
 		failures++
+		slow := failure.slow() || errors.Is(err, errUnauthorized)
 		select {
 		case <-r.ctx.Done():
 			return
-		case <-time.After(r.d.timing.retryDelay(failures, failure)):
+		case <-time.After(r.d.timing.retryDelay(failures, slow)):
 		}
 	}
 }

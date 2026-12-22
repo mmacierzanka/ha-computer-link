@@ -109,7 +109,7 @@ Right after that both sides speak without waiting for each other: Home Assistant
 
 **Second connection with the same key.** The new one wins and the old one is closed with `replaced`. An agent never has two connections, so one that sees `replaced` knows that something else uses its key, e.g. a clone of the disk.
 
-**Retrying.** The first attempt after the start, pairing or waking up is immediate. After that the agent waits a random time between half of and the whole of 1, 2, 4, 8, 16, 30, 30… seconds, but at least 1. A connection that lasted 30 seconds starts the series again. After an error marked *slow* in the [list](#error-codes) it waits 4–6 minutes instead: only the user can fix it, and frequent `401` responses may get the computer blocked by a proxy.
+**Retrying.** The first attempt after the start, pairing or waking up is immediate. After that the agent waits a random time between half of and the whole of 1, 2, 4, 8, 16, 30, 30… seconds, but at least 1. A connection that lasted 30 seconds starts the series again. After an error marked *slow* in the [list](#error-codes) and after any `401` it waits 4–6 minutes instead: only the user can fix it, and frequent `401` responses may get the computer blocked by a proxy.
 
 **Liveness.** Both sides send a WebSocket ping every 15 seconds and drop the connection when the pong doesn't come within 7.5–10 seconds, so a dead connection is noticed after at most 25 seconds.
 
@@ -299,7 +299,7 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | `redirected` | agent | normal | the address answers with a redirect (3xx): enter the final one, often with `https://` |
 | `integration_not_found` | agent | normal | 404: the integration isn't installed, all its computers are disabled or removed, Home Assistant is starting, or the address is wrong |
 | `address_blocked` | agent | normal | 403: Home Assistant (`ip_bans.yaml`) or a proxy blocks this computer |
-| `unexpected_response` | agent | normal | anything else that isn't Home Assistant with the integration |
+| `unexpected_response` | agent | normal, slow after `401` | anything else that isn't Home Assistant with the integration |
 
 ### Command results
 

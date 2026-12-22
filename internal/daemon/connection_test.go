@@ -488,15 +488,39 @@ func TestNetworkProblems(t *testing.T) {
 func TestRetryDelay(t *testing.T) {
 	for failures, whole := range map[int]time.Duration{1: 1, 2: 2, 3: 4, 4: 8, 5: 16, 6: 30, 7: 30, 1000: 30} {
 		for range 100 {
-			got := defaultTiming.retryDelay(failures, &problem{Code: "cannot_connect"})
+			got := defaultTiming.retryDelay(failures, false)
 			if got < time.Second || got < whole*time.Second/2 || got > whole*time.Second {
 				t.Errorf("after %d failures: %s", failures, got)
 			}
-			got = defaultTiming.retryDelay(failures, &problem{Code: "invalid_key"})
+			got = defaultTiming.retryDelay(failures, true)
 			if got < 4*time.Minute || got > 6*time.Minute {
 				t.Errorf("slow: %s", got)
 			}
 		}
+	}
+}
+
+func TestEvery401IsSlow(t *testing.T) {
+	for want, handler := range map[string]http.HandlerFunc{
+		"unexpected_response": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) },
+		"brand_new":           func(w http.ResponseWriter, _ *http.Request) { refuse(w, 401, "brand_new", "") },
+	} {
+		t.Run(want, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				handler(w, r)
+			}))
+			defer server.Close()
+			f := pairedFixture(t, newHomeAssistant(t))
+			f.config.HomeAssistant.URL = server.URL
+			f.start()
+			f.waitState(stateConnecting, want)
+			time.Sleep(50 * time.Millisecond)
+			if attempts.Load() != 1 {
+				t.Error("retried at once")
+			}
+		})
 	}
 }
 

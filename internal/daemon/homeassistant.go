@@ -39,6 +39,9 @@ var (
 	devicePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`)
 )
 
+// errUnauthorized marks every 401, whatever its code.
+var errUnauthorized = errors.New("unauthorized")
+
 // problem is an error with a code from docs/protocol.md.
 type problem struct {
 	Code    string `json:"code"`
@@ -123,6 +126,9 @@ func (e *exchange) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if resp.StatusCode != e.want {
 		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("%w: %w", errUnauthorized, refusal(resp))
+		}
 		return nil, refusal(resp)
 	}
 	return resp, nil
