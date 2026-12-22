@@ -257,7 +257,8 @@ void Tray::disableServiceAndQuit()
         updateQuestion();
         QMessageBox *dialog =
             createDialog(QMessageBox::Warning,
-                         tr("HA Computer Link didn't quit, because the service couldn't be disabled."), QMessageBox::Ok);
+                         tr("HA Computer Link didn't quit, because the service couldn't be disabled."),
+                         QMessageBox::Ok);
         dialog->setInformativeText(error.message());
         present(dialog);
     });
