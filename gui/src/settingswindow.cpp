@@ -216,6 +216,7 @@ void SettingsWindow::present()
 void SettingsWindow::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);
+    m_clock.start();
     if (event->spontaneous())
         return;
     // Unsaved changes from the last time are dropped.
@@ -225,7 +226,6 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_tokenFocused = false;
     m_close->setFocus(); // not on the first button, which disables the service
     m_wasConnected = false; // loads the settings again
-    m_clock.start();
     updateState();
 }
 
@@ -452,7 +452,7 @@ void SettingsWindow::showToken(const QString &token)
     field->setCursorPosition(0);
     auto *label = new QLabel(tr("&Token for Home Assistant:"));
     label->setBuddy(field);
-    auto *copy = new QPushButton(tr("&Copy"));
+    auto *copy = new QPushButton(tr("C&opy"));
     copy->setAccessibleName(tr("Copy the token"));
     connect(copy, &QPushButton::clicked, dialog, [token] {
         auto *clip = new QMimeData;

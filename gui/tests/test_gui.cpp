@@ -588,6 +588,13 @@ private Q_SLOTS:
             return -1;
         };
         QTRY_VERIFY(secondsLeft() > 0);
+        // What the window system sends when the user minimizes the window and restores it.
+        QHideEvent minimized;
+        QShowEvent restored;
+        QSpontaneKeyEvent::setSpontaneous(&minimized);
+        QSpontaneKeyEvent::setSpontaneous(&restored);
+        qApp->notify(&app.window, &minimized);
+        qApp->notify(&app.window, &restored);
         for (int i = 0, last = secondsLeft(); i < 3; ++i, --last) {
             QTRY_VERIFY(secondsLeft() != last);
             QCOMPARE(secondsLeft(), last - 1);
