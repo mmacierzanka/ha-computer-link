@@ -88,7 +88,9 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 - *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result. Any other open reauthentication of that entry ends at once.
 - *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. It must take effect only once, even if both run it at the same moment. If the flow is removed before, the key is dropped.
 
-**Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself.
+**Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself. **Add integration** whose code expired or became invalid stays open instead until the browser returns, so that the user sees the reason.
+
+If the browser was offline when the integration finished the flow itself, Home Assistant's page shows "Invalid flow specified" once it is back, although the computer has been paired. The integration can't change that.
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
@@ -147,7 +149,7 @@ The agent appends `device_path` to the address entered by the user. It accepts o
 }
 ```
 
-Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds.
+Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds. When logind doesn't answer after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
@@ -244,6 +246,7 @@ An entry without a key (after `unpaired`) is set up like that of a computer that
 The integration has to take care of these, all true for Home Assistant 2026.10:
 
 - **Register both views from the config flow too.** Before the first entry exists Home Assistant doesn't run the integration's `async_setup`.
+- **Set up the integration before showing the code.** Otherwise adding the first entry does it in the request of the browser, and Home Assistant doesn't repeat a setup that was cancelled together with that request.
 - **Return `401` and `403` as a response.** Raising `HTTPUnauthorized` counts as a failed login: it notifies the user, and with `login_attempts_threshold` set Home Assistant blocks the address of the computer.
 - **Show the code in a progress step.** Its last step runs only when the browser or the integration calls `async_configure` for the flow, so the agent may connect before the entry exists.
 - **Don't reload the entry** when the key, the `agent_id` or the `mac` is written. A reload aborts its open reauthentication.
