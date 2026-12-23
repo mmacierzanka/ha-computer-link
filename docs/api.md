@@ -114,7 +114,7 @@ There is no endpoint that schedules a power-off or a restart, locks or unlocks t
 
 ```
 event: notification
-data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295","title":"Front door","message":"Someone is at the door","link":"https://ha.example.com/lovelace/door","buttons":[{"action":"OPEN_DOOR","title":"Open","link":null}]}
+data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295","title":"Front door","message":"Someone is at the door","link":"https://ha.example.com/lovelace/door","buttons":[{"action":"OPEN_DOOR","title":"Open","link":null}],"urgency":"normal"}
 
 event: clear
 data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295"}
@@ -133,6 +133,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 - `message`: string, may be empty and have line breaks.
 - `link`: complete `http://` or `https://` address or `null`. A click on the notification opens it in the browser. Without one, a click only closes the notification.
 - `buttons`: at most three. `action` may repeat. A click on a button opens its `link`, if there is one, and is always reported with `POST /v1/notifications/action`.
+- `urgency`: `low`, `normal` or `critical`. A `critical` one stays on the screen until it is closed. Without this field or with another value the program treats it as `normal`.
 
 `title`, `message` and the titles of the buttons are plain text. The program escapes them where the notification server interprets markup, and opens no other links than `http://` and `https://`.
 

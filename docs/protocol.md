@@ -241,7 +241,8 @@ A notification is a command:
     "buttons": [
       { "action": "OPEN_DOOR", "title": "Open", "link": null },
       { "action": "URI", "title": "Camera", "link": "https://camera.example.com/" }
-    ]
+    ],
+    "urgency": "normal"
   }
 }
 ```
@@ -251,6 +252,7 @@ A notification is a command:
 - `tag`: string or `null`. A notification with a `tag` first removes the one with the same `tag`, no matter who got it.
 - `link`: string or `null`, opened by a click on the notification or on the button.
 - `buttons`: at most three. `action` identifies the button for Home Assistant and may repeat.
+- `urgency`: `low`, `normal` or `critical`, optional. When it is missing, unknown or of a wrong type, the agent uses `normal` and shows the notification anyway.
 
 The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. The result is `ok` as soon as one program has got the notification, otherwise `not_shown`. Nothing is kept for later.
 
@@ -368,6 +370,7 @@ Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes 
 | `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
 | `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
 | `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cleaned like that of the notification but cut to 100 characters, and `uri` as `link` |
+| `data.push.interruption-level` | `urgency`: `passive` is `low`, `time-sensitive` and `critical` are `critical`. Anything else is `normal`, also when `push` isn't a dictionary |
 | `message: clear_notification` | the command `clear_notification` with `data.tag`. Nothing is sent without a valid `tag` |
 | `message` with another command of the companion app: `command_…`, `kiosk_…`, `TTS`, `request_location_update`, `request_location_updates`, `remove_channel`, `delete_alert`, `clear_badge`, `update_complications`, `update_widgets`, `show_camera`, `hide_camera` | nothing |
 
