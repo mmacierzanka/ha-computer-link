@@ -245,6 +245,13 @@ sudo systemctl try-restart ha-computer-linkd
 
 The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
 
+To go back to a version older than 0.5.0, install it and then remove the setting `allow_unlock`, which it doesn't know and which would keep the service from starting:
+
+```sh
+sudo sed -zi 's/,\s*"allow_unlock": [a-z]*//' /var/lib/ha-computer-link/config.json
+sudo systemctl restart ha-computer-linkd
+```
+
 ## Uninstalling
 
 To remove the computer from Home Assistant too, delete its entry there.
