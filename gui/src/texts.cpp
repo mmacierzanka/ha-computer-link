@@ -237,11 +237,13 @@ QString Texts::escapedLabel(QString label, bool mnemonics)
 
 QString Texts::distinctTitle(const QString &title)
 {
-    // Within a second, Plasma refuses a notification that is the same as the last one, also when that one is already
-    // closed, and KNotification doesn't tell. An invisible character (word joiner) in every other one prevents that.
-    static bool odd = false;
-    odd = !odd;
-    return odd ? title : title + u'\u2060';
+    // Within a second, Plasma refuses a notification or an update that is the same as the last one, also when that one
+    // is already closed. KNotification doesn't tell, and after an update it may be unable to change or close it. A
+    // varying number of invisible characters (word joiners) prevents that. Three variants, because KNotification merges
+    // quick changes, so a text may be sent again after two of them.
+    static int variant = 0;
+    variant = (variant + 1) % 3;
+    return title + QString(variant, u'\u2060');
 }
 
 QString Texts::pairingNeeded()

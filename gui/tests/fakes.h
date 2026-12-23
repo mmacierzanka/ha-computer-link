@@ -358,6 +358,7 @@ public:
             for (qsizetype i = 0; i < actions.size(); i += 2)
                 content << actions[i];
             if (content == m_last && m_sinceLast.durationElapsed() < 1s) {
+                ++refused;
                 connection.send(message.createErrorReply(
                     u"org.freedesktop.Notifications.Error.ExcessNotificationGeneration"_s, u"Too many"_s));
                 return true;
@@ -390,6 +391,7 @@ public:
     QMap<uint, Notification> visible;
     uint shown = 0; // how many there have been so far
     uint updated = 0; // how many times one of them changed in place
+    uint refused = 0;
 
 private:
     inline static const QString Path = u"/org/freedesktop/Notifications"_s;

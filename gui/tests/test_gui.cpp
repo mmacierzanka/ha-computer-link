@@ -458,6 +458,29 @@ private Q_SLOTS:
         QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
     }
 
+    void notificationSurvivesRestartOfTheService()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "test:KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        m_daemon->setStatus(pending(3600));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+
+        // Back so soon that only the text from before is sent again.
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(300);
+        QCOMPARE(m_notifications->refused, 0U);
+        QCOMPARE(m_notifications->shown, 1U);
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
     void failedCancelIsReported()
     {
         m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
