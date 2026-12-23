@@ -17,7 +17,7 @@ var version = "dev"
 func main() {
 	log.SetFlags(0) // the journal adds the time
 	opts := daemon.Options{Version: version}
-	flag.BoolVar(&opts.DryRun, "dry-run", false, "count down, but don't power off or restart, and don't lock the screen")
+	flag.BoolVar(&opts.DryRun, "dry-run", false, "count down, but don't power off or restart, and don't lock or unlock the screen")
 	flag.StringVar(&opts.StateDir, "state-dir", "/var/lib/ha-computer-link", "directory of config.json")
 	flag.StringVar(&opts.Socket, "socket", "/run/ha-computer-link/agent.sock", "path of the local API socket")
 	showVersion := flag.Bool("version", false, "print the version and exit")

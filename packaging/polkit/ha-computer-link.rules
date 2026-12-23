@@ -1,6 +1,6 @@
-// Lets the agent schedule a power-off or a restart while users are logged in, and lock their screens.
+// Lets the agent schedule a power-off or a restart while users are logged in, and lock and unlock their screens.
 // power-off-ignore-inhibit and reboot-ignore-inhibit are left out on purpose.
-// lock-sessions also covers unlocking, logind has no separate action. The agent never unlocks.
+// lock-sessions covers both, logind has no separate action for unlocking. The agent unlocks only when the user allows it.
 polkit.addRule(function (action, subject) {
     if (subject.user === "ha-computer-link" &&
         (action.id === "org.freedesktop.login1.power-off" ||

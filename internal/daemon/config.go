@@ -19,7 +19,8 @@ const (
 )
 
 type settings struct {
-	ShutdownDelaySeconds int `json:"shutdown_delay_seconds"`
+	ShutdownDelaySeconds int  `json:"shutdown_delay_seconds"`
+	AllowUnlock          bool `json:"allow_unlock"`
 }
 
 // pairing is what the service needs to connect to Home Assistant.

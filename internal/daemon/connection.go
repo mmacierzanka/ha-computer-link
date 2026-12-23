@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,7 +47,7 @@ type timing struct {
 	silence  time.Duration // the longest time since the last answered ping
 	poll     time.Duration // changes of the host name and the network
 	command  time.Duration // for carrying it out, the rest up to 8 seconds is for the status
-	lock     time.Duration // for the desktop to confirm the lock
+	lock     time.Duration // for the desktop to confirm the lock or the unlocking
 	show     time.Duration // for a program to get a notification
 	report   time.Duration
 	closing  time.Duration
@@ -504,18 +505,36 @@ func (s *session) pingLoop() {
 
 // report is the status sent to Home Assistant, without the fields that are always sent.
 type report struct {
-	Version  string          `json:"version"`
-	Hostname string          `json:"hostname"`
-	OS       string          `json:"os"`
-	Shutdown *shutdownStatus `json:"shutdown"`
-	Locked   *bool           `json:"locked"`
-	MAC      *string         `json:"mac"`
+	Version   string          `json:"version"`
+	Hostname  string          `json:"hostname"`
+	OS        string          `json:"os"`
+	Shutdown  *shutdownStatus `json:"shutdown"`
+	Locked    *bool           `json:"locked"`
+	CanUnlock bool            `json:"can_unlock"`
+	MAC       *string         `json:"mac"`
 }
 
 func (r report) equal(other report) bool {
 	a, _ := json.Marshal(r)
 	b, _ := json.Marshal(other)
 	return string(a) == string(b)
+}
+
+// canUnlock must be called with d.mu held.
+func (s *session) canUnlock() bool {
+	return s.d.config.AllowUnlock && strings.HasPrefix(s.run.to.URL, "https://")
+}
+
+func (s *session) checkUnlock() error {
+	s.d.mu.Lock()
+	defer s.d.mu.Unlock()
+	if err := s.checkCurrent(); err != nil {
+		return err
+	}
+	if !s.canUnlock() {
+		return errUnlockNotAllowed
+	}
+	return nil
 }
 
 // sendStatus sends the status unless Home Assistant already has it.
@@ -533,6 +552,9 @@ func (s *session) sendStatus(ctx context.Context) error {
 		return err
 	}
 	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens)}
+	s.d.mu.Lock()
+	r.CanUnlock = s.canUnlock()
+	s.d.mu.Unlock()
 	if c.network != nil {
 		r.MAC = &c.network.MAC
 	}
@@ -614,6 +636,8 @@ func (s *session) carryOut(ctx context.Context, c command) error {
 		return s.d.cancelShutdown(ctx, s.checkFresh)
 	case "lock":
 		return s.d.lockScreens(ctx, s.checkFresh)
+	case "unlock":
+		return s.d.unlockScreens(ctx, s.checkUnlock)
 	}
 	return &problem{"unknown_action", "Unknown action"}
 }

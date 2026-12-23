@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -529,4 +530,80 @@ func (d *daemon) lockScreens(ctx context.Context, check func() error) error {
 			return nil
 		}
 	}
+}
+
+// unlockScreens unlocks the sessions that a seat shows now. It calls check right before.
+func (d *daemon) unlockScreens(ctx context.Context, check func() error) error {
+	changed := d.changes()
+	screens, err := d.system.screens(ctx)
+	if err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	screens = slices.DeleteFunc(screens, func(s screen) bool { return !s.active })
+	if len(screens) == 0 {
+		return errNoActiveSession
+	}
+	var asked []screen
+	for _, s := range screens {
+		if !s.locked {
+			continue
+		}
+		if d.dryRun {
+			log.Printf("dry run: session %s of user %d would be unlocked now", s.id, s.uid)
+			continue
+		}
+		log.Printf("unlocking session %s of user %d for Home Assistant", s.id, s.uid)
+		if failure := d.system.unlockScreen(ctx, s.id); failure != nil {
+			err = errors.Join(err, failure)
+		} else {
+			asked = append(asked, s)
+		}
+	}
+	// Goes on without the connection, so that the user is told in any case.
+	confirmed := make(chan error, 1)
+	go func() { confirmed <- d.confirmUnlocked(context.WithoutCancel(ctx), asked, changed) }()
+	select {
+	case unconfirmed := <-confirmed:
+		return cmp.Or(err, unconfirmed)
+	case <-ctx.Done():
+		return errUnlockUnconfirmed
+	}
+}
+
+// confirmUnlocked waits until the desktop confirms the unlocking of each session, and tells its user.
+func (d *daemon) confirmUnlocked(ctx context.Context, asked []screen, changed <-chan struct{}) error {
+	ctx, cancel := context.WithTimeout(ctx, d.timing.lock)
+	defer cancel()
+	var result error
+	for len(asked) > 0 {
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return errUnlockUnconfirmed
+		}
+		changed = d.changes()
+		screens, err := d.system.screens(ctx)
+		if err != nil {
+			continue // logind may be restarting
+		}
+		asked = slices.DeleteFunc(asked, func(s screen) bool {
+			i := slices.IndexFunc(screens, func(now screen) bool { return now.id == s.id })
+			if i < 0 {
+				result = errNoActiveSession // the user has logged out
+				return true
+			}
+			if screens[i].locked {
+				return false
+			}
+			log.Printf("session %s of user %d unlocked by Home Assistant", s.id, s.uid)
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.publish([]uint32{s.uid}, newEvent("unlocked", struct{}{}))
+			return true
+		})
+	}
+	return result
 }

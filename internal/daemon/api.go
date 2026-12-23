@@ -299,6 +299,7 @@ func (d *daemon) updateSettings(body []byte) (settings, error) {
 		return settings{}, err
 	}
 	d.config = next
+	d.announce()
 	return next.settings, nil
 }
 
