@@ -4,7 +4,7 @@ The contract between the service on the computer (the *agent*) and the Home Assi
 
 The agent opens one WebSocket to Home Assistant and keeps it open. Home Assistant never connects to the computer, so the computer needs no open port, firewall rule or certificate. Wake-on-LAN is the only thing outside this connection: Home Assistant sends the magic packet itself.
 
-Nothing here needs a desktop, a logged-in user or a network card that can be woken.
+Only the screen lock and notifications need a desktop with a logged-in user. Nothing needs a network card that can be woken.
 
 ## Addresses
 
@@ -37,6 +37,8 @@ Within a version changes are only additive:
 
 - Unknown fields and unknown message types are ignored.
 - An unknown `action` gets a `result` with `unknown_action`, an unknown `bye` reason counts as `shutdown`.
+- With an agent older than 0.5.0 the integration can't restart the computer, doesn't know its operating system and doesn't learn of a scheduled restart. Notifications end with `unknown_action`.
+- An integration older than 0.5.0 shows a restart as a shutdown and can cancel its countdown.
 - An unknown error code is shown with its `message`. That text comes from the other side, so both sides cut it to 200 characters, remove line breaks and show it as plain text.
 
 ## Pairing
@@ -126,7 +128,7 @@ Every message is one JSON object in a text frame, at most 32 KiB, with a string 
 ```json
 {
   "type": "hello",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "device_path": "/config/devices/device/0123456789abcdef0123456789abcdef"
 }
 ```
@@ -142,9 +144,10 @@ The agent appends `device_path` to the address entered by the user. It accepts o
 {
   "type": "status",
   "time": "2026-12-22T20:15:12.345Z",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "hostname": "my-pc",
-  "shutdown": { "at": "2026-12-22T20:15:30Z" },
+  "os": "Debian GNU/Linux",
+  "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "poweroff" },
   "locked": false,
   "mac": "aa:bb:cc:dd:ee:ff"
 }
@@ -154,7 +157,9 @@ Always the complete state, sent right after connecting and whenever a field othe
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
-- `shutdown`: `null` when nothing is scheduled. Covers every power-off scheduled in logind, also one scheduled outside the agent (`shutdown +5`). Scheduled reboots are not reported.
+- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. A missing field means an agent older than 0.5.0.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the agent (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
+  - `type`: `poweroff` or `reboot`. `reboot` also covers logind's `kexec` and `soft-reboot`. A missing or unknown type means `poweroff`.
 - `locked`: whether the screen is locked. It covers the graphical sessions of users on this computer, also those in the background after switching users, but no remote ones:
   - `true`: there is at least one and all of them are locked.
   - `false`: at least one isn't locked, so `lock` has something to do.
@@ -163,7 +168,7 @@ Always the complete state, sent right after connecting and whenever a field othe
 
 Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
 
-**Clocks.** Home Assistant only looks at whether `shutdown` is `null`, not at the time in it. So nothing depends on equal clocks, except the validity of the certificate.
+**Clocks.** Home Assistant only looks at whether `shutdown` is `null` and at its `type`, not at the time in it. So nothing depends on equal clocks, except the validity of the certificate.
 
 ### `command` (from Home Assistant)
 
@@ -173,9 +178,11 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it
 
 `id` is a positive integer, unique within the connection. Home Assistant sends no command before the first `status`.
 
-- `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A scheduled reboot is replaced.
-- `cancel_shutdown`: cancels the pending power-off, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled reboot is left alone.
+- `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
+- `restart`: the same for a restart. It replaces a pending power-off.
+- `cancel_shutdown`: cancels the pending power-off or restart, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled halt is left alone.
 - `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds. There is no action that unlocks, and there won't be one.
+- `notify` and `clear_notification`: see [Notifications](#notifications).
 
 The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it.
 
@@ -194,7 +201,7 @@ The countdown belongs to logind: a lost connection, a restart of the agent or un
 }
 ```
 
-The agent carries out commands one at a time in the order they came, keeps answering pings meanwhile, and answers each one within 8 seconds of receiving it. If logind doesn't respond in time, the answer is `internal`, and a command that has waited that long for the previous one is not carried out. When a command changed the state, **the new `status` is sent before the `result`**, so Home Assistant is up to date when its action finishes.
+The agent carries out commands one at a time in the order they came, but `notify` and `clear_notification` in an order of their own: they never wait for the other commands, nor the others for them. It keeps answering pings meanwhile, and answers each command within 8 seconds of receiving it. If logind doesn't respond in time, the answer is `internal`, and a command that has waited that long for the previous one is not carried out. When a command changed the state, **the new `status` is sent before the `result`**, so Home Assistant is up to date when its action finishes.
 
 ### `bye` (from the agent)
 
@@ -206,11 +213,70 @@ The last message before the agent closes the connection with `1000`. Home Assist
 
 | `reason` | When | Home Assistant |
 |---|---|---|
-| `shutdown` | the computer is powering off or rebooting | disconnected at once |
+| `shutdown` | the computer is powering off or halting | disconnected at once |
+| `restart` | the computer is restarting, also when no countdown came before | disconnected at once, [restarting](#home-assistant) |
 | `sleep` | the computer is going to sleep | disconnected at once |
 | `unpaired` | disconnected or paired elsewhere by the user | disconnected at once; the key is deleted and reauthentication starts |
 
 When only the service stops, e.g. for an update, it closes the connection with `1001` and no `bye`.
+
+### Notifications
+
+A notification is a command:
+
+```json
+{
+  "type": "command",
+  "id": 8,
+  "action": "notify",
+  "notification": {
+    "title": "Front door",
+    "message": "Someone is at the door",
+    "tag": "door",
+    "link": "/lovelace/door",
+    "buttons": [
+      { "action": "OPEN_DOOR", "title": "Open", "link": null },
+      { "action": "URI", "title": "Camera", "link": "https://camera.example.com/" }
+    ],
+    "event": { "title": "Front door", "message": "Someone is at the door", "tag": "door" }
+  }
+}
+```
+
+- `title`: string or `null`. `message`: string, may be empty when there is a title. Both are plain text, `message` may have line breaks. The program that shows them escapes whatever the notification server would take for markup.
+- `tag`: string or `null`. A notification with a `tag` first removes the one with the same `tag`, no matter who got it.
+- `link`: string or `null`, opened by a click on the notification or on the button.
+- `buttons`: at most three. `action` identifies the button for Home Assistant and may repeat.
+- `event`: an object that the agent keeps and sends back unchanged with a click.
+
+The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. The result is `ok` as soon as one program has got the notification, otherwise `not_shown`. Nothing is kept for later.
+
+```json
+{ "type": "command", "id": 9, "action": "clear_notification", "tag": "door" }
+```
+
+`clear_notification` removes the notification with this `tag`, no matter who got it. Succeeds when there is none.
+
+**Links.** A link has at most 1000 characters, only letters and digits of ASCII and ``-._~:/?#[]@!$&'()*+,;=%``, and is one of:
+
+- an `http://` or `https://` address with a host and without a user name.
+- a path inside Home Assistant, e.g. `/lovelace/door?kiosk`. It starts with one `/`, not two, and before any `?` or `#` it has no segment `.` or `..`, also when written with `%2e` or `%2E`. The agent appends it to the address entered by the user, so it can't lead to another server.
+
+The agent checks this too and treats any other link as `null`.
+
+### `notification_action` (from the agent)
+
+```json
+{
+  "type": "notification_action",
+  "action": "OPEN_DOOR",
+  "event": { "title": "Front door", "message": "Someone is at the door", "tag": "door" }
+}
+```
+
+Sent when the user clicks a button, also one with a link. `event` is the one from the notification. There is no answer to it, so a click just before the agent notices a broken connection may get lost.
+
+Each notification can be answered once, by the user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and disconnecting on the computer make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
 
 ## No late commands
 
@@ -218,7 +284,7 @@ When only the service stops, e.g. for an update, it closes the connection with `
 - Home Assistant waits 10 seconds for a `result`, then fails with `no_response`. Losing the connection does the same immediately. The computer may have received the command, so the text must not claim that nothing happened. The next `status` shows the truth.
 - After a lost connection nothing is repeated.
 - **Sleep.** The agent holds a logind delay inhibitor for `sleep`. On `PrepareForSleep(true)` it sends `bye`, closes the connection and releases the inhibitor within 2 seconds. On `PrepareForSleep(false)` it opens a new connection.
-- **Sleep or a freeze without that signal.** Before every command and every ping of its own the agent drops the connection and opens a new one, without carrying out the command, when either is true:
+- **Sleep or a freeze without that signal.** Before every command, every click on a notification and every ping of its own the agent drops the connection and opens a new one, without carrying out the command or sending the click, when either is true:
   - `CLOCK_BOOTTIME` − `CLOCK_MONOTONIC` has grown by more than a second since connecting: the computer has slept.
   - More than 25 seconds by `CLOCK_BOOTTIME` have passed since the last answered ping was sent, or since the connection opened if none has been answered yet: the service was frozen. The time of reading the pong doesn't count, because it may have waited in the buffer.
 - The agent closes the old connection before it opens another and carries out nothing more from the old one.
@@ -240,18 +306,22 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 | Entity | State | Action |
 |---|---|---|
 | Sensor **State** | see below | – |
-| Switch, named after the computer | on when connected with no pending shutdown, also when locked, or while starting. Otherwise off when disconnected or during a countdown, unknown before that | **On:** `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, so an error when there is no connection |
-| Button **Power button** | – | connected: `shutdown`, nothing during a countdown. No connection: a magic packet. A press during an unfinished one is ignored |
-| Button **Cancel shutdown** | available only during a countdown | `cancel_shutdown` |
+| Switch, named after the computer | on when connected with no pending power-off, also when locked or during the countdown to a restart, or while restarting or starting. Otherwise off when disconnected or during the countdown to a power-off, unknown before that | **On:** nothing when connected during the countdown to a restart, otherwise `cancel_shutdown`; a magic packet when there is no connection or no `result` comes. **Off:** `shutdown`, also instead of a pending restart, so an error when there is no connection |
+| Button **Power button** | – | connected: `shutdown`, nothing during a countdown of either type. No connection: a magic packet. A press during an unfinished one is ignored |
+| Button **Restart** | available only when connected with an agent that sends `os` | `restart` |
+| Button **Cancel countdown** | available only during a countdown of either type | `cancel_shutdown` |
 | Button **Lock** | available only when connected and `locked` is `false` | `lock` |
+| Sensor **Operating system** | `os`; unknown when disconnected or not sent | – |
+| Notify entity | – | `notify` with a title and a message, see [below](#notifications-in-home-assistant) |
 
-All but **Cancel shutdown** and **Lock** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
+All but **Restart**, **Cancel countdown** and **Lock** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
 
 **State** has one of these values, the first that applies. Until one does, after the entry has been set up, it is unknown.
 
 | Value | When |
 |---|---|
-| `shutting_down` | connected, during a countdown |
+| `shutting_down` | connected, during the countdown to a power-off |
+| `restarting` | connected, during the countdown to a restart; no connection, while restarting |
 | `locked` | connected, `locked` is `true` |
 | `on` | connected |
 | `starting` | no connection, while starting |
@@ -259,6 +329,8 @@ All but **Cancel shutdown** and **Lock** are always available. The magic packet 
 | `off` | disconnected |
 
 More values may be added later.
+
+**Restarting.** After a `bye` with `restart`, or after a connection lost without a `bye` during the countdown to a restart, the computer is restarting for the **Computer startup time** and 90 seconds more, counted from that moment. 90 seconds is how long systemd lets a service stop by default. With a startup time of 0 the computer isn't restarting at all without a connection, only disconnected. The first `status` ends it at once, a magic packet doesn't. Reloading the entry or restarting Home Assistant ends it too.
 
 **Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. Turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
 
@@ -277,20 +349,59 @@ The integration has to take care of these, all true for Home Assistant 2026.10:
 - `WebSocketResponse(heartbeat=15)` is the whole liveness check. A missing pong leaves a `TimeoutError` in `exception()`.
 - Close the connections when Home Assistant stops.
 
+### Notifications in Home Assistant
+
+Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes the same data as `notify.mobile_app_<device>` of the companion app, and a notify entity for a title and a message only.
+
+**Neither ever fails because of the computer** or of what is in `data`, so a script goes on to the next device. They return without waiting for the computer. Sending, in the order of the calls, and the `result` are left to the background. When there is no connection, no `result` or a failed one, Home Assistant logs a warning with the reason, without the text of the notification.
+
+**Name.** `slugify("ha_computer_link_" + title of the entry)`, so it follows the name of the entry, not that of the device. If several entries have the same one, the oldest keeps it and the next ones get `_2`, `_3`…, the first that is free. Disabled entries count too. All names are worked out again whenever an entry is added, renamed or removed. The action is there also when the computer is off, and disappears when the entry is disabled, unloaded or removed.
+
+**What is sent.** Numbers in `title`, `tag`, `action` and `uri` become text, any other wrong type counts as missing. Everything not listed here is ignored.
+
+| Data of the action | Sent |
+|---|---|
+| `title`, `message` | without control characters, line breaks only in `message`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
+| `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
+| `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
+| `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cut to 100 characters, and `uri` as `link` |
+| `message: clear_notification` | the command `clear_notification` with `data.tag`. Nothing is sent without a valid `tag` |
+| `message` with another command of the companion app: `command_…`, `kiosk_…`, `TTS`, `request_location_update`, `request_location_updates`, `remove_channel`, `delete_alert`, `clear_badge`, `update_complications`, `update_widgets`, `show_camera`, `hide_camera` | nothing |
+
+A button can't be shown and is left out when:
+
+- its `action` or `title` is missing or empty, or its `action` is longer than 200 characters.
+- its `action` is `URI` and `uri` isn't a valid link, e.g. `app://…` or `entityId:…`. With another `action` such a button is shown without a link.
+- it asks for text: `action` is `REPLY` or `behavior` is `textInput`, in any case of letters.
+
+**Event.** `notification_action` fires `mobile_app_notification_action` with the origin `remote` and no user. Its data is `event` with `action` added. Home Assistant puts into `event` what the companion app for Android or iOS would send:
+
+- `title` and `message`, if sent.
+- every field of `data` but `actions`, also those ignored above, e.g. `tag` and `action_data`. Numbers become text, the rest is unchanged.
+- `action_1_key`, `action_1_title`, `action_1_uri`, `action_2_key`… of the buttons shown, `uri` only if there was one.
+
+If that is more than 4 KiB of JSON, only `tag` is sent in `event`.
+
+**Register the action directly** with `hass.services.async_register`, `NOTIFY_SERVICE_SCHEMA` and `async_set_service_schema`, not through a legacy notify platform as `mobile_app` does. If no other platform has done it yet, such a platform also registers `notify.notify`, which would then send to the computer instead of the phones. `SIGNAL_CONFIG_ENTRY_CHANGED` tells about every added, loaded, renamed, unloaded and removed entry. This is true for Home Assistant 2026.10 and 2026.12.
+
 ## The agent
 
 - **WebSocket library:** `github.com/coder/websocket` v1.8.15. It is the last version that builds with Go 1.24 of Debian 13, v1.8.16 and later need Go 1.26.
 - **Build with cgo.** Without it Go doesn't resolve `.local` names through Avahi, and `homeassistant.local` is the default address of Home Assistant.
 - Go reads the system's CA list once per process, so a newly added CA works after a restart of the service.
-- `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
+- logind schedules `poweroff` and `reboot`. With `--dry-run` the agent uses `dry-poweroff` and `dry-reboot` instead: logind reports them in `ScheduledShutdown` like real ones, but when the countdown ends it only drops them, without `PrepareForShutdown`. So the computer never powers off or restarts because of the agent.
+- The service account needs the polkit actions `power-off`, `power-off-multiple-sessions`, `reboot` and `reboot-multiple-sessions` of `org.freedesktop.login1`. Cancelling asks for the one of the pending type.
+- `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `restart` when `type` in `PreparingForShutdownWithMetadata` is `reboot`, `kexec` or `soft-reboot`, otherwise with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
 - The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
 - Locking needs a desktop that locks on the `Lock` signal of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed` or `locked` stays `false`.
+- The agent never logs the text, the links or the buttons of a notification.
 - No failure of the connection stops the service or affects the local API.
 
 ## Security
 
-- With `http://` anyone who can read the traffic can take over the code or the key, and anyone who can change it can shut down or lock the computer. The settings window warns about it before pairing and as long as such an address is used.
-- Whoever has the key can pretend to be the computer, but can't log in to Home Assistant.
+- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. The settings window warns about it before pairing and as long as such an address is used.
+- Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. That includes getting its notifications and firing `mobile_app_notification_action` with any data, so an automation that reacts to it trusts the computer as much as a phone with the companion app.
+- Other local users can neither read the notifications nor answer them. Programs of the same user can.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both. The agent contains no code that unlocks.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
@@ -332,9 +443,10 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | `code` | Meaning |
 |---|---|
-| `blocked` | another program is blocking shutdown, e.g. a running system update |
+| `blocked` | another program is blocking shutdown and restart, e.g. a running system update |
 | `no_session` | `locked` is `null`: there is nothing to lock |
 | `lock_unconfirmed` | the desktop didn't confirm the lock within 5 seconds. The screen may be locked or not, so the text must not claim either |
+| `not_shown` | nobody is using a desktop on the computer, or no program that shows notifications is running there. `message` tells which |
 | `unknown_action` | the agent doesn't know the `action`: update it |
 | `internal` | anything else, e.g. logind is unavailable |
 
@@ -356,6 +468,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null` |
 | 403 | `forbidden` | the administrator authorization was refused or dismissed |
 | 404 | `not_found` | unknown endpoint |
+| 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
 | 405 | `method_not_allowed` | |
 | 422 | `invalid_delay` | the delay is outside 5–600 |
 | 500 | `internal` | anything else, e.g. logind is unavailable |
+| 503 | `not_connected` | a button was clicked without a connection to Home Assistant |
