@@ -357,11 +357,11 @@ Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes 
 
 **Name.** `slugify("ha_computer_link_" + title of the entry)`, so it follows the name of the entry, not that of the device. If several entries have the same one, the oldest keeps it and the next ones get `_2`, `_3`…, the first that is free. Disabled entries count too. All names are worked out again whenever an entry is added, renamed or removed. The action is there also when the computer is off, and disappears when the entry is disabled, unloaded or removed.
 
-**What is sent.** Numbers in `title`, `tag`, `action` and `uri` become text, any other wrong type counts as missing. Everything not listed here is ignored.
+**What is sent.** Numbers in `title`, `tag`, `action` and `uri` become text, any other wrong type counts as missing. Lone surrogates, which can't be sent, are removed from `title` and `message`, and any other text with one counts as missing. Everything not listed here is ignored.
 
 | Data of the action | Sent |
 |---|---|
-| `title`, `message` | without control characters, line breaks only in `message`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
+| `title`, `message` | without control characters. Tabs become spaces. Line breaks stay in `message` and become spaces in `title`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
 | `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
 | `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
 | `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cleaned like that of the notification but cut to 100 characters, and `uri` as `link` |
@@ -374,7 +374,7 @@ A button can't be shown and is left out when:
 - its `action` is `URI` and `uri` isn't a valid link, e.g. `app://…` or `entityId:…`. With another `action` such a button is shown without a link.
 - it asks for text: `action` is `REPLY` or `behavior` is `textInput`, in any case of letters.
 
-**Answers.** Before sending a notification Home Assistant remembers its `id`, the `action`s of the buttons sent and the data of the event below. It keeps the last 100 of each entry in memory, also when the entry is reloaded, and forgets one when its `result` is an error, but not when no `result` comes. After a restart of Home Assistant the buttons of earlier notifications no longer work.
+**Answers.** Before sending a notification Home Assistant remembers its `id`, the `action`s of the buttons sent and the data of the event below. It keeps the last 100 of each entry in memory, also when the entry is reloaded, and forgets one when its `result` is an error, but not when no `result` comes. A notification that wasn't sent, because there was no connection, isn't remembered. After a restart of Home Assistant the buttons of earlier notifications no longer work.
 
 A `notification_action` counts only when its `id` is remembered for the entry of this connection and that notification had a button with this `action`. It is then forgotten, so only the first answer counts. Any other is ignored and logged as a warning, without its content.
 
@@ -382,7 +382,7 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 
 - `title` and `message`, if sent.
 - every field of `data` but `actions`, also those ignored above, e.g. `tag` and `action_data`. Numbers become text, the rest is unchanged.
-- `action_1_key`, `action_1_title`, `action_1_uri`, `action_2_key`… of the buttons shown, `uri` only if there was one.
+- `action_1_key`, `action_1_title`, `action_1_uri`, `action_2_key`… of the buttons shown. `uri` is the one from the action, also when the computer can't open it, and is left out if there was none.
 
 **Register the action directly** with `hass.services.async_register`, `NOTIFY_SERVICE_SCHEMA` and `async_set_service_schema`, not through a legacy notify platform as `mobile_app` does. If no other platform has done it yet, such a platform also registers `notify.notify`, which would then send to the computer instead of the phones. `SIGNAL_CONFIG_ENTRY_CHANGED` tells about every added, loaded, renamed, unloaded and removed entry. This is true for Home Assistant 2026.10 and 2026.12.
 

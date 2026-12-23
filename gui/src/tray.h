@@ -34,6 +34,7 @@ private:
     void updateRelevance();
     void updateNotification(const QDateTime &now);
     void notify(const QDateTime &at, qint64 seconds, bool restart);
+    void updateNotice(const QString &text);
     void cancelShutdown();
     // Asks first, unless the service is off as well.
     void quit();
@@ -51,6 +52,7 @@ private:
     KStatusNotifierItem *m_plasmaIcon = nullptr;
     QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
     QPointer<KNotification> m_notification;
+    QString m_notificationTitle;
     QPointer<KNotification> m_cancelFailed;
     const bool m_inPlasma = isDesktop(QLatin1StringView("KDE"));
     // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,

@@ -152,8 +152,7 @@ void Tray::update()
         const qint64 left = qMax(0, now.msecsTo(at));
         icon = countdownIcon(left / 1000, m_total);
         state = Texts::countdown(at, now, restart);
-        if (m_notification && m_notificationCountsDown)
-            m_notification->setText(Texts::shutdownNotice(at, left / 1000, restart));
+        updateNotice(Texts::shutdownNotice(at, left / 1000, restart));
         if (left > 0)
             m_clock.start(left % 1000 + 1); // when the number of seconds changes
     } else {
@@ -171,8 +170,7 @@ void Tray::update()
             state = tr("Connected to Home Assistant");
         else
             state = tr("Not connected to Home Assistant");
-        if (m_notification && m_notificationCountsDown)
-            m_notification->setText(Texts::shutdownNotice(at, restart));
+        updateNotice(Texts::shutdownNotice(at, restart));
     }
     const QString toolTip = tr("HA Computer Link: %1").arg(state);
     if (m_plasmaIcon) {
@@ -249,11 +247,19 @@ void Tray::notify(const QDateTime &at, qint64 seconds, bool restart)
 {
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
-    m_notification->setTitle(restart ? tr("This computer is about to restart")
-                                     : tr("This computer is about to shut down"));
+    m_notificationTitle = restart ? tr("This computer is about to restart") : tr("This computer is about to shut down");
+    m_notification->setTitle(Texts::distinctTitle(m_notificationTitle));
     m_notification->setText(Texts::shutdownNotice(at, seconds, restart));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();
+}
+
+void Tray::updateNotice(const QString &text)
+{
+    if (!m_notification || !m_notificationCountsDown || m_notification->text() == text)
+        return;
+    m_notification->setTitle(Texts::distinctTitle(m_notificationTitle));
+    m_notification->setText(text);
 }
 
 void Tray::cancelShutdown()
@@ -267,7 +273,8 @@ void Tray::cancelShutdown()
         m_cancelFailed = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
         m_cancelFailed->setUrgency(KNotification::CriticalUrgency);
         const bool restart = m_client->isRestart();
-        m_cancelFailed->setTitle(restart ? tr("Couldn't cancel the restart") : tr("Couldn't cancel the shutdown"));
+        m_cancelFailed->setTitle(Texts::distinctTitle(restart ? tr("Couldn't cancel the restart")
+                                                              : tr("Couldn't cancel the shutdown")));
         m_cancelFailed->setText(Texts::cancelFailed(restart));
         m_cancelFailed->sendEvent();
     });

@@ -235,6 +235,17 @@ QString Texts::escapedLabel(QString label, bool mnemonics)
     return mnemonics ? label.replace(u'&', u"&&"_s) : label;
 }
 
+QString Texts::distinctTitle(const QString &title)
+{
+    // Within a second, Plasma refuses a notification or an update that is the same as the last one, also when that one
+    // is already closed. KNotification doesn't tell, and after an update it may be unable to change or close it. A
+    // varying number of invisible characters (word joiners) prevents that. Three variants, because KNotification merges
+    // quick changes, so a text may be sent again after two of them.
+    static int variant = 0;
+    variant = (variant + 1) % 3;
+    return title + QString(variant, u'\u2060');
+}
+
 QString Texts::pairingNeeded()
 {
     return tr("Next step: pair this computer with Home Assistant.");

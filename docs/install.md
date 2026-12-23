@@ -171,6 +171,8 @@ sudo systemctl restart ha-computer-linkd
 
 Notifications from Home Assistant appear only while `ha-computer-link-tray` is running for the user whose desktop is on the screen. Nothing is kept for later. The log of Home Assistant tells why one wasn't shown.
 
+In KDE Plasma they stay in the notification history, where their buttons still work. If one arrives during Do Not Disturb, its buttons disappear from there after about three minutes. To mute them or give them a sound, open the notification settings of Plasma and select **HA Computer Link**.
+
 A new identity for a cloned computer:
 
 ```sh
