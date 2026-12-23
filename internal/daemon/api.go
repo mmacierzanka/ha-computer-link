@@ -149,8 +149,14 @@ func (d *daemon) ping(w http.ResponseWriter, _ *http.Request, _ []byte) error {
 	return writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+const (
+	typePowerOff = "poweroff"
+	typeReboot   = "reboot"
+)
+
 type shutdownStatus struct {
-	At time.Time `json:"at"`
+	At   time.Time `json:"at"`
+	Type string    `json:"type"`
 }
 
 type linkStatus struct {

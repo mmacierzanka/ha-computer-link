@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -558,9 +559,15 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	c.send(`{"type": "command", "id": 7, "action": "shutdown"}`)
-	if s := c.receive("status"); s["shutdown"].(map[string]any)["at"] != f.system.pending().Format(time.RFC3339) {
-		t.Errorf("status %v, scheduled %s", s, f.system.pending())
+	scheduled := func(kind string) {
+		t.Helper()
+		s := c.receive("status")
+		want := map[string]any{"at": f.system.pending().Format(time.RFC3339), "type": kind}
+		if !maps.Equal(s["shutdown"].(map[string]any), want) {
+			t.Errorf("status %v, scheduled %v", s, want)
+		}
 	}
+	scheduled("poweroff")
 	result(7, nil)
 	c.send(`{"type": "command", "id": 8, "action": "shutdown"}`)
 	result(8, nil)
@@ -569,6 +576,15 @@ func TestCommands(t *testing.T) {
 		t.Errorf("after cancelling: %v", s)
 	}
 	result(9, nil)
+	c.send(`{"type": "command", "id": 20, "action": "shutdown"}`)
+	scheduled("poweroff")
+	result(20, nil)
+	c.send(`{"type": "command", "id": 21, "action": "restart"}`)
+	scheduled("reboot")
+	result(21, nil)
+	c.send(`{"type": "command", "id": 22, "action": "cancel_shutdown"}`)
+	c.receive("status")
+	result(22, nil)
 	c.send(`{"type": "command", "id": 10, "action": "cancel_shutdown"}`)
 	result(10, nil)
 	c.send(`{"type": "command", "id": 11, "action": "reboot"}`)
@@ -933,23 +949,27 @@ func TestSleepWithUnresponsiveHomeAssistant(t *testing.T) {
 func TestShutdownAndStop(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f, c := connect(t, ha)
-	f.prepareForShutdown(true)
-	if bye := c.receive("bye"); bye["reason"] != "shutdown" {
-		t.Errorf("%v", bye)
+	for _, reason := range []string{"shutdown", "restart"} {
+		f.prepareForShutdown(reason)
+		if bye := c.receive("bye"); bye["reason"] != reason {
+			t.Errorf("%v, want %s", bye, reason)
+		}
+		c.waitClosed(websocket.StatusNormalClosure)
+		f.prepareForShutdown("")
+		c = f.greet(ha)
 	}
-	c.waitClosed(websocket.StatusNormalClosure)
-	f.prepareForShutdown(false)
-	c = f.greet(ha)
 	f.stop()
 	c.waitClosed(websocket.StatusGoingAway)
 
-	f, c = connect(t, ha)
-	f.system.set(func() { f.system.shutdown = true })
-	f.stop()
-	if bye := c.receive("bye"); bye["reason"] != "shutdown" {
-		t.Errorf("%v", bye)
+	for _, reason := range []string{"shutdown", "restart"} {
+		f, c = connect(t, ha)
+		f.system.set(func() { f.system.shutdown = reason })
+		f.stop()
+		if bye := c.receive("bye"); bye["reason"] != reason {
+			t.Errorf("%v, want %s", bye, reason)
+		}
+		c.waitClosed(websocket.StatusNormalClosure)
 	}
-	c.waitClosed(websocket.StatusNormalClosure)
 }
 
 func (f *fixture) pair(address, code string) (int, any) {

@@ -32,6 +32,7 @@ const (
 	stateConnected  = "connected"
 
 	byeShutdown = "shutdown"
+	byeRestart  = "restart"
 	byeSleep    = "sleep"
 	byeUnpaired = "unpaired"
 )
@@ -574,7 +575,9 @@ func (s *session) commandLoop() {
 func (s *session) carryOut(ctx context.Context, action string) error {
 	switch action {
 	case "shutdown":
-		return s.d.scheduleShutdown(ctx, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, typePowerOff, s.checkFresh)
+	case "restart":
+		return s.d.scheduleShutdown(ctx, typeReboot, s.checkFresh)
 	case "cancel_shutdown":
 		return s.d.cancelShutdown(ctx, s.checkFresh)
 	case "lock":
@@ -611,12 +614,12 @@ func (d *daemon) observe(ctx context.Context, local net.Addr) (c computer, err e
 	if c.hostname, err = os.Hostname(); err != nil {
 		return c, err
 	}
-	at, err := d.system.scheduled(ctx)
+	pending, err := d.system.scheduled(ctx)
 	if err != nil {
 		return c, err
 	}
-	if !at.IsZero() {
-		c.shutdown = &shutdownStatus{timestamp(at)}
+	if pending != nil {
+		c.shutdown = &shutdownStatus{timestamp(pending.At), pending.Type}
 	}
 	if address, ok := local.(*net.TCPAddr); ok {
 		c.network = describeInterface(interfaceOf(address.IP, address.Zone))
