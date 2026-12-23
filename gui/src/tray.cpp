@@ -13,7 +13,6 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
-#include <QUrl>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -89,7 +88,7 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     , m_client(client)
     , m_service(service)
 {
-    m_cancel = m_menu.addAction(tr("&Cancel shutdown"), this, &Tray::cancelShutdown);
+    m_cancel = m_menu.addAction(QString(), this, &Tray::cancelShutdown); // update() gives it a text
     m_menu.addSeparator();
     m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
@@ -129,11 +128,7 @@ Tray::~Tray()
 
 QUrl Tray::page() const
 {
-    if (!m_client->isConnected())
-        return {};
-    const QUrl url(m_client->status()[u"home_assistant"][u"page_url"].toString(), QUrl::StrictMode);
-    const bool isWeb = url.scheme() == u"http" || url.scheme() == u"https";
-    return isWeb && !url.host().isEmpty() ? url : QUrl();
+    return m_client->isConnected() ? webUrl(m_client->status()[u"home_assistant"][u"page_url"].toString()) : QUrl();
 }
 
 void Tray::openPage()
@@ -149,15 +144,16 @@ void Tray::update()
     updateNotification(now);
     m_clock.stop();
     const QDateTime at = m_client->shutdownAt();
+    const bool restart = m_client->isRestart();
     const bool connected = m_client->isConnected();
     QIcon icon;
     QString state;
     if (connected && at.isValid()) {
         const qint64 left = qMax(0, now.msecsTo(at));
         icon = countdownIcon(left / 1000, m_total);
-        state = tr("Shutting down. %1").arg(Texts::countdown(at, now));
+        state = Texts::countdown(at, now, restart);
         if (m_notification && m_notificationCountsDown)
-            m_notification->setText(Texts::shutdownNotice(at, left / 1000));
+            m_notification->setText(Texts::shutdownNotice(at, left / 1000, restart));
         if (left > 0)
             m_clock.start(left % 1000 + 1); // when the number of seconds changes
     } else {
@@ -176,7 +172,7 @@ void Tray::update()
         else
             state = tr("Not connected to Home Assistant");
         if (m_notification && m_notificationCountsDown)
-            m_notification->setText(tr("Shutdown at %1").arg(Texts::shutdownTime(at)));
+            m_notification->setText(Texts::shutdownNotice(at, restart));
     }
     const QString toolTip = tr("HA Computer Link: %1").arg(state);
     if (m_plasmaIcon) {
@@ -193,6 +189,7 @@ void Tray::update()
         m_icon.setIcon(icon);
         m_icon.setToolTip(toolTip);
     }
+    m_cancel->setText(restart ? tr("&Cancel restart") : tr("&Cancel shutdown"));
     m_cancel->setEnabled(connected && at.isValid());
     m_openPage->setEnabled(!page().isEmpty());
 }
@@ -220,12 +217,15 @@ void Tray::updateNotification(const QDateTime &now)
 {
     // Stays through a disconnect (the client keeps the last status): logind goes on counting down.
     const QDateTime at = m_client->shutdownAt();
-    if (at == m_notifiedAt)
+    const bool restart = m_client->isRestart();
+    if (at == m_notifiedAt && restart == m_notifiedRestart)
         return;
-    m_notifiedAt = at;
-    ++m_countdown;
     const qint64 left = qMax(0, now.msecsTo(at));
-    m_total = qMax(1, left / 1000);
+    if (at != m_notifiedAt)
+        m_total = qMax(1, left / 1000);
+    m_notifiedAt = at;
+    m_notifiedRestart = restart;
+    ++m_countdown;
     if (m_notification)
         m_notification->close();
     m_notification.clear();
@@ -235,22 +235,23 @@ void Tray::updateNotification(const QDateTime &now)
         return;
     // The daemon rounds the time up to a whole second and it takes a while to get here, so the delay from the
     // settings can't be told exactly from what is left. It may also have nothing to do with this shutdown.
-    const auto done = [this, at, left, countdown = m_countdown](const AgentClient::Reply &reply) {
+    const auto done = [this, at, restart, left, countdown = m_countdown](const AgentClient::Reply &reply) {
         if (countdown != m_countdown)
             return;
         const qint64 delay = reply.body[u"shutdown_delay_seconds"].toInt();
-        notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0));
+        notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0), restart);
         update(); // the connection may be gone since then
     };
     m_client->loadSettings(done, 500ms); // the notification matters more than the exact number
 }
 
-void Tray::notify(const QDateTime &at, qint64 seconds)
+void Tray::notify(const QDateTime &at, qint64 seconds, bool restart)
 {
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
-    m_notification->setTitle(tr("This computer is about to shut down"));
-    m_notification->setText(Texts::shutdownNotice(at, seconds));
+    m_notification->setTitle(restart ? tr("This computer is about to restart")
+                                     : tr("This computer is about to shut down"));
+    m_notification->setText(Texts::shutdownNotice(at, seconds, restart));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();
 }
@@ -265,8 +266,9 @@ void Tray::cancelShutdown()
             m_cancelFailed->close();
         m_cancelFailed = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
         m_cancelFailed->setUrgency(KNotification::CriticalUrgency);
-        m_cancelFailed->setTitle(tr("Couldn't cancel the shutdown"));
-        m_cancelFailed->setText(Texts::cancelFailed());
+        const bool restart = m_client->isRestart();
+        m_cancelFailed->setTitle(restart ? tr("Couldn't cancel the restart") : tr("Couldn't cancel the shutdown"));
+        m_cancelFailed->setText(Texts::cancelFailed(restart));
         m_cancelFailed->sendEvent();
     });
 }
@@ -301,21 +303,25 @@ void Tray::updateQuestion()
     const ServiceInfo &service = m_service->info();
     const bool inUse = service.inUse();
     const QDateTime at = m_client->shutdownAt();
+    const bool restart = m_client->isRestart();
     QString text;
     if (at.isValid() && m_client->isConnected())
-        text = tr("The service stays on. This computer will still shut down at %1, unless you also disable the "
-                  "service. The notification about it will disappear.")
+        text = (restart ? tr("The service stays on. This computer will still restart at %1, unless you also disable "
+                             "the service. The notification about it will disappear.")
+                        : tr("The service stays on. This computer will still shut down at %1, unless you also disable "
+                             "the service. The notification about it will disappear."))
                    .arg(Texts::shutdownTime(at));
     else if (at.isValid())
-        text = tr("This computer will still shut down at %1. The notification about it will disappear.")
+        text = (restart ? tr("This computer will still restart at %1. The notification about it will disappear.")
+                        : tr("This computer will still shut down at %1. The notification about it will disappear."))
                    .arg(Texts::shutdownTime(at));
     else if (!inUse)
-        text = tr("The service is disabled, so Home Assistant can't shut down this computer.");
+        text = tr("The service is disabled, so Home Assistant can't shut down or restart this computer.");
     else if (service.stopped())
         text = tr("The service isn't running now, but it is still enabled and starts with the computer.");
     else
-        text = tr("The service stays on. Home Assistant can still shut down this computer, but you won't see a "
-                  "notification about it.");
+        text = tr("The service stays on. Home Assistant can still shut down or restart this computer, but you won't "
+                  "see any notifications.");
     m_question->setInformativeText(text);
     m_question->checkBox()->setEnabled(inUse && !m_disabling);
 }

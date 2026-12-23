@@ -6,6 +6,6 @@ Comment=Connect this computer to Home Assistant
 Exec=ha-computer-link-tray
 Icon=io.github.mmacierzanka.ha-computer-link
 Categories=Settings;Qt;
-Keywords=home assistant;shutdown;power off;wake on lan;
+Keywords=home assistant;shutdown;power off;restart;reboot;wake on lan;
 StartupNotify=true
 SingleMainWindow=true

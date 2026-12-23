@@ -57,8 +57,25 @@ public:
     void drop()
     {
         m_streams.clear();
+        m_notificationStreams.clear();
         for (const QPointer<QLocalSocket> &socket : std::exchange(m_sockets, {}))
             delete socket.data();
+    }
+
+    // Breaks only the streams of notifications.
+    void dropNotifications()
+    {
+        for (const QPointer<QLocalSocket> &socket : std::exchange(m_notificationStreams, {}))
+            delete socket.data();
+    }
+
+    void sendNotification(const QByteArray &event, const QJsonObject &data)
+    {
+        for (const QPointer<QLocalSocket> &stream : std::as_const(m_notificationStreams)) {
+            if (stream)
+                stream->write("event: " + event + "\ndata: " + QJsonDocument(data).toJson(QJsonDocument::Compact)
+                              + "\n\n");
+        }
     }
 
     // Changes fields of the status and sends it to the clients.
@@ -95,6 +112,7 @@ public:
     bool isHolding() const { return m_held; }
 
     qsizetype streams() const { return m_streams.size(); }
+    qsizetype notificationStreams() const { return m_notificationStreams.size(); }
 
     // The slashes are escaped, because moc would take // for a comment, even in a raw string.
     QJsonObject status = QJsonDocument::fromJson(R"({
@@ -105,6 +123,8 @@ public:
             "error": null}})").object();
     QMap<QString, Response> responses;
     bool sendFirstEvent = true;
+    bool knowsNotifications = true; // unlike a daemon older than 0.5.0
+    int notificationRequests = 0;
     bool hold = false; // Leave everything except GET without an answer until release().
 
 private:
@@ -135,13 +155,22 @@ private:
                 socket->write(event());
             return;
         }
+        if (request == u"GET /v1/notifications") {
+            ++notificationRequests;
+            if (knowsNotifications) {
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: connected\n\n");
+                m_notificationStreams << socket;
+            } else {
+                answer(socket, NotFound);
+            }
+            return;
+        }
         journal << (body.isEmpty() ? request : request + u' ' + QString::fromUtf8(body));
         if (hold && !request.startsWith(u"GET")) {
             m_held = socket;
             return;
         }
-        const Response response =
-            responses.value(request, {404, R"({"error":{"code":"not_found","message":"No"}})"});
+        const Response response = responses.value(request, NotFound);
         if (response.status) // else it hangs
             answer(socket, response);
     }
@@ -154,10 +183,12 @@ private:
                       + "\r\n" + response.body);
     }
 
+    inline static const Response NotFound{404, R"({"error":{"code":"not_found","message":"No"}})"};
     const QString m_path;
     QLocalServer m_server;
     QList<QPointer<QLocalSocket>> m_sockets;
     QList<QPointer<QLocalSocket>> m_streams;
+    QList<QPointer<QLocalSocket>> m_notificationStreams;
     QMap<QLocalSocket *, QByteArray> m_buffers;
     QPointer<QLocalSocket> m_held;
 };
@@ -291,8 +322,17 @@ public:
     {
         const QStringList &actions = visible[id].actions;
         const QString key = actions.value(actions.indexOf(label) - 1);
+        m_bus.send(QDBusMessage::createSignal(Path, Name, u"ActivationToken"_s) << id << u"token"_s);
         m_bus.send(QDBusMessage::createSignal(Path, Name, u"ActionInvoked"_s) << id << key);
-        close(id, 2);
+        if (!visible[id].hints[u"resident"_s].toBool())
+            close(id, 2);
+    }
+
+    // Answers the Notify call that `hold` left waiting.
+    void release()
+    {
+        hold = false;
+        m_bus.send(m_held);
     }
 
     void close(uint id, uint reason)
@@ -307,7 +347,7 @@ public:
     {
         const QVariantList arguments = message.arguments();
         if (message.member() == u"GetCapabilities") {
-            connection.send(message.createReply(QStringList{u"actions"_s, u"body"_s, u"persistence"_s}));
+            connection.send(message.createReply(capabilities));
         } else if (message.member() == u"Notify") {
             // Like Plasma, show a notification that is no longer there again.
             const uint replaced = arguments[1].toUInt();
@@ -318,7 +358,9 @@ public:
             const uint id = replaced ? replaced : shown;
             visible[id] = {arguments[3].toString(), arguments[4].toString(), arguments[5].toStringList(),
                            qdbus_cast<QVariantMap>(arguments[6])};
-            connection.send(message.createReply(id));
+            m_held = message.createReply(id);
+            if (!hold)
+                connection.send(m_held);
         } else if (message.member() == u"CloseNotification") {
             connection.send(message.createReply());
             close(arguments[0].toUInt(), 3);
@@ -328,6 +370,9 @@ public:
         return true;
     }
 
+    // KNotification reads them only once.
+    QStringList capabilities{u"actions"_s, u"body"_s, u"persistence"_s};
+    bool hold = false; // Leave Notify without an answer until release().
     QMap<uint, Notification> visible;
     uint shown = 0; // how many there have been so far
     uint updated = 0; // how many times one of them changed in place
@@ -336,4 +381,5 @@ private:
     inline static const QString Path = u"/org/freedesktop/Notifications"_s;
     inline static const QString Name = u"org.freedesktop.Notifications"_s;
     QDBusConnection m_bus;
+    QDBusMessage m_held;
 };

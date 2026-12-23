@@ -24,6 +24,9 @@ AgentClient::AgentClient(const QString &socketPath, std::chrono::milliseconds id
     m_retry.setSingleShot(true);
     m_retry.setInterval(RetryDelay);
     connect(&m_retry, &QTimer::timeout, this, &AgentClient::connectToAgent);
+    m_notificationsRetry.setSingleShot(true);
+    m_notificationsRetry.setInterval(RetryDelay);
+    connect(&m_notificationsRetry, &QTimer::timeout, this, &AgentClient::openNotifications);
     m_shutdownPassed.setSingleShot(true);
     connect(&m_shutdownPassed, &QTimer::timeout, this, &AgentClient::changed);
 }
@@ -69,8 +72,57 @@ void AgentClient::readEvents()
         if (status.isEmpty())
             continue;
         m_status = status;
+        if (!m_connected && m_followsNotifications)
+            openNotifications();
         m_connected = true;
         Q_EMIT changed();
+    }
+}
+
+void AgentClient::followNotifications()
+{
+    m_followsNotifications = true;
+    if (m_connected)
+        openNotifications();
+}
+
+void AgentClient::openNotifications()
+{
+    if (m_notifications)
+        return;
+    m_notificationsRetry.stop();
+    m_notificationEvent.clear();
+    m_notifications = m_network.get(makeRequest(u"/v1/notifications"_s, m_idleTimeout));
+    connect(m_notifications, &QNetworkReply::readyRead, this, &AgentClient::readNotifications);
+    connect(m_notifications, &QNetworkReply::finished, this, [this] {
+        const int status = m_notifications->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        m_notifications->deleteLater();
+        m_notifications = nullptr;
+        // A daemon older than 0.5.0 answers 404. A newer one, like one that comes back, first breaks the other stream,
+        // and its reconnect opens this one too.
+        if (m_connected && status != 404)
+            m_notificationsRetry.start();
+    });
+}
+
+void AgentClient::readNotifications()
+{
+    while (m_notifications && m_notifications->canReadLine()) {
+        const QByteArray line = m_notifications->readLine().trimmed();
+        if (line.isEmpty())
+            m_notificationEvent.clear();
+        else if (line.startsWith("event:"))
+            m_notificationEvent = line.sliced(6).trimmed();
+        if (!line.startsWith("data:"))
+            continue;
+        const QJsonObject data = QJsonDocument::fromJson(line.sliced(5)).object();
+        const QString id = data[u"id"].toString();
+        if (id.isEmpty())
+            continue;
+        if (m_notificationEvent == "notification")
+            Q_EMIT notificationReceived(data);
+        else if (m_notificationEvent == "clear")
+            Q_EMIT notificationCleared(id);
     }
 }
 
@@ -120,4 +172,11 @@ void AgentClient::unpair(const Callback &done)
 void AgentClient::cancelShutdown(const Callback &done)
 {
     send("DELETE", u"/v1/shutdown"_s, {}, RequestTimeout, done);
+}
+
+void AgentClient::answerNotification(const QString &id, const QString &action, const Callback &done)
+{
+    const QJsonObject body{{u"id"_s, id}, {u"action"_s, action}};
+    send("POST", u"/v1/notifications/action"_s, QJsonDocument(body).toJson(QJsonDocument::Compact), RequestTimeout,
+         done);
 }

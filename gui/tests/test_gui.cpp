@@ -1,7 +1,9 @@
 #include "agentclient.h"
 #include "fakes.h"
+#include "notifications.h"
 #include "pairingdialog.h"
 #include "settingswindow.h"
+#include "texts.h"
 #include "tray.h"
 
 #include <KStatusNotifierItem>
@@ -13,6 +15,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -27,6 +30,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextDocument>
 #include <QWindow>
 
 using namespace std::chrono_literals;
@@ -35,6 +39,7 @@ namespace
 {
 const QByteArray Settings = R"({"shutdown_delay_seconds":15})";
 const QString Url = u"https://ha.example.com"_s;
+const QStringList Schemes{u"http"_s, u"https"_s, u"file"_s, u"javascript"_s};
 
 QAbstractButton *button(const QWidget *window, const QString &text)
 {
@@ -66,10 +71,10 @@ void openTab(const QWidget *window, const QString &name)
     QCOMPARE(currentTab(window), name);
 }
 
-QJsonObject pending(int seconds)
+QJsonObject pending(int seconds, const QString &type = u"poweroff"_s)
 {
     const QString at = QDateTime::currentDateTimeUtc().addSecs(seconds).toString(Qt::ISODate);
-    return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}}}};
+    return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}, {u"type"_s, type}}}};
 }
 
 // The `home_assistant` field of the status.
@@ -94,6 +99,18 @@ const QJsonObject NotPaired{{u"home_assistant"_s, QJsonObject{{u"state"_s, u"not
 QByteArray apiError(const QByteArray &code)
 {
     return R"({"error":{"code":")" + code + R"(","message":"For the log"}})";
+}
+
+// What Home Assistant sends to show a notification.
+QJsonObject message(const QString &id, const QJsonArray &buttons = {}, const QJsonValue &link = {})
+{
+    return {{u"id"_s, id}, {u"title"_s, u"Front door"_s}, {u"message"_s, u"Someone is there"_s}, {u"link"_s, link},
+            {u"buttons"_s, buttons}};
+}
+
+QJsonObject answerButton(const QString &action, const QString &title, const QJsonValue &link = {})
+{
+    return {{u"action"_s, action}, {u"title"_s, title}, {u"link"_s, link}};
 }
 
 // The field with this label.
@@ -123,7 +140,11 @@ class TestGui : public QObject
     Q_OBJECT
 
 public:
-    Q_INVOKABLE void openUrl(const QUrl &url) { m_opened << url.toString(); }
+    Q_INVOKABLE void openUrl(const QUrl &url)
+    {
+        m_opened << url.toString();
+        m_token = qgetenv("XDG_ACTIVATION_TOKEN");
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -147,6 +168,10 @@ private Q_SLOTS:
         m_notifications->visible.clear();
         m_notifications->shown = 0;
         m_notifications->updated = 0;
+        m_notifications->hold = false;
+        m_opened.clear();
+        for (const QString &scheme : Schemes)
+            QDesktopServices::setUrlHandler(scheme, this, "openUrl");
         qunsetenv("XDG_CURRENT_DESKTOP");
         journal.clear();
     }
@@ -449,6 +474,73 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void countdownFollowsTheType_data()
+    {
+        QTest::addColumn<QString>("desktop");
+        QTest::newRow("Plasma") << u"KDE"_s;
+        QTest::newRow("another desktop") << u"XFCE"_s;
+    }
+
+    void countdownFollowsTheType()
+    {
+        QFETCH(const QString, desktop);
+        qputenv("XDG_CURRENT_DESKTOP", desktop.toUtf8());
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        Fixture app;
+        const Tray tray(&app.client, &app.service);
+        const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        const auto toolTip = [&] { return plasmaIcon ? plasmaIcon->toolTipTitle() : icon->toolTip(); };
+        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().first();
+        QTRY_VERIFY(app.client.isConnected());
+        QCOMPARE(cancel->text(), u"&Cancel shutdown"_s);
+
+        const auto title = [this] {
+            return m_notifications->visible.size() == 1 ? m_notifications->visible.first().title : QString();
+        };
+        // The same time each time, so that only the type changes.
+        QJsonObject status = pending(300, u"reboot"_s);
+        const QString at = status[u"shutdown"][u"at"].toString();
+        const auto turnInto = [this, &at](const QJsonValue &type) {
+            m_daemon->setStatus({{u"shutdown"_s, QJsonObject{{u"at"_s, at}, {u"type"_s, type}}}});
+        };
+        m_daemon->setStatus(status);
+        app.window.present();
+        openTab(&app.window, u"Power"_s);
+        for (const bool restart : {true, false, true}) {
+            const QString noun = restart ? u"restart"_s : u"shutdown"_s;
+            const QString verb = restart ? u"restart"_s : u"shut down"_s;
+            const QString doing = restart ? u"Restarting. At "_s : u"Shutting down. At "_s;
+            if (!restart)
+                turnInto(u"halt"_s); // unknown types mean a shutdown
+            else if (m_notifications->shown)
+                turnInto(u"reboot"_s);
+            QTRY_COMPARE(cancel->text(), u"&Cancel "_s + noun);
+            QVERIFY(toolTip().contains(doing));
+            QTRY_VERIFY(shows(&app.window, doing));
+            QTRY_COMPARE(title(), u"This computer is about to "_s + verb);
+            QVERIFY(m_notifications->visible.first().text.startsWith(restart ? u"Restart at "_s : u"Shutdown at "_s));
+
+            button(&app.window, u"Cancel "_s + noun)->click();
+            QTRY_VERIFY(shows(&app.window, u"The %1 couldn't be cancelled"_s.arg(noun)));
+            m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
+            QTRY_COMPARE(title(), u"Couldn't cancel the "_s + noun);
+            QVERIFY(m_notifications->visible.first().text.startsWith(u"The %1 couldn't"_s.arg(noun)));
+        }
+        turnInto(u"poweroff"_s);
+        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_COMPARE(title(), u"This computer is about to shut down"_s);
+        turnInto(u"reboot"_s);
+        QTRY_COMPARE(title(), u"This computer is about to restart"_s);
+        screenshot(&app.window, u"restarting"_s);
+        m_daemon->drop();
+        QTRY_VERIFY(!app.client.isConnected());
+        QCOMPARE(cancel->text(), u"&Cancel restart"_s);
+        // Only in Plasma the text changes in place: the countdown stops.
+        QTRY_COMPARE(m_notifications->visible.first().text.contains(u", in "), !plasmaIcon);
+        QVERIFY(m_notifications->visible.first().text.startsWith(u"Restart at "));
+    }
+
     void trayShowsTheState()
     {
         AgentClient client(socketPath());
@@ -501,9 +593,6 @@ private Q_SLOTS:
     {
         QFETCH(const QString, page);
         QFETCH(const bool, opens);
-        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
-            QDesktopServices::setUrlHandler(scheme, this, "openUrl");
-        m_opened.clear();
         QJsonObject status = m_daemon->status[u"home_assistant"].toObject();
         status[u"page_url"] = page.isEmpty() ? QJsonValue() : page;
         m_daemon->status[u"home_assistant"_s] = status;
@@ -531,8 +620,6 @@ private Q_SLOTS:
         QCOMPARE(settings.count(), opens ? 1 : 2);
         open->trigger();
         QCOMPARE(m_opened, opens ? QStringList({page, page}) : QStringList());
-        for (const QString &scheme : {u"http"_s, u"https"_s, u"file"_s, u"javascript"_s})
-            QDesktopServices::unsetUrlHandler(scheme);
     }
 
     void trayCountsDown()
@@ -682,6 +769,265 @@ private Q_SLOTS:
         QVERIFY(tray.findChild<QSystemTrayIcon *>()->isVisible());
     }
 
+    // Notifications from Home Assistant
+
+    void messagesComeAndGo()
+    {
+        AgentClient client(socketPath());
+        auto notifications = std::make_unique<Notifications>(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+        const auto titles = [this] {
+            QStringList list;
+            for (const auto &notification : std::as_const(m_notifications->visible))
+                list << notification.title;
+            return list;
+        };
+
+        m_daemon->sendNotification("notification", message(u"a"_s, {answerButton(u"OPEN"_s, u"Open"_s),
+                                                                    answerButton(u"OPEN"_s, u"Again"_s)}));
+        QTRY_COMPARE(titles(), QStringList{u"Front door"_s});
+        const auto notification = m_notifications->visible.first();
+        QCOMPARE(notification.text, u"Someone is there"_s);
+        QCOMPARE(notification.actions,
+                 QStringList({u"default"_s, u"Close"_s, u"1"_s, u"Open"_s, u"2"_s, u"Again"_s}));
+        QCOMPARE(notification.hints[u"x-kde-eventId"_s].toString(), u"homeAssistant"_s);
+        QVERIFY(!notification.hints.contains(u"resident"_s));
+        QVERIFY(!notification.hints.contains(u"urgency"_s));
+
+        // Several at once, one without a title, among events that are ignored.
+        QJsonObject untitled = message(u"b"_s);
+        untitled[u"title"] = QJsonValue::Null;
+        m_daemon->sendNotification("brand_new", message(u"x"_s));
+        m_daemon->sendNotification("clear", {{u"id"_s, u"unknown"_s}});
+        m_daemon->sendNotification("notification", untitled);
+        QTRY_COMPARE(titles(), QStringList({u"Front door"_s, u"Home Assistant"_s}));
+
+        // A broken stream takes nothing away, and neither does a restart of the service.
+        m_daemon->dropNotifications();
+        QTRY_COMPARE_WITH_TIMEOUT(m_daemon->notificationStreams(), 1, 5s);
+        m_daemon->drop();
+        QTRY_COMPARE_WITH_TIMEOUT(m_daemon->notificationStreams(), 1, 5s);
+        QCOMPARE(titles().size(), 2);
+
+        // Replaced by Home Assistant.
+        QJsonObject replacement = message(u"c"_s);
+        replacement[u"title"] = u"Back door"_s;
+        m_daemon->sendNotification("clear", {{u"id"_s, u"a"_s}});
+        m_daemon->sendNotification("notification", replacement);
+        QTRY_COMPARE(titles(), QStringList({u"Home Assistant"_s, u"Back door"_s}));
+
+        // Closed by the user before Home Assistant removes it.
+        m_notifications->close(m_notifications->visible.firstKey(), 2);
+        m_daemon->sendNotification("clear", {{u"id"_s, u"b"_s}});
+        QTest::qWait(100);
+        QCOMPARE(titles(), QStringList{u"Back door"_s});
+
+        m_daemon->sendNotification("notification", message(u"d"_s));
+        QTRY_COMPARE(titles().size(), 2);
+        QTest::qWait(100); // until the program knows that it is shown
+        notifications.reset(); // the program quits
+        QTRY_COMPARE(titles(), QStringList());
+        QCOMPARE(m_notifications->shown, 4U);
+        QCOMPARE(journal, QStringList()); // closing isn't reported
+    }
+
+    void messageClearedWhileItAppears()
+    {
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+
+        // Before the server has been asked to show it.
+        m_daemon->sendNotification("notification", message(u"a"_s));
+        m_daemon->sendNotification("clear", {{u"id"_s, u"a"_s}});
+        QTest::qWait(300);
+        QCOMPARE(m_notifications->shown, 0U);
+
+        // Before the server has confirmed it.
+        m_notifications->hold = true;
+        m_daemon->sendNotification("notification", message(u"b"_s));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_daemon->sendNotification("clear", {{u"id"_s, u"b"_s}});
+        QTest::qWait(100);
+        m_notifications->release();
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void messageOpensItsLink_data()
+    {
+        QTest::addColumn<QJsonValue>("link");
+        QTest::addColumn<bool>("opens");
+        QTest::newRow("https") << QJsonValue(u"https://ha.example.com/lovelace/door?kiosk&a=1"_s) << true;
+        QTest::newRow("http") << QJsonValue(u"http://ha.example.com:8123"_s) << true;
+        QTest::newRow("none") << QJsonValue(QJsonValue::Null) << false;
+        QTest::newRow("file") << QJsonValue(u"file:///etc/passwd"_s) << false;
+        QTest::newRow("script") << QJsonValue(u"javascript:alert(1)"_s) << false;
+        QTest::newRow("path") << QJsonValue(u"/lovelace/door"_s) << false;
+    }
+
+    void messageOpensItsLink()
+    {
+        QFETCH(const QJsonValue, link);
+        QFETCH(const bool, opens);
+        const QStringList opened = opens ? QStringList{link.toString()} : QStringList();
+        // The buttons and the click work the same where the program itself has to close the notification.
+        for (const QByteArray desktop : {"KDE", "GNOME"}) {
+            qputenv("XDG_CURRENT_DESKTOP", desktop);
+            m_opened.clear();
+            m_token.clear();
+            journal.clear();
+            AgentClient client(socketPath());
+            const Notifications notifications(&client);
+            client.connectToAgent();
+            QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+
+            m_daemon->sendNotification("notification", message(u"a"_s, {}, link));
+            QTRY_COMPARE(m_notifications->visible.size(), 1);
+            QCOMPARE(m_notifications->visible.first().hints[u"resident"_s].toBool(), desktop == "KDE");
+            m_notifications->click(m_notifications->visible.firstKey(), opens ? u"Open link"_s : u"Close"_s);
+            QTRY_VERIFY(m_notifications->visible.isEmpty());
+            QTRY_COMPARE(m_opened, opened);
+            QCOMPARE(m_token, opens ? QByteArray("token") : QByteArray());
+            QVERIFY(!qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN"));
+            QCOMPARE(journal, QStringList());
+
+            m_opened.clear();
+            m_daemon->responses[u"POST /v1/notifications/action"_s] = {204, {}};
+            m_daemon->sendNotification("notification", message(u"b"_s, {answerButton(u"VIEW"_s, u"View"_s, link)}));
+            QTRY_COMPARE(m_notifications->visible.size(), 1);
+            m_notifications->click(m_notifications->visible.firstKey(), u"View"_s);
+            QTRY_COMPARE(journal, QStringList{uR"(POST /v1/notifications/action {"action":"VIEW","id":"b"})"_s});
+            m_daemon->sendNotification("clear", {{u"id"_s, u"b"_s}});
+            QTRY_VERIFY(m_notifications->visible.isEmpty());
+            QCOMPARE(m_opened, opened);
+            QTest::qWait(100);
+            QCOMPARE(m_notifications->visible.size(), 0);
+            m_daemon->drop();
+        }
+    }
+
+    void failedAnswerIsReported_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("code");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("no connection") << 503 << QByteArray("not_connected") << u"no connection"_s;
+        QTest::newRow("too late") << 404 << QByteArray("unknown_notification") << u"can't be answered any more"_s;
+        QTest::newRow("another error") << 500 << QByteArray("<b>new</b>") << u"<b>"_s;
+        QTest::newRow("no service") << 0 << QByteArray() << u"didn't respond"_s;
+    }
+
+    void failedAnswerIsReported()
+    {
+        QFETCH(const int, status);
+        QFETCH(const QByteArray, code);
+        QFETCH(const QString, text);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+        m_daemon->sendNotification("notification", message(u"a"_s, {answerButton(u"OPEN"_s, u"Open"_s)}));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+
+        m_daemon->hold = true;
+        const uint id = m_notifications->visible.firstKey();
+        m_notifications->click(id, u"Open"_s);
+        m_notifications->click(id, u"Close"_s); // on its body, before it disappears
+        QTRY_VERIFY(m_daemon->isHolding());
+        QTRY_VERIFY(m_notifications->visible.isEmpty()); // no second click while it waits
+        if (status)
+            m_daemon->release({status, R"({"error":{"code":")" + code + R"(","message":")" + code + R"("}})"});
+        else
+            m_daemon->stop();
+
+        // It can be answered later only when there was no connection to Home Assistant.
+        const bool again = status == 503;
+        QTRY_COMPARE(m_notifications->visible.size(), again ? 2 : 1);
+        QStringList titles;
+        for (const auto &notification : std::as_const(m_notifications->visible)) {
+            titles << notification.title;
+            if (notification.title != u"Front door")
+                QVERIFY2(notification.text.contains(text), qPrintable(notification.text));
+        }
+        titles.sort();
+        QCOMPARE(titles, again ? QStringList({u"Front door"_s, u"Home Assistant didn't get your answer"_s})
+                               : QStringList{u"Home Assistant didn't get your answer"_s});
+        QCOMPARE(journal.size(), 1);
+        if (!again)
+            return;
+        m_daemon->responses[u"POST /v1/notifications/action"_s] = {204, {}};
+        for (auto shown = m_notifications->visible.cbegin(); shown != m_notifications->visible.cend(); ++shown) {
+            if (shown->title == u"Front door") {
+                m_notifications->click(shown.key(), u"Open"_s);
+                break;
+            }
+        }
+        QTRY_COMPARE(journal.size(), 2);
+        QCOMPARE(journal[0], journal[1]);
+    }
+
+    void oldServiceHasNoNotifications()
+    {
+        m_daemon->knowsNotifications = false;
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationRequests, 1);
+        QTest::qWait(2500);
+        QCOMPARE(m_daemon->notificationRequests, 1);
+        QVERIFY(client.isConnected());
+        QCOMPARE(m_notifications->shown, 0U);
+
+        m_daemon->knowsNotifications = true; // upgraded
+        m_daemon->drop();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+    }
+
+    void messageIsPlainText_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("tags") << u"<b>bold</b> <i>x</i> 1 < 2 > 0"_s;
+        QTest::newRow("entities") << u"&amp; &lt; &lt;b&gt; & &#65; R&D"_s;
+        QTest::newRow("picture") << uR"(<img src="http://ha.example.com/x.png"> <a href='https://x'>x</a>)"_s;
+        QTest::newRow("line breaks") << u"First\nsecond\n\n  fourth  line"_s;
+        QTest::newRow("empty") << QString();
+    }
+
+    void messageIsPlainText()
+    {
+        QFETCH(const QString, text);
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+        QJsonObject notification = message(u"a"_s);
+        notification[u"title"] = u"T "_s + text;
+        notification[u"message"] = text;
+        m_daemon->sendNotification("notification", notification);
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        // This server doesn't know markup, so KNotification has removed it.
+        QCOMPARE(m_notifications->visible.first().text, text);
+        QCOMPARE(m_notifications->visible.first().title, u"T "_s + text);
+
+        // Others get it with markup.
+        const QString markup = Texts::escapedBody(text, true);
+        QVERIFY(!markup.contains(u'<'));
+        QTextDocument document;
+        document.setHtml(u"<div style='white-space: pre-wrap'>"_s + markup);
+        QCOMPARE(document.toPlainText(), text);
+
+        // What Plasma would take for HTML or a shortcut, and what Qt shows on a button.
+        const QString label = Texts::escapedLabel(text, false);
+        QVERIFY(!Qt::mightBeRichText(label));
+        static const QRegularExpression shortcut(u"&\\w"_s);
+        QVERIFY(!label.contains(shortcut));
+        QCOMPARE(QString(label).remove(u'\u2060'), text);
+        QCOMPARE(QString(Texts::escapedLabel(text, true)).remove(u'\u2060').replace(u"&&"_s, u"&"_s), text);
+    }
+
     // Quitting
 
     void quitAsksFirst()
@@ -730,7 +1076,7 @@ private Q_SLOTS:
         QVERIFY(shows(question, Texts::shutdownTime(app.client.shutdownAt())));
         QTRY_COMPARE(m_notifications->shown, 1U);
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
-        QTRY_VERIFY(shows(question, u"you won't see a notification"_s));
+        QTRY_VERIFY(shows(question, u"you won't see any notifications"_s));
         question->checkBox()->click();
         journal.clear(); // of the settings read for the notification
         m_daemon->hold = true;
@@ -793,6 +1139,11 @@ private Q_SLOTS:
         messageBox()->checkBox()->click();
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->setStatus(pending(60, u"reboot"_s));
+        QTRY_VERIFY(shows(messageBox(), u"will still restart at"_s));
+        QVERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(shows(messageBox(), u"will still shut down at"_s));
         m_daemon->stop(); // logind counts down without the service too
         QTRY_VERIFY(!shows(messageBox(), u"stays on"_s));
         QVERIFY(shows(messageBox(), u"will still shut down"_s));
@@ -914,6 +1265,8 @@ private Q_SLOTS:
         QTest::newRow("integration_not_found") << u"is installed"_s;
         QTest::newRow("address_blocked") << u"ip_bans.yaml"_s;
         QTest::newRow("unexpected_response") << u"isn't Home Assistant"_s;
+        QTest::newRow("not_connected") << u"no connection to Home Assistant"_s;
+        QTest::newRow("unknown_notification") << u"can't be answered any more"_s;
         QTest::newRow("internal") << u"For the log"_s;
     }
 
@@ -974,10 +1327,10 @@ private Q_SLOTS:
         QVERIFY(!Texts::isUnencrypted(u"https://ha.example.com"_s));
         QVERIFY(!Texts::isUnencrypted(u"http"_s));
 
-        QVERIFY(Texts::countdown(now.addSecs(12), now).endsWith(u"in 12 s"));
-        QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
-        QVERIFY(Texts::countdown(now.addSecs(7260), now).endsWith(u"in 2 h 1 min"));
-        QVERIFY(Texts::countdown(now.addSecs(-1), now).endsWith(u"in 0 s"));
+        QVERIFY(Texts::countdown(now.addSecs(12), now, false).endsWith(u"in 12 s"));
+        QVERIFY(Texts::countdown(now.addSecs(245), now, true).endsWith(u"in 4 min 5 s"));
+        QVERIFY(Texts::countdown(now.addSecs(7260), now, false).endsWith(u"in 2 h 1 min"));
+        QVERIFY(Texts::countdown(now.addSecs(-1), now, true).endsWith(u"in 0 s"));
 
         QCOMPARE(Texts::shortCountdown(99), u"99"_s);
         QCOMPARE(Texts::shortCountdown(100), u"2m"_s);
@@ -1815,6 +2168,7 @@ private:
     std::unique_ptr<FakeSystemd> m_systemd;
     std::unique_ptr<FakeDaemon> m_daemon;
     QStringList m_opened; // in the browser
+    QByteArray m_token; // that the browser got
     inline static QStringList m_announced; // to screen readers
 };
 

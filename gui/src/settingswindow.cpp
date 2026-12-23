@@ -166,9 +166,9 @@ QWidget *SettingsWindow::createHomeAssistantSection()
 
 QWidget *SettingsWindow::createShutdownSection()
 {
-    auto *section = new QGroupBox(tr("Shutdown"));
+    auto *section = new QGroupBox(tr("Shutdown and restart"));
     m_pending = createValueLabel();
-    m_cancel = new QPushButton(tr("Cancel s&hutdown"));
+    m_cancel = new QPushButton;
     connect(m_cancel, &QPushButton::clicked, this, &SettingsWindow::cancelShutdown);
     m_delay = new QSpinBox;
     m_delay->setRange(5, 600);
@@ -297,8 +297,11 @@ void SettingsWindow::updateState()
     if (connected && !m_wasConnected)
         loadSettings();
     m_wasConnected = connected;
-    if (m_message->text() == Texts::cancelFailed() && !m_client->shutdownAt().isValid())
-        clearMessage();
+    for (const bool restart : {false, true}) {
+        const bool pending = m_client->shutdownAt().isValid() && m_client->isRestart() == restart;
+        if (m_message->text() == Texts::cancelFailed(restart) && !pending)
+            clearMessage();
+    }
 
     const ServiceView service = Texts::service(m_service->info(), connected);
     m_action = service.action;
@@ -364,7 +367,7 @@ void SettingsWindow::updateTimes()
     if (!connected)
         m_pending->setText(tr("Unknown while the service isn't running"));
     else
-        m_pending->setText(at.isValid() ? Texts::countdown(at, now) : tr("None"));
+        m_pending->setText(at.isValid() ? Texts::countdown(at, now, m_client->isRestart()) : tr("None"));
 }
 
 void SettingsWindow::updateButtons()
@@ -374,6 +377,7 @@ void SettingsWindow::updateButtons()
     m_serviceButton->setEnabled(!m_waiting);
     m_pair->setEnabled(connected && !m_waiting);
     m_disconnect->setEnabled(connected && !m_waiting);
+    m_cancel->setText(m_client->isRestart() ? tr("Cancel &restart") : tr("Cancel s&hutdown"));
     m_cancel->setEnabled(connected && m_client->shutdownAt().isValid());
     m_copyMac->setEnabled(connected && m_client->status()[u"network"].isObject());
     m_delay->setEnabled(editable);
@@ -455,7 +459,7 @@ void SettingsWindow::cancelShutdown()
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
         // Something else may have cancelled it in the meantime.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            showMessage(MessageArea::Warning, Texts::cancelFailed());
+            showMessage(MessageArea::Warning, Texts::cancelFailed(m_client->isRestart()));
     });
 }
 
@@ -490,7 +494,7 @@ void SettingsWindow::disconnectFromHomeAssistant()
     QMessageBox question(QMessageBox::Warning, tr("Disconnect"), tr("Disconnect from Home Assistant?"),
                          QMessageBox::Cancel, this);
     question.setInformativeText(
-        tr("Home Assistant won't be able to shut down this computer. Connecting again needs a new code."));
+        tr("Home Assistant won't be able to control this computer. Connecting again needs a new code."));
     const auto *confirm = question.addButton(tr("&Disconnect"), QMessageBox::AcceptRole);
     question.setDefaultButton(QMessageBox::Cancel);
     question.exec();
