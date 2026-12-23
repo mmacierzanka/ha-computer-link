@@ -169,6 +169,7 @@ private Q_SLOTS:
         m_notifications->shown = 0;
         m_notifications->updated = 0;
         m_notifications->hold = false;
+        m_notifications->forgetRefusals();
         m_opened.clear();
         for (const QString &scheme : Schemes)
             QDesktopServices::setUrlHandler(scheme, this, "openUrl");
@@ -456,6 +457,29 @@ private Q_SLOTS:
         m_daemon->stop();
         QTRY_COMPARE(m_notifications->shown, 4U);
         QTRY_VERIFY(ends(Texts::shutdownTime(client.shutdownAt())));
+    }
+
+    void notificationSurvivesRestartOfTheService()
+    {
+        qputenv("XDG_CURRENT_DESKTOP", "test:KDE");
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        m_daemon->setStatus(pending(3600));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+
+        // Back so soon that only the text from before is sent again.
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(300);
+        QCOMPARE(m_notifications->refused, 0U);
+        QCOMPARE(m_notifications->shown, 1U);
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
     void failedCancelIsReported()
@@ -830,6 +854,34 @@ private Q_SLOTS:
         QTRY_COMPARE(titles(), QStringList());
         QCOMPARE(m_notifications->shown, 4U);
         QCOMPARE(journal, QStringList()); // closing isn't reported
+    }
+
+    void repeatedNotificationsAppear()
+    {
+        Fixture app;
+        const Tray tray(&app.client, &app.service);
+        const Notifications notifications(&app.client);
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+
+        // Cancelled and started again within the same second.
+        const QJsonObject status = pending(300, u"reboot"_s);
+        for (const uint times : {1U, 2U}) {
+            m_daemon->setStatus(status);
+            QTRY_COMPARE(m_notifications->visible.size(), 1);
+            QCOMPARE(m_notifications->shown, times);
+            QTest::qWait(50); // until the program knows that it is shown
+            m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+            QTRY_VERIFY(m_notifications->visible.isEmpty());
+        }
+
+        // Replaced by Home Assistant with the same text.
+        m_daemon->sendNotification("notification", message(u"a"_s));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        QTest::qWait(50);
+        m_daemon->sendNotification("clear", {{u"id"_s, u"a"_s}});
+        m_daemon->sendNotification("notification", message(u"b"_s));
+        QTRY_COMPARE(m_notifications->shown, 4U);
+        QCOMPARE(m_notifications->visible.size(), 1);
     }
 
     void messageClearedWhileItAppears()

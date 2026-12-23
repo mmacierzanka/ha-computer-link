@@ -6,6 +6,7 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusVirtualObject>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -14,6 +15,7 @@
 #include <QPointer>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 // What the application asked for, in order, over HTTP and D-Bus.
 inline QStringList journal;
@@ -349,6 +351,20 @@ public:
         if (message.member() == u"GetCapabilities") {
             connection.send(message.createReply(capabilities));
         } else if (message.member() == u"Notify") {
+            // Like Plasma, refuse the same notification twice within a second.
+            const QVariantMap hints = qdbus_cast<QVariantMap>(arguments[6]);
+            QStringList content{arguments[3].toString(), arguments[4].toString(), hints[u"x-kde-eventId"_s].toString()};
+            const QStringList actions = arguments[5].toStringList();
+            for (qsizetype i = 0; i < actions.size(); i += 2)
+                content << actions[i];
+            if (content == m_last && m_sinceLast.durationElapsed() < 1s) {
+                ++refused;
+                connection.send(message.createErrorReply(
+                    u"org.freedesktop.Notifications.Error.ExcessNotificationGeneration"_s, u"Too many"_s));
+                return true;
+            }
+            m_last = content;
+            m_sinceLast.start();
             // Like Plasma, show a notification that is no longer there again.
             const uint replaced = arguments[1].toUInt();
             if (visible.contains(replaced))
@@ -356,8 +372,7 @@ public:
             else
                 ++shown;
             const uint id = replaced ? replaced : shown;
-            visible[id] = {arguments[3].toString(), arguments[4].toString(), arguments[5].toStringList(),
-                           qdbus_cast<QVariantMap>(arguments[6])};
+            visible[id] = {arguments[3].toString().remove(u'\u2060'), arguments[4].toString(), actions, hints};
             m_held = message.createReply(id);
             if (!hold)
                 connection.send(m_held);
@@ -370,16 +385,26 @@ public:
         return true;
     }
 
+    void forgetRefusals()
+    {
+        refused = 0;
+        m_last.clear();
+        m_sinceLast.invalidate();
+    }
+
     // KNotification reads them only once.
     QStringList capabilities{u"actions"_s, u"body"_s, u"persistence"_s};
     bool hold = false; // Leave Notify without an answer until release().
     QMap<uint, Notification> visible;
     uint shown = 0; // how many there have been so far
     uint updated = 0; // how many times one of them changed in place
+    uint refused = 0;
 
 private:
     inline static const QString Path = u"/org/freedesktop/Notifications"_s;
     inline static const QString Name = u"org.freedesktop.Notifications"_s;
     QDBusConnection m_bus;
     QDBusMessage m_held;
+    QStringList m_last;
+    QElapsedTimer m_sinceLast;
 };
