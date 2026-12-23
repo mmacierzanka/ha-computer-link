@@ -133,7 +133,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 
 `title`, `message` and the titles of the buttons are plain text. The program escapes them where the notification server interprets markup, and opens no other links than `http://` and `https://`.
 
-`clear` goes to every stream of the user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the computer was paired again or disconnected. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
+`clear` goes to every stream of the user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
 
 A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
 

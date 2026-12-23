@@ -247,7 +247,7 @@ A notification is a command:
 - `tag`: string or `null`. A notification with a `tag` first removes the one with the same `tag`, no matter who got it.
 - `link`: string or `null`, opened by a click on the notification or on the button.
 - `buttons`: at most three. `action` identifies the button for Home Assistant and may repeat.
-- `event`: an object that the agent keeps and sends back unchanged with a click.
+- `event`: an object that the agent keeps and sends back unchanged with a click. The examples here show only a part of [what is in it](#notifications-in-home-assistant).
 
 The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. The result is `ok` as soon as one program has got the notification, otherwise `not_shown`. Nothing is kept for later.
 
@@ -276,7 +276,7 @@ The agent checks this too and treats any other link as `null`.
 
 Sent when the user clicks a button, also one with a link. `event` is the one from the notification. There is no answer to it, so a click just before the agent notices a broken connection may get lost.
 
-Each notification can be answered once, by the user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and disconnecting on the computer make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
+Each notification can be answered once, by the user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and deleting the pairing make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
 
 ## No late commands
 
@@ -330,7 +330,7 @@ All but **Restart**, **Cancel countdown** and **Lock** are always available. The
 
 More values may be added later.
 
-**Restarting.** After a `bye` with `restart`, or after a connection lost without a `bye` during the countdown to a restart, the computer is restarting for the **Computer startup time** and 90 seconds more, counted from that moment. 90 seconds is how long systemd lets a service stop by default. With a startup time of 0 the computer isn't restarting at all without a connection, only disconnected. The first `status` ends it at once, a magic packet doesn't. Reloading the entry or restarting Home Assistant ends it too.
+**Restarting.** After a `bye` with `restart`, or after a connection lost without a `bye` during the countdown to a restart, the computer is restarting for the **Computer startup time** and 90 seconds more, counted from that moment. 90 seconds is how long systemd lets a service stop by default. With a startup time of 0 the computer isn't restarting at all without a connection, only disconnected. The first `status` or a `bye` with another reason ends it at once, a magic packet doesn't. Reloading the entry or restarting Home Assistant ends it too.
 
 **Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. Turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
 
@@ -364,7 +364,7 @@ Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes 
 | `title`, `message` | without control characters, line breaks only in `message`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
 | `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
 | `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
-| `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cut to 100 characters, and `uri` as `link` |
+| `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cleaned like that of the notification but cut to 100 characters, and `uri` as `link` |
 | `message: clear_notification` | the command `clear_notification` with `data.tag`. Nothing is sent without a valid `tag` |
 | `message` with another command of the companion app: `command_…`, `kiosk_…`, `TTS`, `request_location_update`, `request_location_updates`, `remove_channel`, `delete_alert`, `clear_badge`, `update_complications`, `update_widgets`, `show_camera`, `hide_camera` | nothing |
 
