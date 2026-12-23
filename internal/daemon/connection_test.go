@@ -533,7 +533,7 @@ func TestCommands(t *testing.T) {
 	c := ha.connection()
 	first := c.receive("status")
 	sent, err := time.Parse(time.RFC3339, first["time"].(string))
-	if err != nil || time.Since(sent).Abs() > time.Minute || first["version"] != "test" || first["hostname"] == "" || first["shutdown"] != nil {
+	if err != nil || time.Since(sent).Abs() > time.Minute || first["version"] != "test" || first["hostname"] == "" || first["os"] != f.os || first["shutdown"] != nil {
 		t.Errorf("first status %v", first)
 	}
 	if locked, ok := first["locked"]; !ok || locked != nil {

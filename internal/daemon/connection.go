@@ -484,6 +484,7 @@ func (s *session) pingLoop() {
 type report struct {
 	Version  string          `json:"version"`
 	Hostname string          `json:"hostname"`
+	OS       string          `json:"os"`
 	Shutdown *shutdownStatus `json:"shutdown"`
 	Locked   *bool           `json:"locked"`
 	MAC      *string         `json:"mac"`
@@ -509,7 +510,7 @@ func (s *session) sendStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r := report{Version: s.d.version, Hostname: c.hostname, Shutdown: c.shutdown, Locked: allLocked(screens)}
+	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens)}
 	if c.network != nil {
 		r.MAC = &c.network.MAC
 	}

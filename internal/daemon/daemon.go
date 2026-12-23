@@ -52,6 +52,7 @@ type daemon struct {
 	configPath string
 	ownUID     uint32
 	agentID    string
+	os         string
 	dryRun     bool
 	system     system
 	timing     timing
@@ -81,6 +82,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		version:    opts.Version,
 		configPath: filepath.Join(opts.StateDir, "config.json"),
 		ownUID:     uint32(os.Getuid()),
+		os:         osName(),
 		dryRun:     opts.DryRun,
 		system:     sys,
 		timing:     defaultTiming,
