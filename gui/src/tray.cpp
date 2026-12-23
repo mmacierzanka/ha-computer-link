@@ -273,7 +273,8 @@ void Tray::cancelShutdown()
         m_cancelFailed = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
         m_cancelFailed->setUrgency(KNotification::CriticalUrgency);
         const bool restart = m_client->isRestart();
-        m_cancelFailed->setTitle(restart ? tr("Couldn't cancel the restart") : tr("Couldn't cancel the shutdown"));
+        m_cancelFailed->setTitle(Texts::distinctTitle(restart ? tr("Couldn't cancel the restart")
+                                                              : tr("Couldn't cancel the shutdown")));
         m_cancelFailed->setText(Texts::cancelFailed(restart));
         m_cancelFailed->sendEvent();
     });
