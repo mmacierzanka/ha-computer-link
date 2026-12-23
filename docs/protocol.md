@@ -399,7 +399,7 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `restart` when `type` in `PreparingForShutdownWithMetadata` is `reboot`, `kexec` or `soft-reboot`, otherwise with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
 - The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
 - Locking and unlocking need a desktop that follows the `Lock` and `Unlock` signals of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed`, `unlock` with `unlock_unconfirmed`, or `locked` stays `false`.
-- Every unlocking is logged in the journal, and the desktop of the user is told about it with [`unlocked`](api.md#get-v1notifications), also when the connection is lost meanwhile.
+- Every unlocking is logged in the journal. Once the desktop has confirmed it within the 5 seconds, the user is told with [`unlocked`](api.md#get-v1notifications), also when the connection is lost meanwhile.
 - The agent never logs the text, the links or the buttons of a notification.
 - No failure of the connection stops the service or affects the local API.
 
