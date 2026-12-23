@@ -19,7 +19,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `POST /v1/pairing` | administrator |
 | `DELETE /v1/pairing` | administrator |
 
-**administrator**: the service identifies the calling process by the peer credentials of the socket. Root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off.
+**administrator**: the service identifies the calling process by the peer credentials of the socket. Root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off and lock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
@@ -101,7 +101,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 Cancels the pending power-off. `204`, also when nothing was pending. A scheduled reboot is left alone.
 
-There is no endpoint that schedules a power-off: only Home Assistant does that through the service.
+There is no endpoint that schedules a power-off or locks the screen: only Home Assistant does that through the service.
 
 ### `GET /v1/settings`
 

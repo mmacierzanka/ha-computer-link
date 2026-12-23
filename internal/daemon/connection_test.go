@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -534,6 +535,9 @@ func TestCommands(t *testing.T) {
 	if err != nil || time.Since(sent).Abs() > time.Minute || first["version"] != "test" || first["hostname"] == "" || first["shutdown"] != nil {
 		t.Errorf("first status %v", first)
 	}
+	if locked, ok := first["locked"]; !ok || locked != nil {
+		t.Errorf("nobody is logged in: %v", first)
+	}
 	if _, ok := first["mac"]; !ok {
 		t.Error("no mac")
 	}
@@ -578,6 +582,81 @@ func TestCommands(t *testing.T) {
 	if s := c.receive("status"); s["shutdown"] == nil {
 		t.Errorf("scheduled by someone else: %v", s)
 	}
+}
+
+func TestLock(t *testing.T) {
+	ha := newHomeAssistant(t)
+	f, c := connect(t, ha)
+	sessions := func(screens ...screen) {
+		f.system.set(func() { f.system.sessions, f.system.lockCalls = screens, nil })
+		f.notify()
+	}
+	status := func(locked any) {
+		t.Helper()
+		if s := c.receive("status"); s["locked"] != locked {
+			t.Errorf("status %v, want locked %v", s, locked)
+		}
+	}
+	result := func(code any) {
+		t.Helper()
+		if got := c.receive("result"); got["ok"] != (code == nil) || errorCode(got) != code {
+			t.Errorf("got %v, want %v", got, code)
+		}
+	}
+	waitCalls := func(want ...string) {
+		t.Helper()
+		var calls []string
+		for start := time.Now(); time.Since(start) < patience; time.Sleep(time.Millisecond) {
+			f.system.set(func() { calls = slices.Clone(f.system.lockCalls) })
+			if len(calls) >= len(want) {
+				break
+			}
+		}
+		if !slices.Equal(calls, want) {
+			t.Errorf("locked sessions %v, want %v", calls, want)
+		}
+	}
+	const command = `{"type": "command", "id": 1, "action": "lock"}`
+
+	c.send(command)
+	result("no_session")
+
+	sessions(screen{"1", true}, screen{"2", false}, screen{"3", false})
+	status(false)
+	c.send(command)
+	waitCalls("2", "3")
+	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", false}} })
+	f.notify() // one of them isn't locked yet
+	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", true}} })
+	f.notify()
+	status(true)
+	result(nil)
+
+	sessions(screen{"1", true})
+	c.send(command)
+	result(nil)
+	waitCalls()
+
+	sessions(screen{"1", false})
+	status(false)
+	c.send(command)
+	waitCalls("1")
+	sessions()
+	status(nil)
+	result("no_session")
+
+	f.timing.lock = 50 * time.Millisecond
+	sessions(screen{"1", false})
+	status(false)
+	c.send(command)
+	result("lock_unconfirmed")
+	waitCalls("1")
+
+	f.dryRun = true
+	sessions(screen{"1", false})
+	c.send(command)
+	result(nil)
+	waitCalls()
 }
 
 func TestUnresponsiveLogind(t *testing.T) {

@@ -19,6 +19,7 @@ const (
 	logindName    = "org.freedesktop.login1"
 	logindPath    = dbus.ObjectPath("/org/freedesktop/login1")
 	logindManager = "org.freedesktop.login1.Manager"
+	logindSession = "org.freedesktop.login1.Session"
 	logindTimeout = 5 * time.Second
 
 	polkitAuthority = "org.freedesktop.PolicyKit1.Authority"
@@ -26,7 +27,17 @@ const (
 	allowUserPrompt = uint32(1)
 )
 
-var errBlocked = &problem{"blocked", "Another program is blocking shutdown"}
+var (
+	errBlocked         = &problem{"blocked", "Another program is blocking shutdown"}
+	errNoSession       = &problem{"no_session", "There is no graphical session to lock"}
+	errLockUnconfirmed = &problem{"lock_unconfirmed", "The desktop didn't confirm that the screen is locked"}
+)
+
+// screen is a graphical session of a user on this computer.
+type screen struct {
+	id     string
+	locked bool
+}
 
 // system is what the daemon needs from logind and polkit.
 type system interface {
@@ -35,6 +46,9 @@ type system interface {
 	// schedule returns errBlocked when an inhibitor blocks shutdown.
 	schedule(ctx context.Context, at time.Time) error
 	cancel(ctx context.Context) error
+	screens(ctx context.Context) ([]screen, error)
+	// lockScreen only asks the desktop to lock, which then reports it as locked.
+	lockScreen(ctx context.Context, id string) error
 	// authorize blocks while the user behind the process types the password.
 	authorize(ctx context.Context, uid uint32, pidfd int) (bool, error)
 	// preparing tells whether the computer is going to sleep and whether it is shutting down.
@@ -59,6 +73,14 @@ func (b *systemBus) watch(d *daemon) error {
 			dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
 			dbus.WithMatchMember("PropertiesChanged"),
 			dbus.WithMatchArg(0, logindManager))...),
+		b.conn.AddMatchSignal(
+			dbus.WithMatchSender(logindName),
+			dbus.WithMatchPathNamespace(logindPath),
+			dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+			dbus.WithMatchMember("PropertiesChanged"),
+			dbus.WithMatchArg(0, logindSession)),
+		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("SessionNew"))...),
+		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("SessionRemoved"))...),
 		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("PrepareForSleep"))...),
 		b.conn.AddMatchSignal(append(manager, dbus.WithMatchInterface(logindManager), dbus.WithMatchMember("PrepareForShutdown"))...),
 		b.conn.AddMatchSignal(
@@ -169,6 +191,67 @@ func (b *systemBus) schedule(ctx context.Context, at time.Time) error {
 
 func (b *systemBus) cancel(ctx context.Context) error {
 	if err := b.logind(ctx, logindManager+".CancelScheduledShutdown").Err; err != nil {
+		return fmt.Errorf("logind: %w", err)
+	}
+	return nil
+}
+
+func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
+	var sessions []struct {
+		ID   string
+		UID  uint32
+		User string
+		Seat string
+		Path dbus.ObjectPath
+	}
+	if err := b.logind(ctx, logindManager+".ListSessions").Store(&sessions); err != nil {
+		return nil, fmt.Errorf("logind: %w", err)
+	}
+	var screens []screen
+	for _, s := range sessions {
+		if s.Seat == "" {
+			continue
+		}
+		properties, err := b.session(ctx, s.Path)
+		if sessionGone(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("logind: %w", err)
+		}
+		if isScreen(properties) {
+			locked, _ := properties["LockedHint"].Value().(bool)
+			screens = append(screens, screen{s.ID, locked})
+		}
+	}
+	return screens, nil
+}
+
+func (b *systemBus) session(ctx context.Context, path dbus.ObjectPath) (properties map[string]dbus.Variant, err error) {
+	ctx, cancel := context.WithTimeout(ctx, logindTimeout)
+	defer cancel()
+	err = b.conn.Object(logindName, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, logindSession).Store(&properties)
+	return properties, err
+}
+
+// isScreen leaves out text terminals, the login screen, remote sessions and those being closed.
+func isScreen(session map[string]dbus.Variant) bool {
+	switch session["Type"].Value() {
+	case "x11", "wayland", "mir":
+		return session["CanLock"].Value() == true && session["Remote"].Value() == false && session["State"].Value() != "closing"
+	}
+	return false
+}
+
+// sessionGone tells whether the session ended after it had been listed.
+func sessionGone(err error) bool {
+	var failure dbus.Error
+	return errors.As(err, &failure) &&
+		(failure.Name == "org.freedesktop.DBus.Error.UnknownObject" || failure.Name == "org.freedesktop.login1.NoSuchSession")
+}
+
+func (b *systemBus) lockScreen(ctx context.Context, id string) error {
+	if err := b.logind(ctx, logindManager+".LockSession", id).Err; err != nil && !sessionGone(err) {
 		return fmt.Errorf("logind: %w", err)
 	}
 	return nil
