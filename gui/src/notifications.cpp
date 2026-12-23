@@ -49,9 +49,6 @@ void Notifications::show(const QJsonObject &notification)
         if (m_shown.value(id) == shown)
             m_shown.remove(id);
     });
-    // Servers don't look for markup in the title.
-    const QString title = notification[u"title"].toString();
-    shown->setTitle(title.isEmpty() ? tr("Home Assistant") : title);
     // Before 6.8, Plasma takes the buttons away from other notifications when they move to the history.
     if (isDesktop("KDE"_L1))
         shown->setHint(u"resident"_s, true);
@@ -89,6 +86,9 @@ void Notifications::show(const QJsonObject &notification)
             shown->deleteLater();
             return;
         }
+        // Servers don't look for markup in the title.
+        const QString title = notification[u"title"].toString();
+        shown->setTitle(Texts::distinctTitle(title.isEmpty() ? tr("Home Assistant") : title));
         const bool markup = QDBusPendingReply<QStringList>(*capabilities).value().contains(u"body-markup");
         shown->setText(Texts::escapedBody(notification[u"message"].toString(), markup));
         shown->sendEvent();

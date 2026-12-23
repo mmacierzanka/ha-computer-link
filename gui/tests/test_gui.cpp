@@ -832,6 +832,34 @@ private Q_SLOTS:
         QCOMPARE(journal, QStringList()); // closing isn't reported
     }
 
+    void repeatedNotificationsAppear()
+    {
+        Fixture app;
+        const Tray tray(&app.client, &app.service);
+        const Notifications notifications(&app.client);
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+
+        // Cancelled and started again within the same second.
+        const QJsonObject status = pending(300, u"reboot"_s);
+        for (const uint times : {1U, 2U}) {
+            m_daemon->setStatus(status);
+            QTRY_COMPARE(m_notifications->visible.size(), 1);
+            QCOMPARE(m_notifications->shown, times);
+            QTest::qWait(50); // until the program knows that it is shown
+            m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+            QTRY_VERIFY(m_notifications->visible.isEmpty());
+        }
+
+        // Replaced by Home Assistant with the same text.
+        m_daemon->sendNotification("notification", message(u"a"_s));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        QTest::qWait(50);
+        m_daemon->sendNotification("clear", {{u"id"_s, u"a"_s}});
+        m_daemon->sendNotification("notification", message(u"b"_s));
+        QTRY_COMPARE(m_notifications->shown, 4U);
+        QCOMPARE(m_notifications->visible.size(), 1);
+    }
+
     void messageClearedWhileItAppears()
     {
         AgentClient client(socketPath());

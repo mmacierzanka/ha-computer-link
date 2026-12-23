@@ -249,8 +249,8 @@ void Tray::notify(const QDateTime &at, qint64 seconds, bool restart)
 {
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
-    m_notification->setTitle(restart ? tr("This computer is about to restart")
-                                     : tr("This computer is about to shut down"));
+    m_notification->setTitle(Texts::distinctTitle(restart ? tr("This computer is about to restart")
+                                                          : tr("This computer is about to shut down")));
     m_notification->setText(Texts::shutdownNotice(at, seconds, restart));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();

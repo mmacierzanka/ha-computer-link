@@ -42,6 +42,8 @@ public:
     static QString escapedBody(const QString &text, bool markup);
     // Plain text for a button of a notification. `mnemonics` tells whether the server turns “&” into a shortcut.
     static QString escapedLabel(QString label, bool mnemonics);
+    // The title of a notification that is sent right away, never the same twice in a row.
+    static QString distinctTitle(const QString &title);
     static QString pairingNeeded();
     static QString waiting();
     static QString notAuthorized();
