@@ -14,12 +14,16 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `GET /v1/status` | everyone |
 | `GET /v1/events` | everyone |
 | `DELETE /v1/shutdown` | everyone |
+| `GET /v1/notifications` | everyone, but each user gets only their own |
+| `POST /v1/notifications/action` | a user who got the notification |
 | `GET /v1/settings` | everyone |
 | `PATCH /v1/settings` | administrator |
 | `POST /v1/pairing` | administrator |
 | `DELETE /v1/pairing` | administrator |
 
-**administrator**: the service identifies the calling process by the peer credentials of the socket. Root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off and lock the screen.
+The service identifies the calling process and its user by the peer credentials of the socket.
+
+**administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart and lock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
@@ -49,9 +53,9 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "0.5.0",
   "hostname": "my-pc",
-  "shutdown": { "at": "2026-12-22T20:15:30Z" },
+  "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "poweroff" },
   "network": {
     "interface": "eth0",
     "mac": "aa:bb:cc:dd:ee:ff",
@@ -68,7 +72,8 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 }
 ```
 
-- `shutdown`: `null` when nothing is scheduled. Covers every power-off scheduled in logind, also one scheduled outside the service (`shutdown +5`). Scheduled reboots are not reported.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
+  - `type`: `poweroff` or `reboot`. A missing or unknown type means `poweroff`.
 - `network`: the interface that the connection to Home Assistant uses, or without a connection the one with the default route. An interface without a 6-byte hardware address, such as a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
   - `type`: `ethernet`, `wifi` or `other`.
   - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings.
@@ -91,7 +96,7 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 
 ```
 event: status
-data: {"version":"0.2.0","hostname":"my-pc","shutdown":null, ...}
+data: {"version":"0.5.0","hostname":"my-pc","shutdown":null, ...}
 
 ```
 
@@ -99,9 +104,51 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off. `204`, also when nothing was pending. A scheduled reboot is left alone.
+Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone.
 
-There is no endpoint that schedules a power-off or locks the screen: only Home Assistant does that through the service.
+There is no endpoint that schedules a power-off or a restart, locks the screen or sends a notification: only Home Assistant does that through the service.
+
+### `GET /v1/notifications`
+
+`200`, `text/event-stream`. Only for programs that show notifications: while a user has this stream open, Home Assistant is told that their notifications are shown.
+
+```
+event: notification
+data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295","title":"Front door","message":"Someone is at the door","link":"https://ha.example.com/lovelace/door","buttons":[{"action":"OPEN_DOOR","title":"Open","link":null}]}
+
+event: clear
+data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295"}
+
+```
+
+The stream starts at once with a comment line and has the same keepalive as `/v1/events`. A new stream doesn't repeat earlier notifications. An event of an unknown type is ignored.
+
+`notification` comes only when the caller's user is [the one using the computer](protocol.md#notifications) at that moment. With several streams of that user each one gets it.
+
+- `id`: opaque string from Home Assistant, never used again.
+- `title`: string, or `null`: the program then shows `Home Assistant`.
+- `message`: string, may be empty and have line breaks.
+- `link`: complete `http://` or `https://` address or `null`. A click on the notification opens it in the browser. Without one, a click only closes the notification.
+- `buttons`: at most three. `action` may repeat. A click on a button opens its `link`, if there is one, and is always reported with `POST /v1/notifications/action`.
+
+`title`, `message` and the titles of the buttons are plain text. The program escapes them where the notification server interprets markup, and opens no other links than `http://` and `https://`.
+
+`clear` goes to every stream of every user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
+
+A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
+
+### `POST /v1/notifications/action`
+
+Reports a click on a button.
+
+```json
+{ "id": "5f0c6f1e9b7d4a52a1c3e8d07b46f295", "action": "OPEN_DOOR" }
+```
+
+`204` when it has been sent to Home Assistant. The notification can't be answered again after that. Home Assistant ignores the answer if it has been restarted since the notification. Otherwise the program tells the user that Home Assistant didn't get the answer:
+
+- `404 unknown_notification`: this user got no such notification, it has no such button, or it can't be answered any more: it was already answered or removed, the service has been restarted since, or 100 newer ones have come.
+- `503 not_connected`: there is no connection to Home Assistant. The click isn't kept for later, but the notification can still be answered.
 
 ### `GET /v1/settings`
 
@@ -115,7 +162,7 @@ There is no endpoint that schedules a power-off or locks the screen: only Home A
 
 Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value.
 
-- `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown, not to a pending one.
+- `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
 
 ### `POST /v1/pairing`
 
@@ -141,4 +188,4 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pai
 
 ### `DELETE /v1/pairing`
 
-Deletes the address and the key, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown stays.
+Deletes the address and the key, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown or restart stays.
