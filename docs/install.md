@@ -121,7 +121,7 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X DELETE http://localh
 
 From version 0.5.0 Home Assistant can also unlock the screen, but only after you have allowed it on the computer. **Anyone who controls Home Assistant can then get into your session without the password**, so it is off by default.
 
-To turn it on, select **Allow Home Assistant to unlock the screen** in the window of the GUI and apply it with the password of an administrator, or use a terminal:
+To turn it on, select **Allow Home Assistant to unlock the screen** on the **Power** tab of the window of the GUI and apply it with the password of an administrator, or use a terminal:
 
 ```sh
 sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localhost/v1/settings \

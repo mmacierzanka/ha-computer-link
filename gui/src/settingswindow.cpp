@@ -66,8 +66,8 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     m_tabs = new QTabWidget;
-    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection(), createScreenSection()}),
-                 createTab({createShutdownSection(), createWakeOnLanSection()})};
+    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
+                 createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], tr("&Power"));
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
