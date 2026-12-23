@@ -115,6 +115,10 @@ void AgentClient::readNotifications()
             m_notificationEvent = line.sliced(6).trimmed();
         if (!line.startsWith("data:"))
             continue;
+        if (m_notificationEvent == "unlocked") {
+            Q_EMIT unlocked();
+            continue;
+        }
         const QJsonObject data = QJsonDocument::fromJson(line.sliced(5)).object();
         const QString id = data[u"id"].toString();
         if (id.isEmpty())

@@ -70,6 +70,17 @@ QString Texts::unencrypted()
               "and shut down or restart this computer. Use https:// if you can.");
 }
 
+QString Texts::unlockWarning(bool unencrypted)
+{
+    const QString warning =
+        tr("Warning: anyone who controls Home Assistant can then get into your session without the password.");
+    if (!unencrypted)
+        return warning;
+    return warning + u'\n'
+           + tr("This doesn't work with an http:// address, because others on the network could use it too. To turn it "
+                "on, pair this computer with an https:// address.");
+}
+
 QString Texts::wakeOnLan(const QJsonObject &status)
 {
     const QJsonObject network = status[u"network"].toObject();

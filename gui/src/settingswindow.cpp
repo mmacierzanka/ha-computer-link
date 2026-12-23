@@ -3,6 +3,7 @@
 #include "pairingdialog.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -65,7 +66,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     m_tabs = new QTabWidget;
-    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
+    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection(), createScreenSection()}),
                  createTab({createShutdownSection(), createWakeOnLanSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], tr("&Power"));
@@ -161,6 +162,18 @@ QWidget *SettingsWindow::createHomeAssistantSection()
     m_homeAssistantForm->addRow(tr("Address:"), m_address);
     m_homeAssistantForm->addRow(m_unencrypted);
     m_homeAssistantForm->addRow(buttons);
+    return section;
+}
+
+QWidget *SettingsWindow::createScreenSection()
+{
+    auto *section = new QGroupBox(tr("Screen lock"));
+    m_allowUnlock = new QCheckBox(tr("Allow Home Assistant to &unlock the screen"));
+    connect(m_allowUnlock, &QCheckBox::toggled, this, &SettingsWindow::updateButtons);
+    m_unlockWarning = createValueLabel();
+    auto *form = createForm(section);
+    form->addRow(m_allowUnlock);
+    form->addRow(m_unlockWarning);
     return section;
 }
 
@@ -381,6 +394,15 @@ void SettingsWindow::updateButtons()
     m_cancel->setEnabled(connected && m_client->shutdownAt().isValid());
     m_copyMac->setEnabled(connected && m_client->status()[u"network"].isObject());
     m_delay->setEnabled(editable);
+    const bool unencrypted = Texts::isUnencrypted(m_client->status()[u"home_assistant"][u"url"].toString());
+    const QString warning = Texts::unlockWarning(unencrypted);
+    m_unlockWarning->setText(warning);
+    m_allowUnlock->setAccessibleDescription(warning);
+    // Over http:// it can only be turned off.
+    const bool canAllow = !unencrypted || std::as_const(m_settings)[u"allow_unlock"].toBool();
+    if (!canAllow)
+        m_allowUnlock->setChecked(false);
+    m_allowUnlock->setEnabled(editable && canAllow);
     m_apply->setEnabled(editable && !changes().isEmpty());
 }
 
@@ -532,13 +554,20 @@ void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
     if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
         m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
+    if (!keepEdits || old.isEmpty() || m_allowUnlock->isChecked() == old[u"allow_unlock"].toBool())
+        m_allowUnlock->setChecked(std::as_const(m_settings)[u"allow_unlock"].toBool());
 }
 
 QJsonObject SettingsWindow::changes() const
 {
-    if (m_settings.isEmpty() || m_delay->value() == m_settings[u"shutdown_delay_seconds"].toInt())
-        return {};
-    return {{u"shutdown_delay_seconds"_s, m_delay->value()}};
+    QJsonObject changes;
+    if (m_settings.isEmpty())
+        return changes;
+    if (m_delay->value() != m_settings[u"shutdown_delay_seconds"].toInt())
+        changes[u"shutdown_delay_seconds"] = m_delay->value();
+    if (m_allowUnlock->isChecked() != m_settings[u"allow_unlock"].toBool())
+        changes[u"allow_unlock"] = m_allowUnlock->isChecked();
+    return changes;
 }
 
 void SettingsWindow::applyChanges()

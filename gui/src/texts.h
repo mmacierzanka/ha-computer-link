@@ -25,6 +25,7 @@ public:
     static QString connection(const QJsonObject &homeAssistant);
     static bool isUnencrypted(const QString &url);
     static QString unencrypted();
+    static QString unlockWarning(bool unencrypted);
     // Rich text without any values from the daemon.
     static QString wakeOnLan(const QJsonObject &status);
     static QString shutdownTime(const QDateTime &at);

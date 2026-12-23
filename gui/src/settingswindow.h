@@ -9,6 +9,7 @@
 #include <QPointer>
 
 class PairingDialog;
+class QCheckBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -41,6 +42,7 @@ private:
     QScrollArea *createTab(const QList<QWidget *> &sections);
     QWidget *createServiceSection();
     QWidget *createHomeAssistantSection();
+    QWidget *createScreenSection();
     QWidget *createShutdownSection();
     QWidget *createWakeOnLanSection();
 
@@ -97,6 +99,8 @@ private:
     QPushButton *m_pair;
     QPushButton *m_disconnect;
     QPointer<PairingDialog> m_pairing;
+    QCheckBox *m_allowUnlock;
+    QLabel *m_unlockWarning;
     QLabel *m_pending;
     QPushButton *m_cancel;
     QSpinBox *m_delay;
