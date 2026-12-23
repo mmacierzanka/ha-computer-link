@@ -114,10 +114,10 @@ There is no endpoint that schedules a power-off or a restart, locks the screen o
 
 ```
 event: notification
-data: {"id":"5f0c6f1e9b7d4a52","title":"Front door","message":"Someone is at the door","link":"https://ha.example.com/lovelace/door","buttons":[{"action":"OPEN_DOOR","title":"Open","link":null}]}
+data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295","title":"Front door","message":"Someone is at the door","link":"https://ha.example.com/lovelace/door","buttons":[{"action":"OPEN_DOOR","title":"Open","link":null}]}
 
 event: clear
-data: {"id":"5f0c6f1e9b7d4a52"}
+data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295"}
 
 ```
 
@@ -125,7 +125,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 
 `notification` comes only when the caller's user is [the one using the computer](protocol.md#notifications) at that moment. With several streams of that user each one gets it.
 
-- `id`: opaque string, never used again, also after a restart of the service.
+- `id`: opaque string from Home Assistant, never used again.
 - `title`: string, or `null`: the program then shows `Home Assistant`.
 - `message`: string, may be empty and have line breaks.
 - `link`: complete `http://` or `https://` address or `null`. A click on the notification opens it in the browser. Without one, a click only closes the notification.
@@ -142,10 +142,10 @@ A program keeps a notification until the user closes it or `clear` comes, also w
 Reports a click on a button.
 
 ```json
-{ "id": "5f0c6f1e9b7d4a52", "action": "OPEN_DOOR" }
+{ "id": "5f0c6f1e9b7d4a52a1c3e8d07b46f295", "action": "OPEN_DOOR" }
 ```
 
-`204` when it has been sent to Home Assistant. The notification can't be answered again after that. Otherwise the program tells the user that Home Assistant didn't get the answer:
+`204` when it has been sent to Home Assistant. The notification can't be answered again after that. Home Assistant ignores the answer if it has been restarted since the notification. Otherwise the program tells the user that Home Assistant didn't get the answer:
 
 - `404 unknown_notification`: this user got no such notification, it has no such button, or it can't be answered any more: it was already answered or removed, the service has been restarted since, or 100 newer ones have come.
 - `503 not_connected`: there is no connection to Home Assistant. The click isn't kept for later, but the notification can still be answered.

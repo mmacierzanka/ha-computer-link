@@ -230,6 +230,7 @@ A notification is a command:
   "id": 8,
   "action": "notify",
   "notification": {
+    "id": "5f0c6f1e9b7d4a52a1c3e8d07b46f295",
     "title": "Front door",
     "message": "Someone is at the door",
     "tag": "door",
@@ -237,17 +238,16 @@ A notification is a command:
     "buttons": [
       { "action": "OPEN_DOOR", "title": "Open", "link": null },
       { "action": "URI", "title": "Camera", "link": "https://camera.example.com/" }
-    ],
-    "event": { "title": "Front door", "message": "Someone is at the door", "tag": "door" }
+    ]
   }
 }
 ```
 
+- `id`: 32 random lowercase hexadecimal digits, never used again, also over another connection.
 - `title`: string or `null`. `message`: string, may be empty when there is a title. Both are plain text, `message` may have line breaks. The program that shows them escapes whatever the notification server would take for markup.
 - `tag`: string or `null`. A notification with a `tag` first removes the one with the same `tag`, no matter who got it.
 - `link`: string or `null`, opened by a click on the notification or on the button.
 - `buttons`: at most three. `action` identifies the button for Home Assistant and may repeat.
-- `event`: an object that the agent keeps and sends back unchanged with a click. The examples here show only a part of [what is in it](#notifications-in-home-assistant).
 
 The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. The result is `ok` as soon as one program has got the notification, otherwise `not_shown`. Nothing is kept for later.
 
@@ -269,12 +269,12 @@ The agent checks this too and treats any other link as `null`.
 ```json
 {
   "type": "notification_action",
-  "action": "OPEN_DOOR",
-  "event": { "title": "Front door", "message": "Someone is at the door", "tag": "door" }
+  "id": "5f0c6f1e9b7d4a52a1c3e8d07b46f295",
+  "action": "OPEN_DOOR"
 }
 ```
 
-Sent when the user clicks a button, also one with a link. `event` is the one from the notification. There is no answer to it, so a click just before the agent notices a broken connection may get lost.
+Sent when the user clicks a button, also one with a link. `id` is the one of the notification. There is no answer to it, so a click just before the agent notices a broken connection may get lost. Home Assistant accepts it only for [a notification it remembers](#notifications-in-home-assistant).
 
 Each notification can be answered once, by any user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and deleting the pairing make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
 
@@ -374,13 +374,15 @@ A button can't be shown and is left out when:
 - its `action` is `URI` and `uri` isn't a valid link, e.g. `app://…` or `entityId:…`. With another `action` such a button is shown without a link.
 - it asks for text: `action` is `REPLY` or `behavior` is `textInput`, in any case of letters.
 
-**Event.** `notification_action` fires `mobile_app_notification_action` with the origin `remote` and no user. Its data is `event` with `action` added. Home Assistant puts into `event` what the companion app for Android or iOS would send:
+**Answers.** Before sending a notification Home Assistant remembers its `id`, the `action`s of the buttons sent and the data of the event below. It keeps the last 100 of each entry in memory, also when the entry is reloaded, and forgets one when its `result` is an error, but not when no `result` comes. After a restart of Home Assistant the buttons of earlier notifications no longer work.
+
+A `notification_action` counts only when its `id` is remembered for the entry of this connection and that notification had a button with this `action`. It is then forgotten, so only the first answer counts. Any other is ignored and logged as a warning, without its content.
+
+**Event.** An answer that counts fires `mobile_app_notification_action` with the origin `remote` and no user. Its data is `action` and what the companion app for Android or iOS would send:
 
 - `title` and `message`, if sent.
 - every field of `data` but `actions`, also those ignored above, e.g. `tag` and `action_data`. Numbers become text, the rest is unchanged.
 - `action_1_key`, `action_1_title`, `action_1_uri`, `action_2_key`… of the buttons shown, `uri` only if there was one.
-
-If that is more than 4 KiB of JSON, only `tag` is sent in `event`.
 
 **Register the action directly** with `hass.services.async_register`, `NOTIFY_SERVICE_SCHEMA` and `async_set_service_schema`, not through a legacy notify platform as `mobile_app` does. If no other platform has done it yet, such a platform also registers `notify.notify`, which would then send to the computer instead of the phones. `SIGNAL_CONFIG_ENTRY_CHANGED` tells about every added, loaded, renamed, unloaded and removed entry. This is true for Home Assistant 2026.10 and 2026.12.
 
@@ -400,7 +402,7 @@ If that is more than 4 KiB of JSON, only `tag` is sent in `event`.
 ## Security
 
 - With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. The settings window warns about it before pairing and as long as such an address is used.
-- Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. That includes getting its notifications and firing `mobile_app_notification_action` with any data, so an automation that reacts to it trusts the computer as much as a phone with the companion app.
+- Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. They can read the notifications sent to it and press their buttons instead of the user, each notification once. They can't fire `mobile_app_notification_action` with an `action` or data that Home Assistant hasn't sent to this computer.
 - Other local users can neither read the notifications nor answer them. Programs of the same user can.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both. The agent contains no code that unlocks.
