@@ -361,7 +361,7 @@ Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes 
 
 | Data of the action | Sent |
 |---|---|
-| `title`, `message` | without control characters. Tabs become spaces, and so do line breaks in `title`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
+| `title`, `message` | without control characters. Tabs become spaces. Line breaks stay in `message` and become spaces in `title`. Cut to 200 and 2000 characters, the last one is then `…`. An empty `title` is `null`. When both are empty, nothing is sent |
 | `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
 | `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
 | `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cleaned like that of the notification but cut to 100 characters, and `uri` as `link` |
