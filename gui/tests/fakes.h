@@ -310,6 +310,7 @@ public:
         QString text;
         QStringList actions; // key, label, key, label...
         QVariantMap hints;
+        int timeout;
     };
 
     explicit FakeNotifications(QDBusConnection bus)
@@ -372,7 +373,8 @@ public:
             else
                 ++shown;
             const uint id = replaced ? replaced : shown;
-            visible[id] = {arguments[3].toString().remove(u'\u2060'), arguments[4].toString(), actions, hints};
+            visible[id] = {arguments[3].toString().remove(u'\u2060'), arguments[4].toString(), actions, hints,
+                           arguments[7].toInt()};
             m_held = message.createReply(id);
             if (!hold)
                 connection.send(m_held);
