@@ -4,11 +4,15 @@ Supported: Linux 6.5+ with systemd 257+ and polkit 124+ and, for the GUI, Qt 6.8
 
 There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-computer-link-tray`. A computer without a desktop needs only the service.
 
+The commands below build the newest [release](https://github.com/mmacierzanka/ha-computer-link/releases), not the development state in `main`.
+
 ## Arch Linux and derivatives
 
 ```sh
 git clone https://github.com/mmacierzanka/ha-computer-link.git
-cd ha-computer-link/packaging/arch
+cd ha-computer-link
+git checkout "$(git tag -l 'v*' --sort=-v:refname | head -n 1)"
+cd packaging/arch
 makepkg -si
 ```
 
@@ -46,6 +50,7 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
    ```sh
    git clone https://github.com/mmacierzanka/ha-computer-link.git
    cd ha-computer-link
+   git checkout "$(git tag -l 'v*' --sort=-v:refname | head -n 1)"
    make
    sudo make install
    ```
@@ -66,7 +71,7 @@ Keep the directory: uninstalling uses it.
 
 ## First run
 
-First install the integration [`ha-computer-link-integration`](https://github.com/mmacierzanka/ha-computer-link-integration) in Home Assistant.
+First [install the integration `ha-computer-link-integration`](https://github.com/mmacierzanka/ha-computer-link-integration#installation) in Home Assistant.
 
 With the GUI: start **HA Computer Link** from the application menu and enable the service in its window. From then on the service starts with the computer and the tray icon appears after you log in. While the service is disabled, the icon doesn't appear by itself.
 
@@ -194,12 +199,20 @@ Home Assistant can turn the computer on only if both the network card and the fi
 
 ## Upgrading
 
-Arch Linux and derivatives: `git pull`, then `makepkg -sif` in `packaging/arch`, or for the service alone the same two commands as for installing it. The service restarts only if it was running.
+See the [releases](https://github.com/mmacierzanka/ha-computer-link/releases) for what is new. In the directory you cloned, switch to the newest one:
+
+```sh
+git fetch --tags
+git checkout "$(git tag -l 'v*' --sort=-v:refname | head -n 1)"
+```
+
+Then build and install it.
+
+Arch Linux and derivatives: `makepkg -sif` in `packaging/arch`, or for the service alone the same two commands as for installing it. The service restarts only if it was running.
 
 Debian and Ubuntu, Fedora, openSUSE:
 
 ```sh
-git pull
 make
 sudo make install
 sudo systemd-sysusers
