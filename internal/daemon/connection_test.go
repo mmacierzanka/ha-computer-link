@@ -751,7 +751,6 @@ func TestCanUnlock(t *testing.T) {
 
 func TestUnlock(t *testing.T) {
 	f, c := connectForUnlock(t, newSecureHomeAssistant(t))
-	f.timing.lock = 100 * time.Millisecond
 	first, second, other := f.program(1), f.program(2), f.program(99)
 	told := func(p *program) {
 		t.Helper()
@@ -801,6 +800,7 @@ func TestUnlock(t *testing.T) {
 	f.waitUnlockCalls()
 
 	// The desktop doesn't react.
+	f.timing.lock = 50 * time.Millisecond
 	sessions(at(1, true), background)
 	c.send(unlockCommand)
 	c.result(1, "unlock_unconfirmed")
