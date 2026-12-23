@@ -140,7 +140,7 @@ func TestNotification(t *testing.T) {
 	id := notificationID(1)
 	c.send(notify(1, `"title": "Secret title", "message": "a\nb", "tag": "secret-tag", "link": "https://secret.example.com/"`))
 	expect("event: notification", `data: {"id":"`+id+`","title":"Secret title","message":"a\nb","link":"https://secret.example.com/",`+
-		`"buttons":[{"action":"OPEN","title":"Secret button","link":"`+ha.address()+`/secret"}]}`)
+		`"buttons":[{"action":"OPEN","title":"Secret button","link":"`+ha.address()+`/secret"}],"urgency":"normal"}`)
 	c.result(1, nil)
 
 	click := func(body string, status int, code any) {
@@ -160,7 +160,7 @@ func TestNotification(t *testing.T) {
 	click(good, 404, "unknown_notification")
 
 	c.send(notify(2, `"title": null, "buttons": []`))
-	expect("event: notification", `data: {"id":"`+notificationID(2)+`","title":null,"message":"Secret text","link":null,"buttons":[]}`)
+	expect("event: notification", `data: {"id":"`+notificationID(2)+`","title":null,"message":"Secret text","link":null,"buttons":[],"urgency":"normal"}`)
 	c.result(2, nil)
 
 	f.users()
@@ -498,6 +498,30 @@ func TestLinks(t *testing.T) {
 	}
 	if completeLink(nil, address) != nil {
 		t.Error("null became a link")
+	}
+}
+
+func TestUrgency(t *testing.T) {
+	for changes, want := range map[string]string{
+		"":                       "normal",
+		`"urgency": "low"`:       "low",
+		`"urgency": "normal"`:    "normal",
+		`"urgency": "critical"`:  "critical",
+		`"urgency": "Critical"`:  "normal",
+		`"urgency": ""`:          "normal",
+		`"urgency": null`:        "normal",
+		`"urgency": 2`:           "normal",
+		`"urgency": ["low"]`:     "normal",
+		`"urgency": {"low": 1}`:  "normal",
+		`"brand_new": {"a": []}`: "normal",
+	} {
+		var message map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(notify(1, changes)), &message); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := parseNotification(message, ""); err != nil || n.Urgency != want {
+			t.Errorf("%s: %+v, %v, want %q", changes, n, err, want)
+		}
 	}
 }
 

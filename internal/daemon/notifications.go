@@ -47,6 +47,7 @@ type notification struct {
 	Message string   `json:"message"`
 	Link    *string  `json:"link"`
 	Buttons []button `json:"buttons"`
+	Urgency string   `json:"urgency"`
 
 	tag *string
 	// Guarded by d.mu.
@@ -92,6 +93,10 @@ func parseNotification(message map[string]json.RawMessage, address string) (*not
 	}
 	if !notificationIDPattern.MatchString(n.ID) || len(buttons) > maxButtons || (n.Message == "" && (n.Title == nil || *n.Title == "")) {
 		return nil, protocolError("Notification with a wrong ID, too many buttons or no text")
+	}
+	n.Urgency, _ = field[string](fields, "urgency") // a wrong one must not stop the notification
+	if n.Urgency != "low" && n.Urgency != "critical" {
+		n.Urgency = "normal"
 	}
 	n.Link = completeLink(link, address)
 	for _, fields := range buttons {
