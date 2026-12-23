@@ -9,6 +9,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 - **`docs/protocol.md` is the contract** with Home Assistant, **`docs/api.md`** the one between the service and local programs. Change them first, then the code.
 - The service opens the connection to Home Assistant, which never connects to the computer. No open port.
 - Everything the service can do goes through the local socket, so it must work without a desktop, a logged-in user or the GUI.
+- Unlocking the screen is off until an administrator allows it on the computer (`allow_unlock`), and never works over `http://`. The daemon checks both right before unlocking and never relies on Home Assistant.
 - systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too.
 - Must work on any distribution with Linux 6.5, systemd 257 and polkit 124, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer.
 - Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (distribution, host and interface names, paths, addresses).
@@ -47,7 +48,7 @@ build/ha-computer-linkd --dry-run --state-dir /tmp/hacl --socket /tmp/hacl/agent
 HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
-- `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock the screen.
+- `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 
 ## Conventions

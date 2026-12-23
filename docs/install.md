@@ -59,7 +59,7 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 
    polkit older than 126 doesn't read `/usr/local`. There, add `PREFIX=/usr` to every `make` command in this guide.
 
-3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down, to restart and to lock the screen:
+3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down, to restart and to lock or unlock the screen:
 
    ```sh
    sudo systemd-sysusers
@@ -116,6 +116,24 @@ To pair again, e.g. after the address has changed, open **Reconfigure** of the c
 ```sh
 sudo curl --unix-socket /run/ha-computer-link/agent.sock -X DELETE http://localhost/v1/pairing
 ```
+
+## Unlocking the screen
+
+From version 0.5.0 Home Assistant can also unlock the screen, but only after you have allowed it on the computer. **Anyone who controls Home Assistant can then get into your session without the password**, so it is off by default.
+
+To turn it on, select **Allow Home Assistant to unlock the screen** in the window of the GUI and apply it with the password of an administrator, or use a terminal:
+
+```sh
+sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localhost/v1/settings \
+  -d '{"allow_unlock": true}'
+```
+
+`false` turns it off again.
+
+- It works only while the computer is paired with an `https://` address.
+- It unlocks only the session on the screen, not those of other users in the background. When it does, that user gets a notification if the GUI is running, and the service writes it to its log.
+- It doesn't log anyone in. After a start of the computer you still enter the password yourself.
+- The desktop must take part, as KDE Plasma and GNOME do.
 
 ## Own certificate authority
 
