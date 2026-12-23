@@ -1,4 +1,5 @@
 #include "agentclient.h"
+#include "notifications.h"
 #include "servicecontrol.h"
 #include "settingswindow.h"
 #include "tray.h"
@@ -96,6 +97,7 @@ int main(int argc, char *argv[])
     Tray tray(&client, &service);
     QObject::connect(&tray, &Tray::settingsRequested, &window, &SettingsWindow::present);
 
+    const Notifications notifications(&client);
     client.connectToAgent();
     if (!parser.isSet(background)) {
         if (QSystemTrayIcon::isSystemTrayAvailable())

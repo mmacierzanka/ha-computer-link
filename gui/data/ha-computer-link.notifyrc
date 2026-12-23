@@ -1,7 +1,7 @@
 [Global]
 IconName=io.github.mmacierzanka.ha-computer-link
 Name=HA Computer Link
-Comment=Shutdowns and restarts scheduled by Home Assistant
+Comment=Shutdowns, restarts and notifications from Home Assistant
 DesktopEntry=io.github.mmacierzanka.ha-computer-link
 
 [Event/shutdownScheduled]
@@ -12,4 +12,14 @@ Action=Popup
 [Event/cancelFailed]
 Name=Shutdown or restart not cancelled
 Comment=The scheduled shutdown or restart couldn't be cancelled
+Action=Popup
+
+[Event/homeAssistant]
+Name=Notification from Home Assistant
+Comment=An automation or a script has sent a notification to this computer
+Action=Popup
+
+[Event/answerFailed]
+Name=Answer not sent
+Comment=Home Assistant didn't get the click on a button of its notification
 Action=Popup

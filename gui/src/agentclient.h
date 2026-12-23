@@ -29,6 +29,9 @@ public:
 
     // Follows the event stream and reconnects by itself from now on.
     void connectToAgent();
+    // From now on also follows the notifications from Home Assistant. Only for a program that shows them, because Home
+    // Assistant is told that somebody does.
+    void followNotifications();
     bool isConnected() const { return m_connected; }
     // The last known status, kept after a disconnect.
     const QJsonObject &status() const { return m_status; }
@@ -42,21 +45,30 @@ public:
     void pair(const QString &url, const QString &code, const Callback &done);
     void unpair(const Callback &done);
     void cancelShutdown(const Callback &done);
+    void answerNotification(const QString &id, const QString &action, const Callback &done);
 
 Q_SIGNALS:
     void changed();
+    void notificationReceived(const QJsonObject &notification);
+    void notificationCleared(const QString &id);
 
 private:
     QNetworkRequest makeRequest(const QString &path, std::chrono::milliseconds timeout) const;
     void send(const QByteArray &verb, const QString &path, const QByteArray &body, std::chrono::milliseconds timeout,
               const Callback &done);
     void readEvents();
+    void openNotifications();
+    void readNotifications();
 
     QNetworkAccessManager m_network;
     const QString m_socketPath;
     const std::chrono::milliseconds m_idleTimeout;
     QNetworkReply *m_events = nullptr;
     QTimer m_retry;
+    QNetworkReply *m_notifications = nullptr;
+    QTimer m_notificationsRetry;
+    QByteArray m_notificationEvent; // the type of the event that is being read
+    bool m_followsNotifications = false;
     QTimer m_shutdownPassed;
     QJsonObject m_status;
     bool m_connected = false;

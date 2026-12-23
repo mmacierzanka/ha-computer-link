@@ -31,7 +31,9 @@ add_compile_definitions(
 
 add_library(core OBJECT
     src/agentclient.cpp src/agentclient.h
+    src/desktop.h
     src/messagearea.cpp src/messagearea.h
+    src/notifications.cpp src/notifications.h
     src/pairingdialog.cpp src/pairingdialog.h
     src/servicecontrol.cpp src/servicecontrol.h
     src/settingswindow.cpp src/settingswindow.h

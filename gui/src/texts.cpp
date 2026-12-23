@@ -139,6 +139,11 @@ QString Texts::error(const QString &code, const QString &message)
 {
     if (code == u"invalid_delay")
         return tr("The delay must be between 5 and 600 seconds.");
+    if (code == u"not_connected")
+        return tr("There is no connection to Home Assistant. Try again when it is back.");
+    if (code == u"unknown_notification")
+        return tr("This notification can't be answered any more. It was already answered or removed, or the service has "
+                  "been restarted.");
     if (code == u"invalid_url")
         return tr("This address isn't valid. It starts with http:// or https:// and has no user name, “?” or “#”, for "
                   "example https://ha.example.com.");
@@ -212,6 +217,22 @@ QString Texts::requestError(int status, const QJsonObject &body)
         return notAuthorized();
     const QJsonValue problem = body[u"error"];
     return error(problem[u"code"].toString(), problem[u"message"].toString());
+}
+
+QString Texts::escapedBody(const QString &text, bool markup)
+{
+    const QString escaped = text.toHtmlEscaped();
+    // KNotification turns HTML into plain text for a server without markup. The style keeps the line breaks.
+    return markup ? escaped : u"<div style=\"white-space: pre-wrap\">%1</div>"_s.arg(escaped);
+}
+
+QString Texts::escapedLabel(QString label, bool mnemonics)
+{
+    // Servers don't agree on the meaning of a label. Plasma shows it as HTML when it looks like it, even with pictures
+    // from the network, and takes “&” for a shortcut, but only before a letter. An invisible character (word joiner)
+    // after both prevents that and doesn't harm elsewhere.
+    label.replace(u'&', u"&\u2060"_s).replace(u'<', u"<\u2060"_s);
+    return mnemonics ? label.replace(u'&', u"&&"_s) : label;
 }
 
 QString Texts::pairingNeeded()

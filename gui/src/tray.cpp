@@ -13,7 +13,6 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
-#include <QUrl>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -129,11 +128,7 @@ Tray::~Tray()
 
 QUrl Tray::page() const
 {
-    if (!m_client->isConnected())
-        return {};
-    const QUrl url(m_client->status()[u"home_assistant"][u"page_url"].toString(), QUrl::StrictMode);
-    const bool isWeb = url.scheme() == u"http" || url.scheme() == u"https";
-    return isWeb && !url.host().isEmpty() ? url : QUrl();
+    return m_client->isConnected() ? webUrl(m_client->status()[u"home_assistant"][u"page_url"].toString()) : QUrl();
 }
 
 void Tray::openPage()
@@ -326,7 +321,7 @@ void Tray::updateQuestion()
         text = tr("The service isn't running now, but it is still enabled and starts with the computer.");
     else
         text = tr("The service stays on. Home Assistant can still shut down or restart this computer, but you won't "
-                  "see a notification about it.");
+                  "see any notifications.");
     m_question->setInformativeText(text);
     m_question->checkBox()->setEnabled(inUse && !m_disabling);
 }
