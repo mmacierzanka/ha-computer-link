@@ -18,6 +18,7 @@ import (
 const (
 	maxBodySize       = 64 << 10
 	keepaliveInterval = 15 * time.Second
+	keepalive         = ": keepalive\n\n"
 	soPeerPIDFD       = 0x4d // SO_PEERPIDFD, missing from package syscall
 )
 
@@ -40,6 +41,8 @@ func (d *daemon) routes() []route {
 		{"GET", "/v1/status", everyone, d.getStatus},
 		{"GET", "/v1/events", everyone, d.getEvents},
 		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
+		{"GET", "/v1/notifications", everyone, d.getNotifications},
+		{"POST", "/v1/notifications/action", everyone, d.postNotificationAction},
 		{"GET", "/v1/settings", everyone, d.getSettings},
 		{"PATCH", "/v1/settings", administrator, d.patchSettings},
 		{"POST", "/v1/pairing", administrator, d.postPairing},
@@ -110,32 +113,47 @@ func withConn(ctx context.Context, conn net.Conn) context.Context {
 	return context.WithValue(ctx, connKey{}, conn)
 }
 
-func (d *daemon) checkAdministrator(r *http.Request) error {
+// onSocket runs f with the socket of the caller.
+func onSocket(r *http.Request, f func(fd int) error) error {
 	raw, err := r.Context().Value(connKey{}).(*net.UnixConn).SyscallConn()
 	if err != nil {
 		return err
 	}
-	var peer *syscall.Ucred
-	var peerErr, pidfdErr error
-	pidfd := -1
-	err = raw.Control(func(fd uintptr) {
-		peer, peerErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		// Unlike a PID, a pidfd can't end up pointing at another process.
-		pidfd, pidfdErr = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, soPeerPIDFD)
+	var failure error
+	err = raw.Control(func(fd uintptr) { failure = f(int(fd)) })
+	return errors.Join(err, failure)
+}
+
+func peerUID(r *http.Request) (uid uint32, err error) {
+	err = onSocket(r, func(fd int) error {
+		peer, err := syscall.GetsockoptUcred(fd, syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+		if err == nil {
+			uid = peer.Uid
+		}
+		return err
 	})
-	if pidfdErr == nil && pidfd >= 0 {
-		defer syscall.Close(pidfd)
-	}
-	if err := errors.Join(err, peerErr); err != nil {
+	return uid, err
+}
+
+func (d *daemon) checkAdministrator(r *http.Request) error {
+	uid, err := peerUID(r)
+	if err != nil {
 		return err
 	}
-	if peer.Uid == 0 || peer.Uid == d.ownUID {
+	if uid == 0 || uid == d.ownUID {
 		return nil
 	}
-	if pidfdErr != nil {
-		return fmt.Errorf("identify the calling process: %w", pidfdErr)
+	pidfd := -1
+	err = onSocket(r, func(fd int) (err error) {
+		// Unlike a PID, a pidfd can't end up pointing at another process.
+		pidfd, err = syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, soPeerPIDFD)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("identify the calling process: %w", err)
 	}
-	ok, err := d.system.authorize(r.Context(), peer.Uid, pidfd)
+	defer syscall.Close(pidfd)
+	ok, err := d.system.authorize(r.Context(), uid, pidfd)
 	if err != nil {
 		return err
 	}
@@ -207,16 +225,9 @@ func (d *daemon) deleteShutdown(w http.ResponseWriter, r *http.Request, _ []byte
 }
 
 func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	control := http.NewResponseController(w)
-	send := func(text string) error {
-		control.SetWriteDeadline(time.Now().Add(keepaliveInterval))
-		if _, err := io.WriteString(w, text); err != nil {
-			return err
-		}
-		return control.Flush()
-	}
-	keepalive := time.NewTicker(keepaliveInterval)
-	defer keepalive.Stop()
+	send := eventStream(w)
+	ticker := time.NewTicker(keepaliveInterval)
+	defer ticker.Stop()
 
 	var last []byte
 	for {
@@ -237,10 +248,6 @@ func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) err
 			return err
 		}
 		if !bytes.Equal(data, last) {
-			if last == nil {
-				w.Header().Set("Content-Type", "text/event-stream")
-				w.Header().Set("Cache-Control", "no-store")
-			}
 			last = data
 			if send("event: status\ndata: "+string(data)+"\n\n") != nil {
 				return nil
@@ -251,9 +258,9 @@ func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) err
 		case <-r.Context().Done():
 			return nil
 		case <-changed:
-		case <-keepalive.C:
+		case <-ticker.C:
 			// Checking the status again also catches changes nobody announces, e.g. of the network.
-			if send(": keepalive\n\n") != nil {
+			if send(keepalive) != nil {
 				return nil
 			}
 		}

@@ -36,6 +36,8 @@ var (
 // screen is a graphical session of a user on this computer.
 type screen struct {
 	id     string
+	uid    uint32
+	active bool // the one that its seat shows
 	locked bool
 }
 
@@ -254,7 +256,7 @@ func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
 		}
 		if isScreen(properties) {
 			locked, _ := properties["LockedHint"].Value().(bool)
-			screens = append(screens, screen{s.ID, locked})
+			screens = append(screens, screen{s.ID, s.UID, properties["Active"].Value() == true, locked})
 		}
 	}
 	return screens, nil

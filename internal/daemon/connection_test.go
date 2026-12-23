@@ -637,23 +637,27 @@ func TestLock(t *testing.T) {
 	c.send(command)
 	result("no_session")
 
-	sessions(screen{"1", true}, screen{"2", false}, screen{"3", false})
+	sessions(screen{id: "1", locked: true}, screen{id: "2", locked: false}, screen{id: "3", locked: false})
 	status(false)
 	c.send(command)
 	waitCalls("2", "3")
-	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", false}} })
+	f.system.set(func() {
+		f.system.sessions = []screen{{id: "1", locked: true}, {id: "2", locked: true}, {id: "3", locked: false}}
+	})
 	f.notify() // one of them isn't locked yet
-	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", true}} })
+	f.system.set(func() {
+		f.system.sessions = []screen{{id: "1", locked: true}, {id: "2", locked: true}, {id: "3", locked: true}}
+	})
 	f.notify()
 	status(true)
 	result(nil)
 
-	sessions(screen{"1", true})
+	sessions(screen{id: "1", locked: true})
 	c.send(command)
 	result(nil)
 	waitCalls()
 
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	status(false)
 	c.send(command)
 	waitCalls("1")
@@ -662,14 +666,14 @@ func TestLock(t *testing.T) {
 	result("no_session")
 
 	f.timing.lock = 50 * time.Millisecond
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	status(false)
 	c.send(command)
 	result("lock_unconfirmed")
 	waitCalls("1")
 
 	f.dryRun = true
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	c.send(command)
 	result(nil)
 	waitCalls()
@@ -723,6 +727,15 @@ func TestInvalidMessages(t *testing.T) {
 		`{"type": "command", "id": 1.5, "action": "shutdown"}`,
 		`{"type": "command", "id": "1", "action": "shutdown"}`,
 		`{"type": "command", "id": 1}`,
+		`{"type": "command", "id": 1, "action": "clear_notification"}`,
+		`{"type": "command", "id": 1, "action": "clear_notification", "tag": null}`,
+		`{"type": "command", "id": 1, "action": "notify"}`,
+		`{"type": "command", "id": 1, "action": "notify", "notification": null}`,
+		notify(1, `"id": "x"`), notify(1, `"title": 1`), notify(1, `"message": null`), notify(1, `"title": null, "message": ""`),
+		notify(1, `"tag": 1`), notify(1, `"link": {}`), notify(1, `"buttons": null`), notify(1, `"buttons": [null]`),
+		notify(1, `"buttons": [{"action": "A", "title": "A"}]`),
+		notify(1, `"buttons": [{"action": null, "title": "A", "link": null}]`),
+		notify(1, `"buttons": [`+strings.Repeat(testButton+",", 3)+testButton+`]`),
 		padded(32<<10 + 1), padded(100 << 10),
 	} {
 		c := f.greet(ha)

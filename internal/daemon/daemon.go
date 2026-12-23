@@ -72,6 +72,9 @@ type daemon struct {
 	shuttingDown bool
 	stopped      bool
 
+	notifications []*notification // the last ones, the oldest first
+	streams       map[*stream]struct{}
+
 	// Used only while handling the events of logind, which come one at a time.
 	sleepLock    io.Closer
 	disconnected chan struct{} // closed when the connection has been closed for sleep
@@ -90,6 +93,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		scheduling: newLock(),
 		pairing:    newLock(),
 		changed:    make(chan struct{}),
+		streams:    make(map[*stream]struct{}),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
@@ -344,6 +348,7 @@ func (d *daemon) setPairing(ha *pairing) error {
 		}
 		d.config = next
 		d.link.PageURL = nil
+		d.forget(func(*notification) bool { return true })
 		return nil
 	})
 }
