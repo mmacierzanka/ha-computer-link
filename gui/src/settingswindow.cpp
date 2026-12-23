@@ -69,7 +69,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
-    m_tabs->addTab(m_scrolls[Power], tr("&Power"));
+    m_tabs->addTab(m_scrolls[Power], tr("&Power && Lock"));
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         m_tabChoice.setRemainingTime(0);
         m_tabs->tabBar()->setFocus(); // Qt would choose the first button, which disables the service
