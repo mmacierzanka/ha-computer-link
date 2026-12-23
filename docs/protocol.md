@@ -315,11 +315,11 @@ The 10 seconds keep the last state through a short interruption, such as an upda
 | Button **Power button** | – | connected: `shutdown`, nothing during a countdown of either type. No connection: a magic packet. A press during an unfinished one is ignored |
 | Button **Restart** | available only when connected with an agent that sends `os` | `restart` |
 | Button **Cancel countdown** | available only during a countdown of either type | `cancel_shutdown` |
-| Lock **Screen** | `locked`. Available only when connected and `locked` isn't `null`, whatever `can_unlock` is | **Lock:** `lock`. **Unlock:** `unlock`. When connected and `can_unlock` is `false`, the error `unlock_not_allowed` without sending the command |
+| Lock **Screen lock** | `locked`. Available only when connected and `locked` isn't `null`, whatever `can_unlock` is | **Lock:** `lock`. **Unlock:** `unlock`. When connected and `can_unlock` is `false`, the error `unlock_not_allowed` without sending the command |
 | Sensor **Operating system** | `os`; unknown when disconnected or not sent | – |
 | Notify entity | – | `notify` with a title and a message, see [below](#notifications-in-home-assistant) |
 
-All but **Restart**, **Cancel countdown** and **Screen** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
+All but **Restart**, **Cancel countdown** and **Screen lock** are always available. The magic packet goes to the broadcast address from the options of the entry, or to `255.255.255.255`.
 
 **State** has one of these values, the first that applies. Until one does, after the entry has been set up, it is unknown.
 

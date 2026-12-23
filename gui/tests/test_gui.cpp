@@ -27,6 +27,7 @@
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -61,7 +62,8 @@ bool shows(const QWidget *window, const QString &text)
 QString currentTab(const QWidget *window)
 {
     const auto *tabs = window->findChild<QTabWidget *>();
-    return tabs->tabText(tabs->currentIndex()).remove(u'&');
+    static const QRegularExpression mnemonic(u"&(?!&)"_s); // keeps one of "&&"
+    return tabs->tabText(tabs->currentIndex()).remove(mnemonic);
 }
 
 void openTab(const QWidget *window, const QString &name)
@@ -530,7 +532,7 @@ private Q_SLOTS:
         };
         m_daemon->setStatus(status);
         app.window.present();
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         for (const bool restart : {true, false, true}) {
             const QString noun = restart ? u"restart"_s : u"shutdown"_s;
             const QString verb = restart ? u"restart"_s : u"shut down"_s;
@@ -1495,7 +1497,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         delay->setFocus();
         QSignalSpy changed(&app.client, &AgentClient::changed);
         m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
@@ -1511,8 +1513,10 @@ private Q_SLOTS:
         QTRY_VERIFY(app.client.isConnected());
         QTest::qWait(100);
         app.window.resize(1, app.window.height());
+        const QTabBar *bar = app.window.findChild<QTabWidget *>()->tabBar();
+        QVERIFY(bar->sizeHint().width() <= app.window.width()); // both tab labels in full
         const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"Pair again…"_s, u"Disconnect…"_s}},
-                                              {u"Power"_s, {u"Cancel shutdown"_s,
+                                              {u"Power & Lock"_s, {u"Cancel shutdown"_s,
                                                            u"Allow Home Assistant to unlock the screen"_s, u"Copy"_s}}};
         for (auto tab = tabs.begin(); tab != tabs.end(); ++tab) {
             openTab(&app.window, tab.key());
@@ -1551,7 +1555,7 @@ private Q_SLOTS:
 
         app.window.close();
         app.window.present();
-        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QCOMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QVERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         QTRY_VERIFY(button(&app.window, u"Close"_s)->hasFocus());
 
@@ -1560,7 +1564,7 @@ private Q_SLOTS:
         QTest::qWait(100);
         QCOMPARE(currentTab(&app.window), u"General"_s);
 
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         app.window.close();
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         QTRY_VERIFY(!app.client.shutdownAt().isValid());
@@ -1576,7 +1580,7 @@ private Q_SLOTS:
             app.window.present();
             QVERIFY(!app.client.isConnected());
             QCOMPARE(currentTab(&app.window), u"General"_s);
-            QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
+            QTRY_COMPARE(currentTab(&app.window), u"Power & Lock"_s);
         }
         m_daemon->sendFirstEvent = false;
         Fixture late;
@@ -1594,7 +1598,7 @@ private Q_SLOTS:
         m_daemon->setStatus(pending(60));
         Fixture app;
         app.window.present();
-        QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
+        QTRY_COMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QTRY_VERIFY(app.window.findChild<QSpinBox *>()->isEnabled());
         QVERIFY(button(&app.window, u"Close"_s)->hasFocus());
         // The next step waits for its tab. Ctrl+Tab works also from the buttons below the tabs.
@@ -1605,7 +1609,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(&app.window, u"Pair…"_s)->hasFocus());
         QVERIFY(shows(&app.window, u"Next step: pair"_s));
         QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
-        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QCOMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QVERIFY(app.window.focusWidget()->isVisible());
         app.window.findChild<QSpinBox *>()->setFocus();
         QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab, Qt::ControlModifier);
@@ -1621,7 +1625,7 @@ private Q_SLOTS:
         submitPairing(app.window, Url, u"12345678"_s);
         QTRY_VERIFY(m_daemon->isHolding());
         pairingDialog(app.window)->reject();
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         m_daemon->release({403, apiError("forbidden")});
         QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
         QVERIFY(app.window.focusWidget()->isVisible());
@@ -1638,7 +1642,7 @@ private Q_SLOTS:
         QCOMPARE(currentTab(&app.window), u"General"_s);
         button(&app.window, u"Apply"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"between 5 and 600"_s));
-        QCOMPARE(currentTab(&app.window), u"Power"_s);
+        QCOMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QVERIFY(delay->hasFocus());
         QCOMPARE(delay->value(), 30);
     }
@@ -1722,7 +1726,7 @@ private Q_SLOTS:
         m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
         Fixture app;
         app.window.present();
-        QTRY_COMPARE(currentTab(&app.window), u"Power"_s);
+        QTRY_COMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QTRY_VERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         button(&app.window, u"Cancel shutdown"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
@@ -1739,7 +1743,7 @@ private Q_SLOTS:
         QVERIFY(!shows(&app.window, u"Last error:"_s));
         QTRY_VERIFY(app.window.findChild<QSpinBox *>()->value() == 15);
         screenshot(&app.window, u"ready-general"_s);
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         QVERIFY(!button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
         button(&app.window, u"Copy"_s)->click();
@@ -1788,7 +1792,7 @@ private Q_SLOTS:
         QVERIFY(shows(&app.window, u"Last error:"_s));
         QVERIFY(!shows(&app.window, u"isn't encrypted"_s));
         screenshot(&app.window, u"certificate-error"_s);
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         QVERIFY(shows(&app.window, u"Warning: disabled"_s));
         QVERIFY(shows(&app.window, u"needs a cable"_s));
         screenshot(&app.window, u"warnings-power"_s);
@@ -1807,7 +1811,7 @@ private Q_SLOTS:
         delay->setValue(30);
         m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
         m_daemon->hold = true;
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         delay->setFocus();
         QTest::keyClick(delay, Qt::Key_Return);
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
@@ -1834,7 +1838,7 @@ private Q_SLOTS:
         auto *allow = app.window.findChild<QCheckBox *>();
         QTRY_VERIFY(allow->isEnabled());
         QVERIFY(!allow->isChecked());
-        openTab(&app.window, u"Power"_s);
+        openTab(&app.window, u"Power & Lock"_s);
         auto *delay = app.window.findChild<QSpinBox *>();
         delay->setFocus();
         QTest::keyClick(delay, Qt::Key_Tab);
