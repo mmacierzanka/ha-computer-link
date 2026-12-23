@@ -4,7 +4,7 @@ The contract between the service on the computer (the *agent*) and the Home Assi
 
 The agent opens one WebSocket to Home Assistant and keeps it open. Home Assistant never connects to the computer, so the computer needs no open port, firewall rule or certificate. Wake-on-LAN is the only thing outside this connection: Home Assistant sends the magic packet itself.
 
-Only the screen lock and notifications need a desktop with a logged-in user. Nothing needs a network card that can be woken.
+Only locking and unlocking the screen and notifications need a desktop with a logged-in user. Nothing needs a network card that can be woken.
 
 ## Addresses
 
@@ -37,7 +37,7 @@ Within a version changes are only additive:
 
 - Unknown fields and unknown message types are ignored.
 - An unknown `action` gets a `result` with `unknown_action`, an unknown `bye` reason counts as `shutdown`.
-- With an agent older than 0.5.0 the integration can't restart the computer, doesn't know its operating system and doesn't learn of a scheduled restart. Notifications end with `unknown_action`.
+- With an agent older than 0.5.0 the integration can't restart the computer or unlock its screen, doesn't know its operating system and doesn't learn of a scheduled restart. Notifications end with `unknown_action`.
 - An integration older than 0.5.0 shows a restart as a shutdown and can cancel its countdown.
 - An unknown error code is shown with its `message`. That text comes from the other side, so both sides cut it to 200 characters, remove line breaks and show it as plain text.
 
@@ -149,6 +149,7 @@ The agent appends `device_path` to the address entered by the user. It accepts o
   "os": "Debian GNU/Linux",
   "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "poweroff" },
   "locked": false,
+  "can_unlock": false,
   "mac": "aa:bb:cc:dd:ee:ff"
 }
 ```
@@ -164,6 +165,7 @@ Always the complete state, sent right after connecting and whenever a field othe
   - `true`: there is at least one and all of them are locked.
   - `false`: at least one isn't locked, so `lock` has something to do.
   - `null`: there is none, e.g. nobody is logged in, the login screen is shown, or only text terminals and remote sessions are open. A missing field, from an agent older than 0.4.0, means the same.
+- `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 
 Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
@@ -181,7 +183,8 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it
 - `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
 - `restart`: the same for a restart. It replaces a pending power-off.
 - `cancel_shutdown`: cancels the pending power-off or restart, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled halt is left alone.
-- `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds. There is no action that unlocks, and there won't be one.
+- `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds.
+- `unlock`: unlocks the sessions covered by `locked` that a seat shows now and that are locked. Unlike `lock` it leaves those in the background alone, so it may have something to do also when `locked` is `false`. Succeeds when the ones shown are already unlocked. It is `ok` only after the desktop has confirmed it by clearing `LockedHint` in logind, for which it has 5 seconds. The agent checks right before unlocking that `can_unlock` is still `true`, whatever Home Assistant has been told, and otherwise answers `unlock_not_allowed`.
 - `notify` and `clear_notification`: see [Notifications](#notifications).
 
 The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it.
@@ -395,17 +398,19 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - The service account needs the polkit actions `power-off`, `power-off-multiple-sessions`, `reboot` and `reboot-multiple-sessions` of `org.freedesktop.login1`. Cancelling asks for the one of the pending type.
 - `PrepareForShutdown(true)` from logind, or a stop of the service while `PreparingForShutdown` is true, sends `bye` with `restart` when `type` in `PreparingForShutdownWithMetadata` is `reboot`, `kexec` or `soft-reboot`, otherwise with `shutdown`. The unit needs `After=network.target`, so that the network is still up then. After `PrepareForShutdown(false)` the agent connects again.
 - The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
-- Locking needs a desktop that locks on the `Lock` signal of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed` or `locked` stays `false`.
+- Locking and unlocking need a desktop that follows the `Lock` and `Unlock` signals of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed`, `unlock` with `unlock_unconfirmed`, or `locked` stays `false`.
+- Every unlocking is logged in the journal, and the desktop of the user is told about it with [`unlocked`](api.md#get-v1notifications), also when the connection is lost meanwhile.
 - The agent never logs the text, the links or the buttons of a notification.
 - No failure of the connection stops the service or affects the local API.
 
 ## Security
 
-- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. The settings window warns about it before pairing and as long as such an address is used.
+- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. They can't unlock it, because `unlock` doesn't work over `http://`. The settings window warns about it before pairing and as long as such an address is used.
 - Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. They can read the notifications sent to it and press their buttons instead of the user, each notification once. They can't fire `mobile_app_notification_action` with an `action` or data that Home Assistant hasn't sent to this computer.
 - Other local users can neither read the notifications nor answer them. Programs of the same user can.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
-- logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both. The agent contains no code that unlocks.
+- logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
+- With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
 
 ## Error codes
@@ -446,8 +451,10 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | `code` | Meaning |
 |---|---|
 | `blocked` | another program is blocking shutdown and restart, e.g. a running system update |
-| `no_session` | `locked` is `null`: there is nothing to lock |
+| `no_session` | for `lock`, `locked` is `null`: there is nothing to lock. For `unlock`, no seat shows a graphical session of a user, e.g. because the login screen is shown |
 | `lock_unconfirmed` | the desktop didn't confirm the lock within 5 seconds. The screen may be locked or not, so the text must not claim either |
+| `unlock_not_allowed` | `can_unlock` is `false`: unlocking isn't turned on on the computer, or it is paired over `http://` |
+| `unlock_unconfirmed` | the desktop didn't confirm the unlocking within 5 seconds. The screen may be locked or not, so the text must not claim either |
 | `not_shown` | nobody is using a desktop on the computer, or no program that shows notifications is running there. `message` tells which |
 | `unknown_action` | the agent doesn't know the `action`: update it |
 | `internal` | anything else, e.g. logind is unavailable |
