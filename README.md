@@ -19,7 +19,7 @@ Connects your computer to Home Assistant.
 |---|---|
 | `ha-computer-linkd` | the service that [connects to Home Assistant](docs/protocol.md), with a [local API](docs/api.md) |
 | `ha-computer-link-tray` | tray icon and settings window |
-| `ha-computer-link-integration` | the Home Assistant integration, in its own repository |
+| `ha-computer-link-integration` | the [Home Assistant integration](https://github.com/mmacierzanka/ha-computer-link-integration), in its own repository |
 
 ## Requirements
 
