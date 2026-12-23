@@ -90,7 +90,7 @@ func parseNotification(message map[string]json.RawMessage, address string) (*not
 	if err := cmp.Or(errs[:]...); err != nil {
 		return nil, err
 	}
-	if !notificationIDPattern.MatchString(n.ID) || len(buttons) > maxButtons || (n.Title == nil && n.Message == "") {
+	if !notificationIDPattern.MatchString(n.ID) || len(buttons) > maxButtons || (n.Message == "" && (n.Title == nil || *n.Title == "")) {
 		return nil, protocolError("Notification with a wrong ID, too many buttons or no text")
 	}
 	n.Link = completeLink(link, address)

@@ -731,7 +731,7 @@ func TestInvalidMessages(t *testing.T) {
 		`{"type": "command", "id": 1, "action": "clear_notification", "tag": null}`,
 		`{"type": "command", "id": 1, "action": "notify"}`,
 		`{"type": "command", "id": 1, "action": "notify", "notification": null}`,
-		notify(1, `"id": "x"`), notify(1, `"title": 1`), notify(1, `"message": null`), notify(1, `"title": null, "message": ""`),
+		notify(1, `"id": "x"`), notify(1, `"title": 1`), notify(1, `"message": null`), notify(1, `"title": null, "message": ""`), notify(1, `"title": "", "message": ""`),
 		notify(1, `"tag": 1`), notify(1, `"link": {}`), notify(1, `"buttons": null`), notify(1, `"buttons": [null]`),
 		notify(1, `"buttons": [{"action": "A", "title": "A"}]`),
 		notify(1, `"buttons": [{"action": null, "title": "A", "link": null}]`),
