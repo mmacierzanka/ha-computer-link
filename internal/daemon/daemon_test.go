@@ -36,6 +36,7 @@ type fakeSystem struct {
 	sleepLocks   int
 	sessions     []screen
 	lockCalls    []string
+	unlockCalls  []string
 }
 
 func (f *fakeSystem) scheduled(ctx context.Context) (*shutdownStatus, error) {
@@ -82,6 +83,13 @@ func (f *fakeSystem) lockScreen(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lockCalls = append(f.lockCalls, id)
+	return nil
+}
+
+func (f *fakeSystem) unlockScreen(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.unlockCalls = append(f.unlockCalls, id)
 	return nil
 }
 
@@ -378,6 +386,8 @@ func TestSettings(t *testing.T) {
 		`{"shutdown_delay_seconds": 60`:     "invalid_request",
 		``:                                  "invalid_request",
 		`{"home_assistant": {}}`:            "invalid_request",
+		`{"allow_unlock": 1}`:               "invalid_request",
+		`{"allow_unlock": null}`:            "invalid_request",
 	} {
 		code, result := f.local("PATCH", "/v1/settings", body)
 		if errorCode(result) != want || (code != 400 && code != 422) || (code == 400) != (want == "invalid_request") {
@@ -393,7 +403,10 @@ func TestSettings(t *testing.T) {
 			t.Errorf("delay %s: %d", delay, code)
 		}
 	}
-	want := settings{600}
+	if code, body := f.local("PATCH", "/v1/settings", `{"allow_unlock": true}`); code != 200 || body["allow_unlock"] != true || body["shutdown_delay_seconds"] != 600.0 {
+		t.Errorf("allow_unlock: %d %v", code, body)
+	}
+	want := settings{600, true}
 	saved, err := loadConfig(f.configPath)
 	if err != nil || saved.settings != want || f.config.settings != want {
 		t.Errorf("saved %+v (%v), in memory %+v, want %+v", saved, err, f.config, want)
@@ -426,7 +439,7 @@ func TestCorruptConfig(t *testing.T) {
 		}
 	}
 	os.WriteFile(path, []byte(`{}`), 0o600)
-	if d, err := newDaemon(Options{StateDir: filepath.Dir(path)}, nil); err != nil || d.config.ShutdownDelaySeconds != defaultDelay {
+	if d, err := newDaemon(Options{StateDir: filepath.Dir(path)}, nil); err != nil || d.config.settings != (settings{ShutdownDelaySeconds: defaultDelay}) {
 		t.Errorf("partial configuration: %v", err)
 	}
 }

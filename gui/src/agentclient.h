@@ -54,6 +54,8 @@ Q_SIGNALS:
     void changed();
     void notificationReceived(const QJsonObject &notification);
     void notificationCleared(const QString &id);
+    // Home Assistant has unlocked the session of this user.
+    void unlocked();
 
 private:
     QNetworkRequest makeRequest(const QString &path, std::chrono::milliseconds timeout) const;

@@ -19,6 +19,11 @@ Name=Notification from Home Assistant
 Comment=An automation or a script has sent a notification to this computer
 Action=Popup
 
+[Event/screenUnlocked]
+Name=Screen unlocked
+Comment=Home Assistant has unlocked the screen
+Action=Popup
+
 [Event/answerFailed]
 Name=Answer not sent
 Comment=Home Assistant didn't get the click on a button of its notification

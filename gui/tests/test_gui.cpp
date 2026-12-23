@@ -37,7 +37,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-const QByteArray Settings = R"({"shutdown_delay_seconds":15})";
+const QByteArray Settings = R"({"shutdown_delay_seconds":15,"allow_unlock":false})";
 const QString Url = u"https://ha.example.com"_s;
 const QStringList Schemes{u"http"_s, u"https"_s, u"file"_s, u"javascript"_s};
 
@@ -907,6 +907,18 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void unlockingIsAnnounced()
+    {
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+        m_daemon->sendNotification("unlocked", {});
+        m_daemon->sendNotification("unlocked", {}); // locked and unlocked again at once
+        QTRY_COMPARE(m_notifications->visible.size(), 2);
+        QCOMPARE(m_notifications->visible.first().text, u"Home Assistant has unlocked the screen."_s);
+    }
+
     void messageOpensItsLink_data()
     {
         QTest::addColumn<QJsonValue>("link");
@@ -1773,6 +1785,46 @@ private Q_SLOTS:
         QVERIFY(!apply->isEnabled());
     }
 
+    void allowsUnlocking()
+    {
+        Fixture app;
+        app.window.present();
+        auto *allow = app.window.findChild<QCheckBox *>();
+        QTRY_VERIFY(allow->isEnabled());
+        QVERIFY(!allow->isChecked());
+        QVERIFY(shows(&app.window, u"without the password"_s));
+        QVERIFY(!shows(&app.window, u"doesn't work with an http://"_s));
+        journal.clear();
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
+        allow->click();
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"allow_unlock\":true}"_s});
+        QTRY_VERIFY(shows(&app.window, u"Saved."_s));
+        QVERIFY(allow->isChecked());
+
+        // Over http:// it can still be turned off, but not on again.
+        m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
+        QTRY_VERIFY(shows(&app.window, u"doesn't work with an http://"_s));
+        QVERIFY(allow->isEnabled());
+        QVERIFY(allow->isChecked());
+        journal.clear();
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {200, Settings};
+        allow->click();
+        button(&app.window, u"Apply"_s)->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"allow_unlock\":false}"_s});
+        QTRY_VERIFY(shows(&app.window, u"Saved."_s));
+        QVERIFY(!allow->isEnabled());
+
+        // A choice that wasn't saved is dropped.
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_VERIFY(allow->isEnabled());
+        allow->click();
+        m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
+        QTRY_VERIFY(!allow->isEnabled());
+        QVERIFY(!allow->isChecked());
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+    }
+
     void keepsEditsAcrossReconnect()
     {
         Fixture app;
@@ -1783,11 +1835,12 @@ private Q_SLOTS:
         journal.clear();
         // Changed elsewhere, by a daemon that knows a field more.
         m_daemon->responses[u"GET /v1/settings"_s].body =
-            R"({"shutdown_delay_seconds":20,"new":1})";
+            R"({"shutdown_delay_seconds":20,"allow_unlock":true,"new":1})";
         m_daemon->drop();
         QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
         QTRY_VERIFY(delay->isEnabled());
         QCOMPARE(delay->value(), 45);
+        QTRY_VERIFY(app.window.findChild<QCheckBox *>()->isChecked());
 
         journal.clear();
         button(&app.window, u"Apply"_s)->click();

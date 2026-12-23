@@ -28,9 +28,12 @@ const (
 )
 
 var (
-	errBlocked         = &problem{"blocked", "Another program is blocking shutdown and restart"}
-	errNoSession       = &problem{"no_session", "There is no graphical session to lock"}
-	errLockUnconfirmed = &problem{"lock_unconfirmed", "The desktop didn't confirm that the screen is locked"}
+	errBlocked           = &problem{"blocked", "Another program is blocking shutdown and restart"}
+	errNoSession         = &problem{"no_session", "There is no graphical session to lock"}
+	errLockUnconfirmed   = &problem{"lock_unconfirmed", "The desktop didn't confirm that the screen is locked"}
+	errUnlockNotAllowed  = &problem{"unlock_not_allowed", "Unlocking isn't turned on on this computer, or the connection isn't encrypted"}
+	errNoActiveSession   = &problem{"no_session", "The screen shows no graphical session of a user"}
+	errUnlockUnconfirmed = &problem{"unlock_unconfirmed", "The desktop didn't confirm that the screen is unlocked"}
 )
 
 // screen is a graphical session of a user on this computer.
@@ -51,6 +54,8 @@ type system interface {
 	screens(ctx context.Context) ([]screen, error)
 	// lockScreen only asks the desktop to lock, which then reports it as locked.
 	lockScreen(ctx context.Context, id string) error
+	// unlockScreen is the same for unlocking.
+	unlockScreen(ctx context.Context, id string) error
 	// authorize blocks while the user behind the process types the password.
 	authorize(ctx context.Context, uid uint32, pidfd int) (bool, error)
 	// preparing tells whether the computer is going to sleep, and the reason for the bye
@@ -286,7 +291,15 @@ func sessionGone(err error) bool {
 }
 
 func (b *systemBus) lockScreen(ctx context.Context, id string) error {
-	if err := b.logind(ctx, logindManager+".LockSession", id).Err; err != nil && !sessionGone(err) {
+	return b.askSession(ctx, "LockSession", id)
+}
+
+func (b *systemBus) unlockScreen(ctx context.Context, id string) error {
+	return b.askSession(ctx, "UnlockSession", id)
+}
+
+func (b *systemBus) askSession(ctx context.Context, method, id string) error {
+	if err := b.logind(ctx, logindManager+"."+method, id).Err; err != nil && !sessionGone(err) {
 		return fmt.Errorf("logind: %w", err)
 	}
 	return nil

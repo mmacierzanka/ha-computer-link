@@ -7,6 +7,7 @@ Connects your computer to Home Assistant.
 - **Turn on** with Wake-on-LAN.
 - **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.
 - **Lock the screen** and see whether it is locked, in KDE Plasma, GNOME and other desktops that tell systemd about it.
+- **Unlock the screen**, only if you [allow it on the computer](docs/install.md#unlocking-the-screen). Off by default.
 - **Notifications from Home Assistant** on the desktop, with links and with buttons that automations can react to.
 - **Countdown on the desktop:** a notification with a Cancel button, a tray icon that shows the countdown, and a settings window.
 - **Easy to pair:** Home Assistant shows a code, you type it on the PC. The PC connects to Home Assistant by itself, so it needs no open port, firewall rule, certificate or MQTT.

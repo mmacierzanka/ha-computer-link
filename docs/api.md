@@ -23,7 +23,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 
 The service identifies the calling process and its user by the peer credentials of the socket.
 
-**administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart and lock the screen.
+**administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart, and lock and unlock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
@@ -106,7 +106,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone.
 
-There is no endpoint that schedules a power-off or a restart, locks the screen or sends a notification: only Home Assistant does that through the service.
+There is no endpoint that schedules a power-off or a restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service.
 
 ### `GET /v1/notifications`
 
@@ -118,6 +118,9 @@ data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295","title":"Front door","message":"S
 
 event: clear
 data: {"id":"5f0c6f1e9b7d4a52a1c3e8d07b46f295"}
+
+event: unlocked
+data: {}
 
 ```
 
@@ -134,6 +137,8 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 `title`, `message` and the titles of the buttons are plain text. The program escapes them where the notification server interprets markup, and opens no other links than `http://` and `https://`.
 
 `clear` goes to every stream of every user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
+
+`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it.
 
 A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
 
@@ -155,7 +160,7 @@ Reports a click on a button.
 `200`
 
 ```json
-{ "shutdown_delay_seconds": 15 }
+{ "shutdown_delay_seconds": 15, "allow_unlock": false }
 ```
 
 ### `PATCH /v1/settings`
@@ -163,6 +168,7 @@ Reports a click on a button.
 Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value.
 
 - `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
+- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again.
 
 ### `POST /v1/pairing`
 
