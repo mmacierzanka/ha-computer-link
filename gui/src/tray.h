@@ -13,7 +13,7 @@ class QMessageBox;
 class QUrl;
 class ServiceControl;
 
-// Tray icon with its menu, the notification about a pending shutdown and the question before quitting.
+// Tray icon with its menu, the notification about a pending shutdown or restart and the question before quitting.
 class Tray : public QObject
 {
     Q_OBJECT
@@ -32,7 +32,7 @@ private:
     void update();
     void updateRelevance();
     void updateNotification(const QDateTime &now);
-    void notify(const QDateTime &at, qint64 seconds);
+    void notify(const QDateTime &at, qint64 seconds, bool restart);
     void cancelShutdown();
     // Asks first, unless the service is off as well.
     void quit();
@@ -57,6 +57,7 @@ private:
     // and lose a click on Cancel at that moment. Other desktops are unknown, so they get a text without a countdown.
     const bool m_notificationCountsDown = m_inPlasma;
     QDateTime m_notifiedAt;
+    bool m_notifiedRestart = false;
     int m_countdown = 0; // tells the current one from earlier ones, even with the same time
     qint64 m_total = 0; // seconds that were left when the countdown was first seen
     QTimer m_clock; // runs only during a countdown

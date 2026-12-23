@@ -28,9 +28,10 @@ public:
     // Rich text without any values from the daemon.
     static QString wakeOnLan(const QJsonObject &status);
     static QString shutdownTime(const QDateTime &at);
-    static QString countdown(const QDateTime &at, const QDateTime &now);
+    static QString countdown(const QDateTime &at, const QDateTime &now, bool restart);
+    static QString shutdownNotice(const QDateTime &at, bool restart);
     // Seconds up to the longest delay in the settings, minutes above.
-    static QString shutdownNotice(const QDateTime &at, qint64 seconds);
+    static QString shutdownNotice(const QDateTime &at, qint64 seconds, bool restart);
     // Up to three characters for the tray icon.
     static QString shortCountdown(qint64 seconds);
     // For the `code` of an API error, `message` is used for codes unknown here.
@@ -41,5 +42,5 @@ public:
     static QString waiting();
     static QString notAuthorized();
     static QString serviceNotAuthorized();
-    static QString cancelFailed();
+    static QString cancelFailed(bool restart);
 };

@@ -67,7 +67,7 @@ bool Texts::isUnencrypted(const QString &url)
 QString Texts::unencrypted()
 {
     return tr("Warning: an address with http:// isn't encrypted. Others on the network could take over the connection "
-              "and shut down this computer. Use https:// if you can.");
+              "and shut down or restart this computer. Use https:// if you can.");
 }
 
 QString Texts::wakeOnLan(const QJsonObject &status)
@@ -101,21 +101,29 @@ QString Texts::shutdownTime(const QDateTime &at)
     return tr("%1, %2").arg(QLocale().toString(local.date(), QLocale::ShortFormat), time);
 }
 
-QString Texts::countdown(const QDateTime &at, const QDateTime &now)
+QString Texts::countdown(const QDateTime &at, const QDateTime &now, bool restart)
 {
+    const QString text = restart ? tr("Restarting. At %1, in %2") : tr("Shutting down. At %1, in %2");
     const qint64 seconds = qMax(0, now.secsTo(at));
+    QString left;
     if (seconds < 60)
-        return tr("At %1, in %2 s").arg(shutdownTime(at)).arg(seconds);
-    if (seconds < 60 * 60)
-        return tr("At %1, in %2 min %3 s").arg(shutdownTime(at)).arg(seconds / 60).arg(seconds % 60);
-    return tr("At %1, in %2 h %3 min").arg(shutdownTime(at)).arg(seconds / (60 * 60)).arg(seconds / 60 % 60);
+        left = tr("%1 s").arg(seconds);
+    else if (seconds < 60 * 60)
+        left = tr("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
+    else
+        left = tr("%1 h %2 min").arg(seconds / (60 * 60)).arg(seconds / 60 % 60);
+    return text.arg(shutdownTime(at), left);
 }
 
-QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds)
+QString Texts::shutdownNotice(const QDateTime &at, bool restart)
 {
-    if (seconds <= 600)
-        return tr("Shutdown at %1, in %2 s").arg(shutdownTime(at)).arg(seconds);
-    return tr("Shutdown at %1, in %2 min").arg(shutdownTime(at)).arg(qRound64(seconds / 60.0));
+    return (restart ? tr("Restart at %1") : tr("Shutdown at %1")).arg(shutdownTime(at));
+}
+
+QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds, bool restart)
+{
+    const QString left = seconds <= 600 ? tr("%1 s").arg(seconds) : tr("%1 min").arg(qRound64(seconds / 60.0));
+    return (restart ? tr("Restart at %1, in %2") : tr("Shutdown at %1, in %2")).arg(shutdownTime(at), left);
 }
 
 QString Texts::shortCountdown(qint64 seconds)
@@ -226,7 +234,8 @@ QString Texts::serviceNotAuthorized()
     return tr("The service wasn't changed: the authorization was cancelled or refused.");
 }
 
-QString Texts::cancelFailed()
+QString Texts::cancelFailed(bool restart)
 {
-    return tr("The shutdown couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.");
+    return restart ? tr("The restart couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.")
+                   : tr("The shutdown couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.");
 }

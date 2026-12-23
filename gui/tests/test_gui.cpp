@@ -66,10 +66,10 @@ void openTab(const QWidget *window, const QString &name)
     QCOMPARE(currentTab(window), name);
 }
 
-QJsonObject pending(int seconds)
+QJsonObject pending(int seconds, const QString &type = u"poweroff"_s)
 {
     const QString at = QDateTime::currentDateTimeUtc().addSecs(seconds).toString(Qt::ISODate);
-    return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}}}};
+    return {{u"shutdown"_s, QJsonObject{{u"at"_s, at}, {u"type"_s, type}}}};
 }
 
 // The `home_assistant` field of the status.
@@ -449,6 +449,73 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void countdownFollowsTheType_data()
+    {
+        QTest::addColumn<QString>("desktop");
+        QTest::newRow("Plasma") << u"KDE"_s;
+        QTest::newRow("another desktop") << u"XFCE"_s;
+    }
+
+    void countdownFollowsTheType()
+    {
+        QFETCH(const QString, desktop);
+        qputenv("XDG_CURRENT_DESKTOP", desktop.toUtf8());
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        Fixture app;
+        const Tray tray(&app.client, &app.service);
+        const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        const auto toolTip = [&] { return plasmaIcon ? plasmaIcon->toolTipTitle() : icon->toolTip(); };
+        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().first();
+        QTRY_VERIFY(app.client.isConnected());
+        QCOMPARE(cancel->text(), u"&Cancel shutdown"_s);
+
+        const auto title = [this] {
+            return m_notifications->visible.size() == 1 ? m_notifications->visible.first().title : QString();
+        };
+        // The same time each time, so that only the type changes.
+        QJsonObject status = pending(300, u"reboot"_s);
+        const QString at = status[u"shutdown"][u"at"].toString();
+        const auto turnInto = [this, &at](const QJsonValue &type) {
+            m_daemon->setStatus({{u"shutdown"_s, QJsonObject{{u"at"_s, at}, {u"type"_s, type}}}});
+        };
+        m_daemon->setStatus(status);
+        app.window.present();
+        openTab(&app.window, u"Power"_s);
+        for (const bool restart : {true, false, true}) {
+            const QString noun = restart ? u"restart"_s : u"shutdown"_s;
+            const QString verb = restart ? u"restart"_s : u"shut down"_s;
+            const QString doing = restart ? u"Restarting. At "_s : u"Shutting down. At "_s;
+            if (!restart)
+                turnInto(u"halt"_s); // unknown types mean a shutdown
+            else if (m_notifications->shown)
+                turnInto(u"reboot"_s);
+            QTRY_COMPARE(cancel->text(), u"&Cancel "_s + noun);
+            QVERIFY(toolTip().contains(doing));
+            QTRY_VERIFY(shows(&app.window, doing));
+            QTRY_COMPARE(title(), u"This computer is about to "_s + verb);
+            QVERIFY(m_notifications->visible.first().text.startsWith(restart ? u"Restart at "_s : u"Shutdown at "_s));
+
+            button(&app.window, u"Cancel "_s + noun)->click();
+            QTRY_VERIFY(shows(&app.window, u"The %1 couldn't be cancelled"_s.arg(noun)));
+            m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
+            QTRY_COMPARE(title(), u"Couldn't cancel the "_s + noun);
+            QVERIFY(m_notifications->visible.first().text.startsWith(u"The %1 couldn't"_s.arg(noun)));
+        }
+        turnInto(u"poweroff"_s);
+        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_COMPARE(title(), u"This computer is about to shut down"_s);
+        turnInto(u"reboot"_s);
+        QTRY_COMPARE(title(), u"This computer is about to restart"_s);
+        screenshot(&app.window, u"restarting"_s);
+        m_daemon->drop();
+        QTRY_VERIFY(!app.client.isConnected());
+        QCOMPARE(cancel->text(), u"&Cancel restart"_s);
+        // Only in Plasma the text changes in place: the countdown stops.
+        QTRY_COMPARE(m_notifications->visible.first().text.contains(u", in "), !plasmaIcon);
+        QVERIFY(m_notifications->visible.first().text.startsWith(u"Restart at "));
+    }
+
     void trayShowsTheState()
     {
         AgentClient client(socketPath());
@@ -793,6 +860,11 @@ private Q_SLOTS:
         messageBox()->checkBox()->click();
         m_daemon->setStatus(pending(60));
         QTRY_VERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->setStatus(pending(60, u"reboot"_s));
+        QTRY_VERIFY(shows(messageBox(), u"will still restart at"_s));
+        QVERIFY(shows(messageBox(), u"unless you also"_s));
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(shows(messageBox(), u"will still shut down at"_s));
         m_daemon->stop(); // logind counts down without the service too
         QTRY_VERIFY(!shows(messageBox(), u"stays on"_s));
         QVERIFY(shows(messageBox(), u"will still shut down"_s));
@@ -974,10 +1046,10 @@ private Q_SLOTS:
         QVERIFY(!Texts::isUnencrypted(u"https://ha.example.com"_s));
         QVERIFY(!Texts::isUnencrypted(u"http"_s));
 
-        QVERIFY(Texts::countdown(now.addSecs(12), now).endsWith(u"in 12 s"));
-        QVERIFY(Texts::countdown(now.addSecs(245), now).endsWith(u"in 4 min 5 s"));
-        QVERIFY(Texts::countdown(now.addSecs(7260), now).endsWith(u"in 2 h 1 min"));
-        QVERIFY(Texts::countdown(now.addSecs(-1), now).endsWith(u"in 0 s"));
+        QVERIFY(Texts::countdown(now.addSecs(12), now, false).endsWith(u"in 12 s"));
+        QVERIFY(Texts::countdown(now.addSecs(245), now, true).endsWith(u"in 4 min 5 s"));
+        QVERIFY(Texts::countdown(now.addSecs(7260), now, false).endsWith(u"in 2 h 1 min"));
+        QVERIFY(Texts::countdown(now.addSecs(-1), now, true).endsWith(u"in 0 s"));
 
         QCOMPARE(Texts::shortCountdown(99), u"99"_s);
         QCOMPARE(Texts::shortCountdown(100), u"2m"_s);
