@@ -856,6 +856,47 @@ private Q_SLOTS:
         QCOMPARE(journal, QStringList()); // closing isn't reported
     }
 
+    void messageHasItsUrgency_data()
+    {
+        QTest::addColumn<QJsonValue>("urgency");
+        QTest::addColumn<QVariant>("hint");
+        QTest::addColumn<int>("timeout");
+        QTest::newRow("low") << QJsonValue(u"low"_s) << QVariant(0) << -1;
+        QTest::newRow("normal") << QJsonValue(u"normal"_s) << QVariant() << -1;
+        QTest::newRow("critical") << QJsonValue(u"critical"_s) << QVariant(2) << 0;
+        QTest::newRow("older service") << QJsonValue(QJsonValue::Undefined) << QVariant() << -1;
+        QTest::newRow("unknown") << QJsonValue(u"high"_s) << QVariant() << -1;
+        QTest::newRow("wrong type") << QJsonValue(2) << QVariant() << -1;
+    }
+
+    void messageHasItsUrgency()
+    {
+        QFETCH(const QJsonValue, urgency);
+        QFETCH(const QVariant, hint);
+        QFETCH(const int, timeout);
+        AgentClient client(socketPath());
+        const Notifications notifications(&client);
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+
+        // It replaces one with another urgency.
+        QJsonObject replaced = message(u"a"_s);
+        replaced[u"urgency"] = hint.toInt() == 2 ? u"low"_s : u"critical"_s;
+        m_daemon->sendNotification("notification", replaced);
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        QTest::qWait(50); // until the program knows that it is shown
+        QJsonObject replacement = message(u"b"_s);
+        replacement[u"urgency"] = urgency;
+        m_daemon->sendNotification("clear", {{u"id"_s, u"a"_s}});
+        m_daemon->sendNotification("notification", replacement);
+        QTRY_COMPARE(m_notifications->shown, 2U);
+        QCOMPARE(m_notifications->visible.size(), 1);
+        const auto notification = m_notifications->visible.first();
+        QCOMPARE(notification.hints.contains(u"urgency"_s), hint.isValid());
+        QCOMPARE(notification.hints[u"urgency"_s].toInt(), hint.toInt());
+        QCOMPARE(notification.timeout, timeout);
+    }
+
     void repeatedNotificationsAppear()
     {
         Fixture app;

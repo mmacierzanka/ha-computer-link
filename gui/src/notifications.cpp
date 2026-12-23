@@ -48,8 +48,15 @@ Notifications::Notifications(AgentClient *client, QObject *parent)
 void Notifications::show(const QJsonObject &notification)
 {
     const QString id = notification[u"id"].toString();
+    const QString urgency = notification[u"urgency"].toString();
+    const bool critical = urgency == u"critical";
     // As a child it disappears from the screen together with this object.
-    auto *shown = new KNotification(u"homeAssistant"_s, KNotification::CloseOnTimeout, this);
+    auto *shown = new KNotification(u"homeAssistant"_s,
+                                    critical ? KNotification::Persistent : KNotification::CloseOnTimeout, this);
+    if (critical)
+        shown->setUrgency(KNotification::CriticalUrgency);
+    else if (urgency == u"low")
+        shown->setUrgency(KNotification::LowUrgency);
     m_shown[id] = shown;
     connect(shown, &KNotification::closed, this, [this, id, shown] {
         if (m_shown.value(id) == shown)
