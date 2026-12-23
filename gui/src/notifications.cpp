@@ -38,7 +38,7 @@ Notifications::Notifications(AgentClient *client, QObject *parent)
     connect(client, &AgentClient::notificationCleared, this, &Notifications::clear);
     connect(client, &AgentClient::unlocked, this, [this] {
         auto *unlocked = new KNotification(u"screenUnlocked"_s, KNotification::CloseOnTimeout, this);
-        unlocked->setTitle(tr("Screen unlocked"));
+        unlocked->setTitle(Texts::distinctTitle(tr("Screen unlocked")));
         unlocked->setText(tr("Home Assistant has unlocked the screen."));
         unlocked->sendEvent();
     });

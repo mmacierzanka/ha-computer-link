@@ -914,7 +914,8 @@ private Q_SLOTS:
         client.connectToAgent();
         QTRY_COMPARE(m_daemon->notificationStreams(), 1);
         m_daemon->sendNotification("unlocked", {});
-        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        m_daemon->sendNotification("unlocked", {}); // locked and unlocked again at once
+        QTRY_COMPARE(m_notifications->visible.size(), 2);
         QCOMPARE(m_notifications->visible.first().text, u"Home Assistant has unlocked the screen."_s);
     }
 
