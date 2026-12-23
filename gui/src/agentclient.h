@@ -38,7 +38,10 @@ public:
     // Invalid when no shutdown or restart is pending. After a disconnect the last known one counts until its time.
     QDateTime shutdownAt() const;
     // Whether the pending shutdown is a restart.
-    bool isRestart() const { return m_status[u"shutdown"][u"type"].toString() == u"reboot"; }
+    bool isRestart() const
+    {
+        return shutdownAt().isValid() && m_status[u"shutdown"][u"type"].toString() == u"reboot";
+    }
 
     void loadSettings(const Callback &done, std::chrono::milliseconds timeout = RequestTimeout);
     void changeSettings(const QJsonObject &changes, const Callback &done);

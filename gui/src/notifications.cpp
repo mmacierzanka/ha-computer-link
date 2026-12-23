@@ -51,7 +51,7 @@ void Notifications::show(const QJsonObject &notification)
     });
     // Servers don't look for markup in the title.
     const QString title = notification[u"title"].toString();
-    shown->setTitle(title.isEmpty() ? u"Home Assistant"_s : title);
+    shown->setTitle(title.isEmpty() ? tr("Home Assistant") : title);
     // Before 6.8, Plasma takes the buttons away from other notifications when they move to the history.
     if (isDesktop("KDE"_L1))
         shown->setHint(u"resident"_s, true);
@@ -60,6 +60,8 @@ void Notifications::show(const QJsonObject &notification)
     const QUrl link = webUrl(notification[u"link"].toString());
     connect(shown->addDefaultAction(link.isEmpty() ? tr("Close") : tr("Open link")), &KNotificationAction::activated,
             this, [this, id, link, shown] {
+                if (m_shown.value(id) != shown) // a second click
+                    return;
                 open(link, shown);
                 clear(id);
             });

@@ -936,6 +936,7 @@ private Q_SLOTS:
         const uint id = m_notifications->visible.firstKey();
         m_notifications->visible[id].hints[u"resident"_s] = true;
         m_notifications->click(id, u"Open"_s);
+        m_notifications->click(id, u"Close"_s); // on its body, before it disappears
         QTRY_VERIFY(m_daemon->isHolding());
         QTRY_VERIFY(m_notifications->visible.isEmpty()); // no second click while it waits
         if (status)
