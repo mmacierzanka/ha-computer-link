@@ -915,7 +915,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("text");
         QTest::newRow("no connection") << 503 << QByteArray("not_connected") << u"no connection"_s;
         QTest::newRow("too late") << 404 << QByteArray("unknown_notification") << u"can't be answered any more"_s;
-        QTest::newRow("another error") << 500 << QByteArray("<b>new</b>") << u"&lt;b&gt;"_s;
+        QTest::newRow("another error") << 500 << QByteArray("<b>new</b>") << u"<b>"_s;
         QTest::newRow("no service") << 0 << QByteArray() << u"didn't respond"_s;
     }
 
@@ -934,7 +934,6 @@ private Q_SLOTS:
 
         m_daemon->hold = true;
         const uint id = m_notifications->visible.firstKey();
-        m_notifications->visible[id].hints[u"resident"_s] = true;
         m_notifications->click(id, u"Open"_s);
         m_notifications->click(id, u"Close"_s); // on its body, before it disappears
         QTRY_VERIFY(m_daemon->isHolding());
@@ -951,8 +950,7 @@ private Q_SLOTS:
         for (const auto &notification : std::as_const(m_notifications->visible)) {
             titles << notification.title;
             if (notification.title != u"Front door")
-                QVERIFY2(notification.text.contains(QString(text).replace(u"&lt;"_s, u"<"_s).replace(u"&gt;"_s, u">"_s)),
-                         qPrintable(notification.text));
+                QVERIFY2(notification.text.contains(text), qPrintable(notification.text));
         }
         titles.sort();
         QCOMPARE(titles, again ? QStringList({u"Front door"_s, u"Home Assistant didn't get your answer"_s})
