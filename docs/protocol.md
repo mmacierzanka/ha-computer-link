@@ -276,7 +276,7 @@ The agent checks this too and treats any other link as `null`.
 
 Sent when the user clicks a button, also one with a link. `event` is the one from the notification. There is no answer to it, so a click just before the agent notices a broken connection may get lost.
 
-Each notification can be answered once, by the user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and deleting the pairing make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
+Each notification can be answered once, by any user who got it, also after another one has become active. The agent keeps the last 100 in memory. A restart of the service, a new pairing and deleting the pairing make it forget all of them, so an answer never reaches a Home Assistant that didn't ask.
 
 ## No late commands
 
