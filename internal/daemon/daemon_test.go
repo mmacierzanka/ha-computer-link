@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 type fakeSystem struct {
 	mu           sync.Mutex
 	at           time.Time
+	kind         string // of what is scheduled, a power-off when empty
 	blocked      bool
 	allow        bool
 	authorizeErr error
@@ -30,13 +32,13 @@ type fakeSystem struct {
 	scheduledErr error
 	hang         bool // logind doesn't answer
 	sleep        bool
-	shutdown     bool
+	shutdown     string
 	sleepLocks   int
 	sessions     []screen
 	lockCalls    []string
 }
 
-func (f *fakeSystem) scheduled(ctx context.Context) (time.Time, error) {
+func (f *fakeSystem) scheduled(ctx context.Context) (*shutdownStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for f.hang {
@@ -44,19 +46,22 @@ func (f *fakeSystem) scheduled(ctx context.Context) (time.Time, error) {
 		time.Sleep(time.Millisecond)
 		f.mu.Lock()
 		if ctx.Err() != nil {
-			return time.Time{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
-	return f.at, f.scheduledErr
+	if f.at.IsZero() {
+		return nil, f.scheduledErr
+	}
+	return &shutdownStatus{f.at, cmp.Or(f.kind, typePowerOff)}, f.scheduledErr
 }
 
-func (f *fakeSystem) schedule(_ context.Context, at time.Time) error {
+func (f *fakeSystem) schedule(_ context.Context, next shutdownStatus) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.blocked {
 		return errBlocked
 	}
-	f.at = at
+	f.at, f.kind = next.At, next.Type
 	return nil
 }
 
@@ -88,7 +93,7 @@ func (f *fakeSystem) authorize(_ context.Context, uid uint32, pidfd int) (bool, 
 	return f.allow, f.authorizeErr
 }
 
-func (f *fakeSystem) preparing(context.Context) (bool, bool, error) {
+func (f *fakeSystem) preparing(context.Context) (bool, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.sleep, f.shutdown, nil
@@ -249,7 +254,7 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	ctx, fresh := context.Background(), func() error { return nil }
 
 	before := time.Now()
-	if err := f.scheduleShutdown(ctx, fresh); err != nil {
+	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil {
 		t.Fatal(err)
 	}
 	first := f.system.at
@@ -258,40 +263,77 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	}
 	earlier := first.Add(-5 * time.Second)
 	f.system.at = earlier
-	if err := f.scheduleShutdown(ctx, fresh); err != nil || !f.system.at.Equal(earlier) {
+	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil || !f.system.at.Equal(earlier) {
 		t.Errorf("earlier one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = first.Add(time.Hour)
-	if err := f.scheduleShutdown(ctx, fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
+	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
 		t.Errorf("later one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = time.Time{}
-	if err := f.scheduleShutdown(ctx, func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
+	if err := f.scheduleShutdown(ctx, typePowerOff, func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
 		t.Errorf("frozen while asking logind: %v, scheduled %s", err, f.system.at)
 	}
 }
 
-func TestCancelShutdown(t *testing.T) {
-	f := newFixture(t)
-	f.system.at = time.Now().Add(time.Minute)
-	if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 || !f.system.at.IsZero() {
-		t.Errorf("%d, still scheduled for %s", code, f.system.at)
+func TestOtherTypeIsReplaced(t *testing.T) {
+	for _, kinds := range [][2]string{{typePowerOff, typeReboot}, {typeReboot, typePowerOff}} {
+		f := newFixture(t)
+		ctx, fresh := context.Background(), func() error { return nil }
+		earlier := time.Now().Add(3 * time.Second)
+		f.system.at, f.system.kind = earlier, kinds[0]
+		f.system.blocked = true
+		if err := f.scheduleShutdown(ctx, kinds[1], fresh); err != errBlocked || f.system.kind != kinds[0] {
+			t.Errorf("blocked: %v, %s is scheduled", err, f.system.kind)
+		}
+		f.system.blocked = false
+		if err := f.scheduleShutdown(ctx, kinds[1], fresh); err != nil || f.system.kind != kinds[1] {
+			t.Errorf("%v: %v, %s is scheduled", kinds, err, f.system.kind)
+		}
+		if delay := time.Until(f.system.at); delay < (defaultDelay-1)*time.Second {
+			t.Errorf("%v: the countdown is only %s", kinds, delay)
+		}
 	}
 }
 
-func TestPowerOffTime(t *testing.T) {
-	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
-	if got := powerOffTime("poweroff", uint64(at.UnixMicro())); !got.Equal(at) {
-		t.Errorf("power-off: %s", got)
+func TestCancelShutdown(t *testing.T) {
+	for _, kind := range []string{typePowerOff, typeReboot} {
+		f := newFixture(t)
+		f.system.at, f.system.kind = time.Now().Add(time.Minute), kind
+		if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 || !f.system.at.IsZero() {
+			t.Errorf("%d, %s still scheduled for %s", code, kind, f.system.at)
+		}
 	}
-	for _, kind := range []string{"", "reboot", "suspend"} {
-		if got := powerOffTime(kind, uint64(at.UnixMicro())); !got.IsZero() {
-			t.Errorf("%q: %s", kind, got)
+}
+
+func TestPendingShutdown(t *testing.T) {
+	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
+	for kind, want := range map[string]string{
+		"poweroff": typePowerOff, "reboot": typeReboot, "kexec": typeReboot, "soft-reboot": typeReboot,
+	} {
+		if got := pendingShutdown(kind, uint64(at.UnixMicro())); got == nil || !got.At.Equal(at) || got.Type != want {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+	for _, kind := range []string{"", "halt", "suspend"} {
+		if got := pendingShutdown(kind, uint64(at.UnixMicro())); got != nil {
+			t.Errorf("%q: %+v", kind, got)
 		}
 	}
 	for _, usec := range []uint64{5_000_000, math.MaxUint64} {
-		if got := powerOffTime("poweroff", usec); time.Since(got).Abs() > time.Minute {
-			t.Errorf("powering off with time %d: %s", usec, got)
+		if got := pendingShutdown("poweroff", usec); time.Since(got.At).Abs() > time.Minute {
+			t.Errorf("powering off with time %d: %s", usec, got.At)
+		}
+	}
+}
+
+func TestByeReason(t *testing.T) {
+	for kind, want := range map[any]string{
+		"reboot": byeRestart, "kexec": byeRestart, "soft-reboot": byeRestart,
+		"poweroff": byeShutdown, "halt": byeShutdown, "": byeShutdown, nil: byeShutdown,
+	} {
+		if got := byeReason(kind); got != want {
+			t.Errorf("%v: %q", kind, got)
 		}
 	}
 }
@@ -424,9 +466,9 @@ func TestEvents(t *testing.T) {
 	}
 	f.notify() // nothing changed, so no event
 	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
-	f.system.schedule(context.Background(), at)
+	f.system.schedule(context.Background(), shutdownStatus{at, typeReboot})
 	f.notify()
-	if s := next(); s.Shutdown == nil || !s.Shutdown.At.Equal(at) {
+	if s := next(); s.Shutdown == nil || !s.Shutdown.At.Equal(at) || s.Shutdown.Type != typeReboot {
 		t.Errorf("after scheduling: %+v", s)
 	}
 }

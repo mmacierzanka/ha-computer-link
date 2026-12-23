@@ -5,9 +5,10 @@ Connects your computer to Home Assistant.
 > **Status:** early development. See [Installation](docs/install.md).
 
 - **Turn on** with Wake-on-LAN.
-- **Shut down** after a countdown (15 seconds by default) that you can see and cancel.
+- **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.
 - **Lock the screen** and see whether it is locked, in KDE Plasma, GNOME and other desktops that tell systemd about it.
-- **Desktop notification** with a Cancel button, a tray icon that shows the countdown, and a settings window.
+- **Notifications from Home Assistant** on the desktop, with links and with buttons that automations can react to.
+- **Countdown on the desktop:** a notification with a Cancel button, a tray icon that shows the countdown, and a settings window.
 - **Easy to pair:** Home Assistant shows a code, you type it on the PC. The PC connects to Home Assistant by itself, so it needs no open port, firewall rule, certificate or MQTT.
 - **No cloud:** the PC talks only to your Home Assistant.
 - **Works without a logged-in user**, because the agent is a system service.
@@ -18,7 +19,7 @@ Connects your computer to Home Assistant.
 | Part | Description |
 |---|---|
 | `ha-computer-linkd` | the service that [connects to Home Assistant](docs/protocol.md), with a [local API](docs/api.md) |
-| `ha-computer-link-tray` | tray icon and settings window |
+| `ha-computer-link-tray` | tray icon, notifications and settings window |
 | `ha-computer-link-integration` | the [Home Assistant integration](https://github.com/mmacierzanka/ha-computer-link-integration), in its own repository |
 
 ## Requirements

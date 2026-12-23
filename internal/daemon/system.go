@@ -28,7 +28,7 @@ const (
 )
 
 var (
-	errBlocked         = &problem{"blocked", "Another program is blocking shutdown"}
+	errBlocked         = &problem{"blocked", "Another program is blocking shutdown and restart"}
 	errNoSession       = &problem{"no_session", "There is no graphical session to lock"}
 	errLockUnconfirmed = &problem{"lock_unconfirmed", "The desktop didn't confirm that the screen is locked"}
 )
@@ -36,23 +36,26 @@ var (
 // screen is a graphical session of a user on this computer.
 type screen struct {
 	id     string
+	uid    uint32
+	active bool // the one that its seat shows
 	locked bool
 }
 
 // system is what the daemon needs from logind and polkit.
 type system interface {
-	// scheduled returns the time of the pending power-off, zero when there is none.
-	scheduled(ctx context.Context) (time.Time, error)
-	// schedule returns errBlocked when an inhibitor blocks shutdown.
-	schedule(ctx context.Context, at time.Time) error
+	// scheduled returns the pending power-off or restart, nil when there is none.
+	scheduled(ctx context.Context) (*shutdownStatus, error)
+	// schedule replaces what is pending. It returns errBlocked when an inhibitor blocks shutdown.
+	schedule(ctx context.Context, next shutdownStatus) error
 	cancel(ctx context.Context) error
 	screens(ctx context.Context) ([]screen, error)
 	// lockScreen only asks the desktop to lock, which then reports it as locked.
 	lockScreen(ctx context.Context, id string) error
 	// authorize blocks while the user behind the process types the password.
 	authorize(ctx context.Context, uid uint32, pidfd int) (bool, error)
-	// preparing tells whether the computer is going to sleep and whether it is shutting down.
-	preparing(ctx context.Context) (sleep, shutdown bool, err error)
+	// preparing tells whether the computer is going to sleep, and the reason for the bye
+	// when it is shutting down.
+	preparing(ctx context.Context) (sleep bool, shutdown string, err error)
 	// delaySleep makes sleep wait until the returned lock is closed.
 	delaySleep(ctx context.Context) (io.Closer, error)
 }
@@ -109,7 +112,11 @@ func (b *systemBus) watch(d *daemon) error {
 			case logindManager + ".PrepareForSleep":
 				d.prepareForSleep(active)
 			case logindManager + ".PrepareForShutdown":
-				d.prepareForShutdown(active)
+				reason := ""
+				if active {
+					reason = b.shutdownReason()
+				}
+				d.prepareForShutdown(reason)
 			}
 		}
 		d.notify()
@@ -117,9 +124,33 @@ func (b *systemBus) watch(d *daemon) error {
 	return errors.New("lost the connection to the system bus")
 }
 
-func (b *systemBus) preparing(ctx context.Context) (sleep, shutdown bool, err error) {
-	err = errors.Join(b.property(ctx, "PreparingForSleep", &sleep), b.property(ctx, "PreparingForShutdown", &shutdown))
+func (b *systemBus) preparing(ctx context.Context) (sleep bool, shutdown string, err error) {
+	var metadata map[string]dbus.Variant
+	err = errors.Join(b.property(ctx, "PreparingForSleep", &sleep), b.property(ctx, "PreparingForShutdownWithMetadata", &metadata))
+	if metadata["preparing"].Value() == true {
+		shutdown = byeReason(metadata["type"].Value())
+	}
 	return sleep, shutdown, err
+}
+
+// shutdownReason is for the moment when logind has just announced a shutdown.
+func (b *systemBus) shutdownReason() string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, reason, err := b.preparing(ctx); err != nil {
+		log.Printf("Home Assistant won't be told about a restart: %v", err)
+	} else if reason != "" {
+		return reason
+	}
+	return byeShutdown
+}
+
+func byeReason(kind any) string {
+	switch kind {
+	case "reboot", "kexec", "soft-reboot":
+		return byeRestart
+	}
+	return byeShutdown
 }
 
 func (b *systemBus) delaySleep(ctx context.Context) (io.Closer, error) {
@@ -145,37 +176,41 @@ func (b *systemBus) property(ctx context.Context, name string, value any) error 
 	return variant.Store(value)
 }
 
-func (b *systemBus) scheduled(ctx context.Context) (time.Time, error) {
+func (b *systemBus) scheduled(ctx context.Context) (*shutdownStatus, error) {
 	var shutdown struct {
 		Type string
 		Usec uint64
 	}
 	if err := b.property(ctx, "ScheduledShutdown", &shutdown); err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
-	return powerOffTime(shutdown.Type, shutdown.Usec), nil
+	return pendingShutdown(shutdown.Type, shutdown.Usec), nil
 }
 
-// powerOffTime returns zero for anything but a power-off, e.g. a scheduled reboot.
-func powerOffTime(kind string, usec uint64) time.Time {
-	// logind reports dry runs as "poweroff" too.
-	if kind != "poweroff" {
-		return time.Time{}
+// pendingShutdown returns nil for anything but a power-off or a restart, e.g. a scheduled halt.
+func pendingShutdown(kind string, usec uint64) *shutdownStatus {
+	// logind reports dry runs without "dry-".
+	switch kind {
+	case typePowerOff:
+	case typeReboot, "kexec", "soft-reboot":
+		kind = typeReboot
+	default:
+		return nil
 	}
 	at := time.UnixMicro(int64(usec))
 	if at.Year() < 2000 {
-		// Already powering off: logind then reports a monotonic or infinite time.
-		return time.Now()
+		// Already shutting down: logind then reports a monotonic or infinite time.
+		at = time.Now()
 	}
-	return at
+	return &shutdownStatus{at, kind}
 }
 
-func (b *systemBus) schedule(ctx context.Context, at time.Time) error {
-	kind := "poweroff"
+func (b *systemBus) schedule(ctx context.Context, next shutdownStatus) error {
+	kind := next.Type
 	if b.dryRun {
-		kind = "dry-poweroff"
+		kind = "dry-" + kind
 	}
-	err := b.logind(ctx, logindManager+".ScheduleShutdown", kind, uint64(at.UnixMicro())).Err
+	err := b.logind(ctx, logindManager+".ScheduleShutdown", kind, uint64(next.At.UnixMicro())).Err
 	if err == nil {
 		return nil
 	}
@@ -221,7 +256,7 @@ func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
 		}
 		if isScreen(properties) {
 			locked, _ := properties["LockedHint"].Value().(bool)
-			screens = append(screens, screen{s.ID, locked})
+			screens = append(screens, screen{s.ID, s.UID, properties["Active"].Value() == true, locked})
 		}
 	}
 	return screens, nil

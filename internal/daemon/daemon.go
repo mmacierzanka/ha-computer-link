@@ -52,6 +52,7 @@ type daemon struct {
 	configPath string
 	ownUID     uint32
 	agentID    string
+	os         string
 	dryRun     bool
 	system     system
 	timing     timing
@@ -71,6 +72,9 @@ type daemon struct {
 	shuttingDown bool
 	stopped      bool
 
+	notifications []*notification // the last ones, the oldest first
+	streams       map[*stream]struct{}
+
 	// Used only while handling the events of logind, which come one at a time.
 	sleepLock    io.Closer
 	disconnected chan struct{} // closed when the connection has been closed for sleep
@@ -81,6 +85,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		version:    opts.Version,
 		configPath: filepath.Join(opts.StateDir, "config.json"),
 		ownUID:     uint32(os.Getuid()),
+		os:         osName(),
 		dryRun:     opts.DryRun,
 		system:     sys,
 		timing:     defaultTiming,
@@ -88,6 +93,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		scheduling: newLock(),
 		pairing:    newLock(),
 		changed:    make(chan struct{}),
+		streams:    make(map[*stream]struct{}),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
@@ -179,8 +185,8 @@ func (d *daemon) stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	bye, code := "", websocket.StatusGoingAway
-	if _, shutdown, err := d.system.preparing(ctx); err == nil && shutdown {
-		bye, code = byeShutdown, websocket.StatusNormalClosure
+	if _, shutdown, err := d.system.preparing(ctx); err == nil && shutdown != "" {
+		bye, code = shutdown, websocket.StatusNormalClosure
 	}
 	d.relink(bye, code, func() error {
 		d.stopped = true
@@ -342,6 +348,7 @@ func (d *daemon) setPairing(ha *pairing) error {
 		}
 		d.config = next
 		d.link.PageURL = nil
+		d.forget(func(*notification) bool { return true })
 		return nil
 	})
 }
@@ -357,14 +364,16 @@ func (d *daemon) syncLogind() {
 	d.prepareForSleep(sleep)
 }
 
-func (d *daemon) prepareForShutdown(active bool) {
+// prepareForShutdown gets the reason for the bye, or "" when no shutdown is in progress.
+func (d *daemon) prepareForShutdown(reason string) {
+	active := reason != ""
 	d.mu.Lock()
 	same := d.shuttingDown == active
 	d.mu.Unlock()
 	if same {
 		return
 	}
-	d.relink(byeShutdown, websocket.StatusNormalClosure, func() error {
+	d.relink(reason, websocket.StatusNormalClosure, func() error {
 		d.shuttingDown = active
 		return nil
 	})
@@ -411,8 +420,8 @@ func (d *daemon) setAsleep(asleep bool) {
 	})
 }
 
-// scheduleShutdown calls check right before scheduling. An earlier pending power-off stays.
-func (d *daemon) scheduleShutdown(ctx context.Context, check func() error) error {
+// scheduleShutdown calls check right before scheduling. An earlier pending one of the same type stays.
+func (d *daemon) scheduleShutdown(ctx context.Context, kind string, check func() error) error {
 	if err := d.scheduling.acquire(ctx); err != nil {
 		return err
 	}
@@ -429,13 +438,13 @@ func (d *daemon) scheduleShutdown(ctx context.Context, check func() error) error
 	d.mu.Unlock()
 	// Whole seconds, rounded up, so that the reported time is the exact one.
 	at := timestamp(time.Now().Add(delay + time.Second - 1))
-	if !pending.IsZero() && !pending.After(at) {
+	if pending != nil && pending.Type == kind && !pending.At.After(at) {
 		return nil
 	}
-	if err := d.system.schedule(ctx, at); err != nil {
+	if err := d.system.schedule(ctx, shutdownStatus{at, kind}); err != nil {
 		return err
 	}
-	log.Printf("power-off scheduled for %s by Home Assistant", at.Format(time.RFC3339))
+	log.Printf("%s scheduled for %s by Home Assistant", kind, at.Format(time.RFC3339))
 	return nil
 }
 
@@ -444,7 +453,7 @@ func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
 		return err
 	}
 	defer d.scheduling.release()
-	// Cancelling blindly would also drop a scheduled reboot.
+	// Cancelling blindly would also drop a scheduled halt.
 	pending, err := d.system.scheduled(ctx)
 	if err != nil {
 		return err
@@ -452,13 +461,13 @@ func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
 	if err := check(); err != nil {
 		return err
 	}
-	if pending.IsZero() {
+	if pending == nil {
 		return nil
 	}
 	if err := d.system.cancel(ctx); err != nil {
 		return err
 	}
-	log.Print("power-off cancelled")
+	log.Printf("%s cancelled", pending.Type)
 	return nil
 }
 

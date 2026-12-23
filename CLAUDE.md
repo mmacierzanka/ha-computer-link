@@ -47,7 +47,7 @@ build/ha-computer-linkd --dry-run --state-dir /tmp/hacl --socket /tmp/hacl/agent
 HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
-- `--dry-run` schedules logind's `dry-poweroff`, which counts down but doesn't power off. It only logs a request to lock the screen.
+- `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 
 ## Conventions

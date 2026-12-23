@@ -32,6 +32,7 @@ const (
 	stateConnected  = "connected"
 
 	byeShutdown = "shutdown"
+	byeRestart  = "restart"
 	byeSleep    = "sleep"
 	byeUnpaired = "unpaired"
 )
@@ -46,6 +47,7 @@ type timing struct {
 	poll     time.Duration // changes of the host name and the network
 	command  time.Duration // for carrying it out, the rest up to 8 seconds is for the status
 	lock     time.Duration // for the desktop to confirm the lock
+	show     time.Duration // for a program to get a notification
 	report   time.Duration
 	closing  time.Duration
 	sleep    time.Duration // for letting the computer sleep
@@ -64,6 +66,7 @@ var defaultTiming = timing{
 	poll:     15 * time.Second,
 	command:  6 * time.Second,
 	lock:     5 * time.Second,
+	show:     time.Second,
 	report:   7500 * time.Millisecond,
 	closing:  1500 * time.Millisecond,
 	sleep:    1800 * time.Millisecond,
@@ -215,7 +218,8 @@ func (r *run) open() (*session, error) {
 func (d *daemon) dial(ctx context.Context, to pairing) (*session, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.timing.request)
 	defer cancel()
-	s := &session{d: d, commands: make(chan command, maxCommands), reporting: newLock()}
+	s := &session{d: d, commands: make(chan command, maxCommands),
+		notifications: make(chan command, maxNotifications), reporting: newLock()}
 	boot, monotonic := d.clocks()
 	s.asleep = boot - monotonic
 
@@ -243,9 +247,11 @@ func (d *daemon) dial(ctx context.Context, to pairing) (*session, error) {
 }
 
 type command struct {
-	id       uint64
-	action   string
-	received time.Time
+	id           uint64
+	action       string
+	received     time.Time
+	notification *notification // of notify
+	tag          string        // of clear_notification
 }
 
 // session is one open WebSocket.
@@ -257,6 +263,8 @@ type session struct {
 	ctx      context.Context // done when nothing more may be carried out
 	cancel   context.CancelFunc
 	commands chan command
+	// The commands for notifications have an order of their own.
+	notifications chan command
 
 	asleep   time.Duration // time spent asleep since the boot, when connecting
 	answered atomic.Int64  // CLOCK_BOOTTIME when the last answered ping was sent
@@ -294,29 +302,32 @@ func (s *session) close(err error, bye string, code websocket.StatusCode) {
 	})
 }
 
-func (s *session) send(message any) {
+// send returns an error that most callers ignore: readLoop notices a broken connection too.
+func (s *session) send(message any) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	if !s.finished {
-		s.write(message)
+	if s.finished {
+		return net.ErrClosed
 	}
+	return s.write(message)
 }
 
-// write ignores errors: readLoop notices a broken connection too. It must be called with sendMu held.
-func (s *session) write(message any) {
+// write must be called with sendMu held.
+func (s *session) write(message any) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		log.Printf("encode a message: %v", err)
-		return
+		return err
 	}
 	// A context that ends would break the connection before the bye.
-	s.ws.Write(context.Background(), websocket.MessageText, data)
+	return s.ws.Write(context.Background(), websocket.MessageText, data)
 }
 
 // serve returns why the session ended, nil when it was stopped.
 func (s *session) serve() error {
 	var loops sync.WaitGroup
-	for _, loop := range []func(){s.pingLoop, s.statusLoop, s.commandLoop} {
+	for _, loop := range []func(){s.pingLoop, s.statusLoop,
+		func() { s.commandLoop(s.commands) }, func() { s.commandLoop(s.notifications) }} {
 		loops.Add(1)
 		go func() {
 			defer loops.Done()
@@ -425,8 +436,20 @@ func (s *session) receive(data []byte, greeting *time.Timer) error {
 		if c.action, err = field[string](message, "action"); err != nil {
 			return err
 		}
+		queue := s.commands
+		switch c.action {
+		case "notify":
+			queue = s.notifications
+			c.notification, err = parseNotification(message, s.run.to.URL)
+		case "clear_notification":
+			queue = s.notifications
+			c.tag, err = field[string](message, "tag")
+		}
+		if err != nil {
+			return err
+		}
 		select {
-		case s.commands <- c:
+		case queue <- c:
 		default:
 			s.reply(c, errors.New("too many commands are waiting"))
 		}
@@ -483,6 +506,7 @@ func (s *session) pingLoop() {
 type report struct {
 	Version  string          `json:"version"`
 	Hostname string          `json:"hostname"`
+	OS       string          `json:"os"`
 	Shutdown *shutdownStatus `json:"shutdown"`
 	Locked   *bool           `json:"locked"`
 	MAC      *string         `json:"mac"`
@@ -508,7 +532,7 @@ func (s *session) sendStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r := report{Version: s.d.version, Hostname: c.hostname, Shutdown: c.shutdown, Locked: allLocked(screens)}
+	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens)}
 	if c.network != nil {
 		r.MAC = &c.network.MAC
 	}
@@ -541,18 +565,18 @@ func (s *session) statusLoop() {
 	}
 }
 
-func (s *session) commandLoop() {
+func (s *session) commandLoop(queue <-chan command) {
 	for {
 		var c command
 		select {
 		case <-s.ctx.Done():
 			return
-		case c = <-s.commands:
+		case c = <-queue:
 		}
 		err := s.checkFresh()
 		if err == nil {
 			ctx, cancel := context.WithDeadline(s.ctx, c.received.Add(s.d.timing.command))
-			err = s.carryOut(ctx, c.action)
+			err = s.carryOut(ctx, c)
 			cancel()
 		}
 		if errors.Is(err, errStale) {
@@ -562,19 +586,30 @@ func (s *session) commandLoop() {
 		if s.ctx.Err() != nil {
 			return
 		}
-		ctx, cancel := context.WithDeadline(s.ctx, c.received.Add(s.d.timing.report))
-		if err := s.sendStatus(ctx); err != nil {
-			log.Printf("the status can't be sent to Home Assistant: %v", err)
+		if queue != s.notifications { // they don't change the status, and waiting for it could take long
+			ctx, cancel := context.WithDeadline(s.ctx, c.received.Add(s.d.timing.report))
+			if err := s.sendStatus(ctx); err != nil {
+				log.Printf("the status can't be sent to Home Assistant: %v", err)
+			}
+			cancel()
 		}
-		cancel()
 		s.reply(c, err)
 	}
 }
 
-func (s *session) carryOut(ctx context.Context, action string) error {
-	switch action {
+func (s *session) carryOut(ctx context.Context, c command) error {
+	if err := ctx.Err(); err != nil {
+		return err // it has waited for too long
+	}
+	switch c.action {
+	case "notify":
+		return s.showNotification(ctx, c.notification)
+	case "clear_notification":
+		return s.clearNotification(c.tag)
 	case "shutdown":
-		return s.d.scheduleShutdown(ctx, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, typePowerOff, s.checkFresh)
+	case "restart":
+		return s.d.scheduleShutdown(ctx, typeReboot, s.checkFresh)
 	case "cancel_shutdown":
 		return s.d.cancelShutdown(ctx, s.checkFresh)
 	case "lock":
@@ -611,12 +646,12 @@ func (d *daemon) observe(ctx context.Context, local net.Addr) (c computer, err e
 	if c.hostname, err = os.Hostname(); err != nil {
 		return c, err
 	}
-	at, err := d.system.scheduled(ctx)
+	pending, err := d.system.scheduled(ctx)
 	if err != nil {
 		return c, err
 	}
-	if !at.IsZero() {
-		c.shutdown = &shutdownStatus{timestamp(at)}
+	if pending != nil {
+		c.shutdown = &shutdownStatus{timestamp(pending.At), pending.Type}
 	}
 	if address, ok := local.(*net.TCPAddr); ok {
 		c.network = describeInterface(interfaceOf(address.IP, address.Zone))

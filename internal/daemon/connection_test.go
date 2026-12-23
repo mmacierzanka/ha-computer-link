@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -532,7 +533,7 @@ func TestCommands(t *testing.T) {
 	c := ha.connection()
 	first := c.receive("status")
 	sent, err := time.Parse(time.RFC3339, first["time"].(string))
-	if err != nil || time.Since(sent).Abs() > time.Minute || first["version"] != "test" || first["hostname"] == "" || first["shutdown"] != nil {
+	if err != nil || time.Since(sent).Abs() > time.Minute || first["version"] != "test" || first["hostname"] == "" || first["os"] != f.os || first["shutdown"] != nil {
 		t.Errorf("first status %v", first)
 	}
 	if locked, ok := first["locked"]; !ok || locked != nil {
@@ -558,9 +559,15 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	c.send(`{"type": "command", "id": 7, "action": "shutdown"}`)
-	if s := c.receive("status"); s["shutdown"].(map[string]any)["at"] != f.system.pending().Format(time.RFC3339) {
-		t.Errorf("status %v, scheduled %s", s, f.system.pending())
+	scheduled := func(kind string) {
+		t.Helper()
+		s := c.receive("status")
+		want := map[string]any{"at": f.system.pending().Format(time.RFC3339), "type": kind}
+		if !maps.Equal(s["shutdown"].(map[string]any), want) {
+			t.Errorf("status %v, scheduled %v", s, want)
+		}
 	}
+	scheduled("poweroff")
 	result(7, nil)
 	c.send(`{"type": "command", "id": 8, "action": "shutdown"}`)
 	result(8, nil)
@@ -569,6 +576,15 @@ func TestCommands(t *testing.T) {
 		t.Errorf("after cancelling: %v", s)
 	}
 	result(9, nil)
+	c.send(`{"type": "command", "id": 20, "action": "shutdown"}`)
+	scheduled("poweroff")
+	result(20, nil)
+	c.send(`{"type": "command", "id": 21, "action": "restart"}`)
+	scheduled("reboot")
+	result(21, nil)
+	c.send(`{"type": "command", "id": 22, "action": "cancel_shutdown"}`)
+	c.receive("status")
+	result(22, nil)
 	c.send(`{"type": "command", "id": 10, "action": "cancel_shutdown"}`)
 	result(10, nil)
 	c.send(`{"type": "command", "id": 11, "action": "reboot"}`)
@@ -621,23 +637,27 @@ func TestLock(t *testing.T) {
 	c.send(command)
 	result("no_session")
 
-	sessions(screen{"1", true}, screen{"2", false}, screen{"3", false})
+	sessions(screen{id: "1", locked: true}, screen{id: "2", locked: false}, screen{id: "3", locked: false})
 	status(false)
 	c.send(command)
 	waitCalls("2", "3")
-	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", false}} })
+	f.system.set(func() {
+		f.system.sessions = []screen{{id: "1", locked: true}, {id: "2", locked: true}, {id: "3", locked: false}}
+	})
 	f.notify() // one of them isn't locked yet
-	f.system.set(func() { f.system.sessions = []screen{{"1", true}, {"2", true}, {"3", true}} })
+	f.system.set(func() {
+		f.system.sessions = []screen{{id: "1", locked: true}, {id: "2", locked: true}, {id: "3", locked: true}}
+	})
 	f.notify()
 	status(true)
 	result(nil)
 
-	sessions(screen{"1", true})
+	sessions(screen{id: "1", locked: true})
 	c.send(command)
 	result(nil)
 	waitCalls()
 
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	status(false)
 	c.send(command)
 	waitCalls("1")
@@ -646,14 +666,14 @@ func TestLock(t *testing.T) {
 	result("no_session")
 
 	f.timing.lock = 50 * time.Millisecond
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	status(false)
 	c.send(command)
 	result("lock_unconfirmed")
 	waitCalls("1")
 
 	f.dryRun = true
-	sessions(screen{"1", false})
+	sessions(screen{id: "1", locked: false})
 	c.send(command)
 	result(nil)
 	waitCalls()
@@ -707,6 +727,15 @@ func TestInvalidMessages(t *testing.T) {
 		`{"type": "command", "id": 1.5, "action": "shutdown"}`,
 		`{"type": "command", "id": "1", "action": "shutdown"}`,
 		`{"type": "command", "id": 1}`,
+		`{"type": "command", "id": 1, "action": "clear_notification"}`,
+		`{"type": "command", "id": 1, "action": "clear_notification", "tag": null}`,
+		`{"type": "command", "id": 1, "action": "notify"}`,
+		`{"type": "command", "id": 1, "action": "notify", "notification": null}`,
+		notify(1, `"id": "x"`), notify(1, `"title": 1`), notify(1, `"message": null`), notify(1, `"title": null, "message": ""`), notify(1, `"title": "", "message": ""`),
+		notify(1, `"tag": 1`), notify(1, `"link": {}`), notify(1, `"buttons": null`), notify(1, `"buttons": [null]`),
+		notify(1, `"buttons": [{"action": "A", "title": "A"}]`),
+		notify(1, `"buttons": [{"action": null, "title": "A", "link": null}]`),
+		notify(1, `"buttons": [`+strings.Repeat(testButton+",", 3)+testButton+`]`),
 		padded(32<<10 + 1), padded(100 << 10),
 	} {
 		c := f.greet(ha)
@@ -933,23 +962,27 @@ func TestSleepWithUnresponsiveHomeAssistant(t *testing.T) {
 func TestShutdownAndStop(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f, c := connect(t, ha)
-	f.prepareForShutdown(true)
-	if bye := c.receive("bye"); bye["reason"] != "shutdown" {
-		t.Errorf("%v", bye)
+	for _, reason := range []string{"shutdown", "restart"} {
+		f.prepareForShutdown(reason)
+		if bye := c.receive("bye"); bye["reason"] != reason {
+			t.Errorf("%v, want %s", bye, reason)
+		}
+		c.waitClosed(websocket.StatusNormalClosure)
+		f.prepareForShutdown("")
+		c = f.greet(ha)
 	}
-	c.waitClosed(websocket.StatusNormalClosure)
-	f.prepareForShutdown(false)
-	c = f.greet(ha)
 	f.stop()
 	c.waitClosed(websocket.StatusGoingAway)
 
-	f, c = connect(t, ha)
-	f.system.set(func() { f.system.shutdown = true })
-	f.stop()
-	if bye := c.receive("bye"); bye["reason"] != "shutdown" {
-		t.Errorf("%v", bye)
+	for _, reason := range []string{"shutdown", "restart"} {
+		f, c = connect(t, ha)
+		f.system.set(func() { f.system.shutdown = reason })
+		f.stop()
+		if bye := c.receive("bye"); bye["reason"] != reason {
+			t.Errorf("%v, want %s", bye, reason)
+		}
+		c.waitClosed(websocket.StatusNormalClosure)
 	}
-	c.waitClosed(websocket.StatusNormalClosure)
 }
 
 func (f *fixture) pair(address, code string) (int, any) {

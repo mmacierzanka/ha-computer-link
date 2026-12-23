@@ -59,7 +59,7 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 
    polkit older than 126 doesn't read `/usr/local`. There, add `PREFIX=/usr` to every `make` command in this guide.
 
-3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down and to lock the screen:
+3. Create the service account and let systemd and polkit see the new files. Without the restart of polkit the computer may refuse to shut down, to restart and to lock the screen:
 
    ```sh
    sudo systemd-sysusers
@@ -79,7 +79,7 @@ Once the computer is paired, the application menu starts only the tray icon. It 
 
 In KDE Plasma the icon hides behind the arrow of the system tray while everything works. It comes out during a countdown, when the service isn't running, when the computer isn't paired and when Home Assistant has been out of reach for a minute. To see it all the time, select **Always shown** for it in the settings of the system tray.
 
-**Quit** in the menu of the tray icon closes only the GUI. The service stays on, so Home Assistant can still shut down the computer, but without a notification. To turn off both, select **Also disable the service** in the question that appears.
+**Quit** in the menu of the tray icon closes only the GUI. The service stays on, so Home Assistant can still shut down or restart the computer, but you see no countdown and no notifications from Home Assistant. To turn off both, select **Also disable the service** in the question that appears.
 
 If KDE Plasma shows no tray icon after an installation from source, log out and in again: a running panel may not find newly installed icons.
 
@@ -103,7 +103,7 @@ The computer connects to Home Assistant, never the other way round, so there is 
 
    No output means success. Otherwise the answer contains a `code` from the [table below](#problems).
 
-The address is the one you open in the browser, without the part that belongs to a page, e.g. `http://homeassistant.local:8123`. With `http://` anyone in the same network can read the traffic, take over the connection and shut down the computer, so use `https://` if Home Assistant has it.
+The address is the one you open in the browser, without the part that belongs to a page, e.g. `http://homeassistant.local:8123`. With `http://` anyone in the same network can read the traffic with your notifications, take over the connection and shut down the computer, so use `https://` if Home Assistant has it.
 
 To see whether the computer is connected, and if not, why:
 
@@ -168,6 +168,8 @@ sudo systemctl restart ha-computer-linkd
 | `not_ready` | Finish adding the integration in Home Assistant, or enable the computer there. |
 | `replaced` | Another computer has the same identity, usually a clone of the disk. On one of them run the commands below and pair it again. |
 | `agent_outdated`, `integration_outdated` | Update this program or the integration. |
+
+Notifications from Home Assistant appear only while `ha-computer-link-tray` is running for the user whose desktop is on the screen. Nothing is kept for later. The log of Home Assistant tells why one wasn't shown.
 
 A new identity for a cloned computer:
 
