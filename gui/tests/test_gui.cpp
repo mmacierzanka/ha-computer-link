@@ -169,6 +169,7 @@ private Q_SLOTS:
         m_notifications->shown = 0;
         m_notifications->updated = 0;
         m_notifications->hold = false;
+        m_notifications->forgetRefusals();
         m_opened.clear();
         for (const QString &scheme : Schemes)
             QDesktopServices::setUrlHandler(scheme, this, "openUrl");

@@ -385,6 +385,13 @@ public:
         return true;
     }
 
+    void forgetRefusals()
+    {
+        refused = 0;
+        m_last.clear();
+        m_sinceLast.invalidate();
+    }
+
     // KNotification reads them only once.
     QStringList capabilities{u"actions"_s, u"body"_s, u"persistence"_s};
     bool hold = false; // Leave Notify without an answer until release().
