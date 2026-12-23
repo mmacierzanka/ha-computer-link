@@ -1471,7 +1471,8 @@ private Q_SLOTS:
         QTest::qWait(100);
         app.window.resize(1, app.window.height());
         const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"Pair again…"_s, u"Disconnect…"_s}},
-                                              {u"Power"_s, {u"Cancel shutdown"_s, u"Copy"_s}}};
+                                              {u"Power"_s, {u"Cancel shutdown"_s,
+                                                           u"Allow Home Assistant to unlock the screen"_s, u"Copy"_s}}};
         for (auto tab = tabs.begin(); tab != tabs.end(); ++tab) {
             openTab(&app.window, tab.key());
             QTest::qWait(100);
@@ -1792,6 +1793,11 @@ private Q_SLOTS:
         auto *allow = app.window.findChild<QCheckBox *>();
         QTRY_VERIFY(allow->isEnabled());
         QVERIFY(!allow->isChecked());
+        openTab(&app.window, u"Power"_s);
+        auto *delay = app.window.findChild<QSpinBox *>();
+        delay->setFocus();
+        QTest::keyClick(delay, Qt::Key_Tab);
+        QVERIFY(allow->hasFocus());
         QVERIFY(shows(&app.window, u"without the password"_s));
         QVERIFY(!shows(&app.window, u"doesn't work with an http://"_s));
         journal.clear();
