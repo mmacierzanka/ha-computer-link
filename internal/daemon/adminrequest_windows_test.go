@@ -57,6 +57,22 @@ func (w *settingsWindow) helper(service, owner string) <-chan error {
 	return done
 }
 
+// received returns what the next client sends until it closes the connection.
+func (w *settingsWindow) received() <-chan string {
+	got := make(chan string, 1)
+	go func() {
+		conn, err := w.Accept()
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		defer conn.Close()
+		data, _ := io.ReadAll(conn)
+		got <- string(data)
+	}()
+	return got
+}
+
 func TestAdminRequest(t *testing.T) {
 	f := newFixture(t)
 	f.config.HomeAssistant = &pairing{"https://ha.example.com", testKey, f.agentID}
@@ -104,15 +120,7 @@ func TestAdminRequestWithoutTheRealService(t *testing.T) {
 	<-done
 
 	fake := newSettingsWindow(t, testPipeName())
-	got := make(chan string, 1)
-	go func() {
-		conn, err := fake.Accept()
-		if err != nil {
-			return
-		}
-		data, _ := io.ReadAll(conn)
-		got <- string(data)
-	}()
+	got := fake.received()
 	w = newSettingsWindow(t, testPipeName())
 	done = w.helper(fake.Addr().String(), superuser)
 	if answer := w.request(request); answer != nothing {
@@ -133,20 +141,20 @@ func TestAdminRequestEnds(t *testing.T) {
 
 	w := newSettingsWindow(t, testPipeName())
 	name := w.Addr().String()
+	got := w.received()
 	if err := passRequest(name, superuser, service, own, patience); err != errForeignPipe {
 		t.Errorf("the pipe of someone else: %v", err)
 	}
-	if conn, err := w.Accept(); err != nil {
-		t.Error(err)
-	} else if data, _ := io.ReadAll(conn); len(data) > 0 {
+	if data := <-got; data != "" {
 		t.Errorf("someone else got %q", data)
 	}
 
+	got = w.received()
 	start := time.Now()
 	if err := passRequest(name, own, service, own, short); err == nil || time.Since(start) < short/2 {
 		t.Errorf("no request: %v after %s", err, time.Since(start))
 	}
-	w.Accept() // the one that has given up
+	<-got
 
 	done := w.helper(service, own)
 	conn, err := w.Accept()

@@ -28,7 +28,8 @@ type pipeAddr string
 func (pipeAddr) Network() string  { return "pipe" }
 func (a pipeAddr) String() string { return string(a) }
 
-// pipeConn is one end of a named pipe.
+// pipeConn is one end of a named pipe. The race detector reports reading and writing at the same
+// time, because os.File counts an offset then. Windows ignores the offset of a pipe.
 type pipeConn struct{ *os.File }
 
 func newPipeConn(pipe windows.Handle, name string) *pipeConn {
