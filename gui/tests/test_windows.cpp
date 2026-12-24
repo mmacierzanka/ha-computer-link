@@ -7,6 +7,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QMessageBox>
 #include <QProcess>
 #include <QScopeGuard>
