@@ -32,8 +32,6 @@ const (
 )
 
 var (
-	machineIDPath = "/etc/machine-id"
-
 	codePattern       = regexp.MustCompile(`^[0-9]{8}$`)
 	errorCodePattern  = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 	devicePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`)
@@ -61,13 +59,9 @@ func (p *problem) slow() bool {
 
 // agentID identifies this computer without revealing its machine ID.
 func agentID() (string, error) {
-	data, err := os.ReadFile(machineIDPath)
+	id, err := machineID()
 	if err != nil {
 		return "", err
-	}
-	id, err := hex.DecodeString(strings.TrimSpace(string(data)))
-	if err != nil || len(id) != 16 {
-		return "", fmt.Errorf("%s doesn't contain a machine ID", machineIDPath)
 	}
 	mac := hmac.New(sha256.New, id)
 	mac.Write([]byte("ha-computer-link"))

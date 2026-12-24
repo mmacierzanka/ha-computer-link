@@ -51,7 +51,7 @@ type notification struct {
 
 	tag *string
 	// Guarded by d.mu.
-	users     []uint32 // who got it
+	users     []string // who got it
 	answering bool     // an answer is being sent
 }
 
@@ -61,9 +61,9 @@ type event struct {
 	written chan<- struct{} // buffered, nil when nobody waits for it
 }
 
-// stream is a program that shows notifications to uid.
+// stream is a program that shows notifications to user.
 type stream struct {
-	uid    uint32
+	user   string
 	events chan event // closed when the program doesn't keep up
 }
 
@@ -190,10 +190,10 @@ func (s *session) publishNotification(n *notification, screens []screen, screens
 	if screensErr != nil {
 		return nil, screensErr
 	}
-	var active []uint32
+	var active []string
 	for _, s := range screens {
 		if s.active {
-			active = append(active, s.uid)
+			active = append(active, s.user)
 		}
 	}
 	if len(active) == 0 {
@@ -223,14 +223,14 @@ func (s *session) clearNotification(tag string) error {
 }
 
 // publish returns the user of every stream that took the event. d.mu must be held.
-func (d *daemon) publish(users []uint32, e event) (reached []uint32) {
+func (d *daemon) publish(users []string, e event) (reached []string) {
 	for s := range d.streams {
-		if !slices.Contains(users, s.uid) {
+		if !slices.Contains(users, s.user) {
 			continue
 		}
 		select {
 		case s.events <- e:
-			reached = append(reached, s.uid)
+			reached = append(reached, s.user)
 		default:
 			delete(d.streams, s)
 			close(s.events)
@@ -255,10 +255,10 @@ func (d *daemon) forgetTag(tag string) {
 }
 
 // answer sends a click on a button to Home Assistant. Each notification can be answered once.
-func (d *daemon) answer(uid uint32, id, action string) error {
+func (d *daemon) answer(user string, id, action string) error {
 	d.mu.Lock()
 	i := slices.IndexFunc(d.notifications, func(n *notification) bool {
-		return n.ID == id && !n.answering && slices.Contains(n.users, uid) &&
+		return n.ID == id && !n.answering && slices.Contains(n.users, user) &&
 			slices.ContainsFunc(n.Buttons, func(b button) bool { return b.Action == action })
 	})
 	if i < 0 {
@@ -295,19 +295,19 @@ func (d *daemon) answer(uid uint32, id, action string) error {
 	return nil
 }
 
-func (d *daemon) openStream(uid uint32) (*stream, error) {
+func (d *daemon) openStream(user string) (*stream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	open := 0
 	for s := range d.streams {
-		if s.uid == uid {
+		if s.user == user {
 			open++
 		}
 	}
 	if open >= maxStreams {
 		return nil, errManyStreams
 	}
-	s := &stream{uid, make(chan event, maxWaitingEvents)}
+	s := &stream{user, make(chan event, maxWaitingEvents)}
 	d.streams[s] = struct{}{}
 	return s, nil
 }
@@ -319,11 +319,11 @@ func (d *daemon) closeStream(s *stream) {
 }
 
 func (d *daemon) getNotifications(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	uid, err := peerUID(r)
+	user, err := peerUser(callerConn(r))
 	if err != nil {
 		return err
 	}
-	s, err := d.openStream(uid)
+	s, err := d.openStream(user)
 	if err != nil {
 		return err
 	}
@@ -354,7 +354,7 @@ func (d *daemon) getNotifications(w http.ResponseWriter, r *http.Request, _ []by
 }
 
 func (d *daemon) postNotificationAction(w http.ResponseWriter, r *http.Request, body []byte) error {
-	uid, err := peerUID(r)
+	user, err := peerUser(callerConn(r))
 	if err != nil {
 		return err
 	}
@@ -365,7 +365,7 @@ func (d *daemon) postNotificationAction(w http.ResponseWriter, r *http.Request, 
 	if err := decodeStrict(body, &request); err != nil {
 		return fail(http.StatusBadRequest, "invalid_request", err.Error())
 	}
-	if err := d.answer(uid, request.ID, request.Action); err != nil {
+	if err := d.answer(user, request.ID, request.Action); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

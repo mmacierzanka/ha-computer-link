@@ -10,9 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -26,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -41,7 +38,7 @@ const (
 	patience     = 10 * time.Second
 )
 
-// systemCA signs what the tests need. TestMain makes it the CA list of the system.
+// systemCA signs what the tests need. setUp makes it the CA list of the system.
 var systemCA authority
 
 type authority struct {
@@ -82,13 +79,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	machineIDPath = filepath.Join(dir, "machine-id")
-	os.WriteFile(machineIDPath, []byte("000102030405060708090a0b0c0d0e0f\n"), 0o600)
 	systemCA = newAuthority()
-	bundle := filepath.Join(dir, "ca.pem")
-	os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: systemCA.cert.Raw}), 0o600)
-	os.Setenv("SSL_CERT_FILE", bundle)
-	os.Setenv("SSL_CERT_DIR", dir)
+	setUp(dir)
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -447,17 +439,7 @@ func TestNetworkProblems(t *testing.T) {
 	hour := time.Now().Add(time.Hour)
 	plain := httptest.NewServer(http.NotFoundHandler())
 	defer plain.Close()
-	// Bound but not listening, so that no other program gets the port.
-	bound, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer syscall.Close(bound)
-	if err := syscall.Bind(bound, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
-		t.Fatal(err)
-	}
-	name, _ := syscall.Getsockname(bound)
-	unused := fmt.Sprintf("http://127.0.0.1:%d", name.(*syscall.SockaddrInet4).Port)
+	unused := "http://" + unusedAddress(t)
 	silent := raw(func(conn net.Conn) { io.Copy(io.Discard, conn) })
 	garbage := raw(func(conn net.Conn) {
 		conn.Read(make([]byte, 1))
@@ -698,7 +680,7 @@ func connectForUnlock(t *testing.T, ha *homeAssistant) (*fixture, *haConnection)
 	t.Helper()
 	f := pairedFixture(t, ha)
 	f.config.AllowUnlock = true
-	f.users(screen{id: "1", uid: 1, active: true, locked: true})
+	f.users(screen{id: "1", user: "1", active: true, locked: true})
 	f.start()
 	return f, f.greet(ha)
 }
@@ -723,7 +705,7 @@ func TestCanUnlock(t *testing.T) {
 		want bool
 	}{{newHomeAssistant(t), false}, {newSecureHomeAssistant(t), true}} {
 		f := pairedFixture(t, tc.ha)
-		f.users(screen{id: "1", uid: 1, active: true, locked: true})
+		f.users(screen{id: "1", user: "1", active: true, locked: true})
 		f.start()
 		c := tc.ha.connection()
 		if s := c.receive("status"); s["can_unlock"] != false {
@@ -751,44 +733,44 @@ func TestCanUnlock(t *testing.T) {
 
 func TestUnlock(t *testing.T) {
 	f, c := connectForUnlock(t, newSecureHomeAssistant(t))
-	first, second, other := f.program(1), f.program(2), f.program(99)
+	first, second, other := f.program("1"), f.program("2"), f.program("99")
 	told := func(p *program) {
 		t.Helper()
 		select {
 		case got := <-p.events:
 			if got != "unlocked " {
-				t.Errorf("user %d got %q", p.stream.uid, got)
+				t.Errorf("user %s got %q", p.stream.user, got)
 			}
 		case <-time.After(patience):
-			t.Errorf("user %d wasn't told", p.stream.uid)
+			t.Errorf("user %s wasn't told", p.stream.user)
 		}
 	}
-	at := func(uid uint32, locked bool) screen {
-		return screen{id: fmt.Sprint(uid), uid: uid, active: true, locked: locked}
+	at := func(user string, locked bool) screen {
+		return screen{id: user, user: user, active: true, locked: locked}
 	}
-	background := screen{id: "3", uid: 99, locked: true}
+	background := screen{id: "3", user: "99", locked: true}
 	sessions := func(screens ...screen) {
 		f.system.set(func() { f.system.sessions, f.system.unlockCalls = screens, nil })
 		f.notify()
 	}
 
 	// Two seats, whose desktops confirm it one after the other.
-	sessions(at(1, true), at(2, true), background)
+	sessions(at("1", true), at("2", true), background)
 	c.receive("status")
 	c.send(unlockCommand)
 	f.waitUnlockCalls("1", "2")
-	f.system.set(func() { f.system.sessions = []screen{at(1, false), at(2, true), background} })
+	f.system.set(func() { f.system.sessions = []screen{at("1", false), at("2", true), background} })
 	f.notify()
 	c.receive("status")
 	told(first)
 	second.expectNothing()
-	f.system.set(func() { f.system.sessions = []screen{at(1, false), at(2, false), background} })
+	f.system.set(func() { f.system.sessions = []screen{at("1", false), at("2", false), background} })
 	f.notify()
 	c.result(1, nil)
 	told(second)
 
 	// Nothing to do, although another session is locked.
-	sessions(at(1, false), background)
+	sessions(at("1", false), background)
 	c.send(unlockCommand)
 	c.result(1, nil)
 
@@ -801,7 +783,7 @@ func TestUnlock(t *testing.T) {
 
 	// The desktop doesn't react.
 	f.timing.lock = 50 * time.Millisecond
-	sessions(at(1, true), background)
+	sessions(at("1", true), background)
 	c.send(unlockCommand)
 	c.result(1, "unlock_unconfirmed")
 	f.waitUnlockCalls("1")
@@ -815,7 +797,7 @@ func TestUnlock(t *testing.T) {
 	c.result(1, "no_session")
 
 	f.dryRun = true
-	sessions(at(1, true), background)
+	sessions(at("1", true), background)
 	c.send(unlockCommand)
 	c.result(1, nil)
 	f.waitUnlockCalls()
@@ -825,11 +807,11 @@ func TestUnlock(t *testing.T) {
 
 func TestUserIsToldWithoutConnection(t *testing.T) {
 	f, c := connectForUnlock(t, newSecureHomeAssistant(t))
-	p := f.program(1)
+	p := f.program("1")
 	c.send(unlockCommand)
 	f.waitUnlockCalls("1")
 	f.prepareForShutdown("shutdown") // closes the connection and waits for the command to end
-	f.users(user(1))
+	f.users(user("1"))
 	f.notify()
 	select {
 	case <-p.events:
@@ -842,7 +824,7 @@ func TestNoLateUnlock(t *testing.T) {
 	ha := newSecureHomeAssistant(t)
 	f := pairedFixture(t, ha)
 	f.config.AllowUnlock = true
-	f.users(screen{id: "1", uid: 1, active: true, locked: true})
+	f.users(screen{id: "1", user: "1", active: true, locked: true})
 	var asleep atomic.Int64
 	f.clocks = func() (time.Duration, time.Duration) {
 		boot, monotonic := clocks()
@@ -1223,9 +1205,7 @@ func TestPairing(t *testing.T) {
 	if err != nil || *saved.HomeAssistant != (pairing{ha.address(), testKey, f.agentID}) {
 		t.Errorf("saved %v, %v", saved.HomeAssistant, err)
 	}
-	if info, _ := os.Stat(f.configPath); info.Mode() != 0o600 {
-		t.Errorf("mode %s", info.Mode())
-	}
+	checkPrivate(t, f.configPath)
 	_, answer := f.local("GET", "/v1/status", "")
 	text, _ := json.Marshal(answer)
 	if answer["home_assistant"].(map[string]any)["state"] != "connected" || bytes.Contains(text, []byte(testKey)) {

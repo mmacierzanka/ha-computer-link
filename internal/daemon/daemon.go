@@ -5,13 +5,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"log"
-	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,7 +15,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/godbus/dbus/v5"
 )
 
 type Options struct {
@@ -51,7 +46,7 @@ func (l lock) release() { <-l }
 type daemon struct {
 	version    string
 	configPath string
-	ownUID     uint32
+	ownUser    string
 	agentID    string
 	os         string
 	dryRun     bool
@@ -85,7 +80,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 	d := &daemon{
 		version:    opts.Version,
 		configPath: filepath.Join(opts.StateDir, "config.json"),
-		ownUID:     uint32(os.Getuid()),
+		ownUser:    ownUser(),
 		os:         osName(),
 		dryRun:     opts.DryRun,
 		system:     sys,
@@ -114,19 +109,10 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 	return d, nil
 }
 
-// Run keeps the connection to Home Assistant and serves the local API until ctx is done.
-// A pending shutdown survives, logind owns it.
-func Run(ctx context.Context, opts Options) error {
-	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
-		return err
-	}
-	conn, err := dbus.ConnectSystemBus()
-	if err != nil {
-		return fmt.Errorf("system bus: %w", err)
-	}
-	defer conn.Close()
-	bus := &systemBus{conn: conn, dryRun: opts.DryRun}
-	d, err := newDaemon(opts, bus)
+// serve is the part of Run that all systems share. watch tells the daemon what happens in sys
+// and returns only when it can't go on.
+func serve(ctx context.Context, opts Options, sys system, watch func(*daemon) error) error {
+	d, err := newDaemon(opts, sys)
 	if err != nil {
 		return err
 	}
@@ -149,7 +135,7 @@ func Run(ctx context.Context, opts Options) error {
 	log.Printf("ha-computer-linkd %s started, socket %s, dry run: %t", d.version, opts.Socket, opts.DryRun)
 	d.relink("", 0, func() error { return nil })
 	defer d.stop()
-	go func() { failed <- bus.watch(d) }()
+	go func() { failed <- watch(d) }()
 
 	select {
 	case <-ctx.Done():
@@ -157,28 +143,6 @@ func Run(ctx context.Context, opts Options) error {
 	case err := <-failed:
 		return err
 	}
-}
-
-func listenLocal(path string) (net.Listener, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
-	}
-	if info, err := os.Lstat(path); err == nil && info.Mode().Type() == fs.ModeSocket {
-		if conn, err := net.Dial("unix", path); err == nil {
-			conn.Close()
-			return nil, fmt.Errorf("another instance is listening on %s", path)
-		}
-		os.Remove(path)
-	}
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(path, 0o666); err != nil {
-		l.Close()
-		return nil, err
-	}
-	return l, nil
 }
 
 // stop closes the connection for good.
@@ -552,10 +516,10 @@ func (d *daemon) unlockScreens(ctx context.Context, check func() error) error {
 			continue
 		}
 		if d.dryRun {
-			log.Printf("dry run: session %s of user %d would be unlocked now", s.id, s.uid)
+			log.Printf("dry run: session %s of user %s would be unlocked now", s.id, s.user)
 			continue
 		}
-		log.Printf("unlocking session %s of user %d for Home Assistant", s.id, s.uid)
+		log.Printf("unlocking session %s of user %s for Home Assistant", s.id, s.user)
 		if failure := d.system.unlockScreen(ctx, s.id); failure != nil {
 			err = errors.Join(err, failure)
 		} else {
@@ -598,10 +562,10 @@ func (d *daemon) confirmUnlocked(ctx context.Context, asked []screen, changed <-
 			if screens[i].locked {
 				return false
 			}
-			log.Printf("session %s of user %d unlocked by Home Assistant", s.id, s.uid)
+			log.Printf("session %s of user %s unlocked by Home Assistant", s.id, s.user)
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			d.publish([]uint32{s.uid}, newEvent("unlocked", struct{}{}))
+			d.publish([]string{s.user}, newEvent("unlocked", struct{}{}))
 			return true
 		})
 	}

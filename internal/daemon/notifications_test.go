@@ -31,11 +31,11 @@ func notify(id int, changes string) string {
 	return fmt.Sprintf(`{"type": "command", "id": %d, "action": "notify", "notification": {%s}}`, id, fields)
 }
 
-func user(uid uint32) screen { return screen{id: fmt.Sprint(uid), uid: uid, active: true} }
+func user(id string) screen { return screen{id: id, user: id, active: true} }
 
 // users changes who uses the computer. Another user in the background keeps the status the same.
 func (f *fixture) users(screens ...screen) {
-	f.system.set(func() { f.system.sessions = append(screens, screen{id: "background", uid: 99}) })
+	f.system.set(func() { f.system.sessions = append(screens, screen{id: "background", user: "99"}) })
 }
 
 func connectUsed(t *testing.T, ha *homeAssistant) (*fixture, *haConnection) {
@@ -53,9 +53,9 @@ type program struct {
 	events chan string // kind and ID
 }
 
-func (f *fixture) program(uid uint32) *program {
+func (f *fixture) program(user string) *program {
 	f.t.Helper()
-	s, err := f.openStream(uid)
+	s, err := f.openStream(user)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -80,10 +80,10 @@ func (p *program) expect(kind string, id int) {
 	select {
 	case got := <-p.events:
 		if got != want {
-			p.t.Errorf("user %d got %q, want %q", p.stream.uid, got, want)
+			p.t.Errorf("user %s got %q, want %q", p.stream.user, got, want)
 		}
 	case <-time.After(patience):
-		p.t.Fatalf("user %d didn't get %q", p.stream.uid, want)
+		p.t.Fatalf("user %s didn't get %q", p.stream.user, want)
 	}
 }
 
@@ -91,7 +91,7 @@ func (p *program) expectNothing() {
 	p.t.Helper()
 	time.Sleep(20 * time.Millisecond)
 	if len(p.events) > 0 {
-		p.t.Errorf("user %d got %q", p.stream.uid, <-p.events)
+		p.t.Errorf("user %s got %q", p.stream.user, <-p.events)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestNotification(t *testing.T) {
 	defer log.SetOutput(os.Stderr)
 	ha := newHomeAssistant(t)
 	f, c := connectUsed(t, ha)
-	f.users(user(uint32(os.Getuid())))
+	f.users(user(ownUser()))
 	client := f.localClient()
 	resp, err := client.Get("http://localhost/v1/notifications")
 	if err != nil {
@@ -180,12 +180,12 @@ func TestWhoGetsNotification(t *testing.T) {
 		t.Helper()
 		return c.result(id, "not_shown")["error"].(map[string]any)["message"].(string)
 	}
-	one, background := f.program(1), f.program(99)
+	one, background := f.program("1"), f.program("99")
 	c.send(notify(1, ""))
 	if got := message(1); got != errNobody.Message {
 		t.Error(got)
 	}
-	f.users(user(2))
+	f.users(user("2"))
 	c.send(notify(2, ""))
 	if got := message(2); got != errNoProgram.Message {
 		t.Error(got)
@@ -193,8 +193,8 @@ func TestWhoGetsNotification(t *testing.T) {
 	background.expectNothing()
 
 	// Two seats, and two programs of one user.
-	f.users(user(1), user(2))
-	again, two := f.program(1), f.program(2)
+	f.users(user("1"), user("2"))
+	again, two := f.program("1"), f.program("2")
 	c.send(notify(3, ""))
 	c.result(3, nil)
 	for _, p := range []*program{one, again, two} {
@@ -202,11 +202,11 @@ func TestWhoGetsNotification(t *testing.T) {
 	}
 	background.expectNothing()
 
-	if err := f.answer(99, notificationID(3), "OPEN"); err != errUnknown {
+	if err := f.answer("99", notificationID(3), "OPEN"); err != errUnknown {
 		t.Errorf("another user answered: %v", err)
 	}
-	f.users(user(3)) // whoever got it can still answer
-	if err := f.answer(2, notificationID(3), "OPEN"); err != nil {
+	f.users(user("3")) // whoever got it can still answer
+	if err := f.answer("2", notificationID(3), "OPEN"); err != nil {
 		t.Error(err)
 	}
 	c.expectAnswer(3, "OPEN")
@@ -214,7 +214,7 @@ func TestWhoGetsNotification(t *testing.T) {
 		p.expect("clear", 3)
 	}
 	background.expectNothing()
-	if err := f.answer(1, notificationID(3), "OPEN"); err != errUnknown {
+	if err := f.answer("1", notificationID(3), "OPEN"); err != errUnknown {
 		t.Errorf("a second answer: %v", err)
 	}
 }
@@ -223,16 +223,16 @@ func TestProgramThatDoesNotRead(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f := pairedFixture(t, ha)
 	f.timing.show = 50 * time.Millisecond
-	f.users(user(1))
+	f.users(user("1"))
 	f.start()
 	c := f.greet(ha)
-	stuck, err := f.openStream(1)
+	stuck, err := f.openStream("1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.send(notify(1, ""))
 	c.result(1, "not_shown")
-	if err := f.answer(1, notificationID(1), "OPEN"); err != errUnknown {
+	if err := f.answer("1", notificationID(1), "OPEN"); err != errUnknown {
 		t.Error(err)
 	}
 	if first, second := <-stuck.events, <-stuck.events; !strings.HasPrefix(first.text, "event: notification\n") || !strings.HasPrefix(second.text, "event: clear\n") {
@@ -241,7 +241,7 @@ func TestProgramThatDoesNotRead(t *testing.T) {
 
 	f.mu.Lock()
 	for range maxWaitingEvents + 1 {
-		f.publish([]uint32{1}, event{})
+		f.publish([]string{"1"}, event{})
 	}
 	open := len(f.streams)
 	f.mu.Unlock()
@@ -256,26 +256,26 @@ func TestStreamLimit(t *testing.T) {
 	var last *stream
 	for range maxStreams {
 		var err error
-		if last, err = f.openStream(1); err != nil {
+		if last, err = f.openStream("1"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.openStream(1); err != errManyStreams {
+	if _, err := f.openStream("1"); err != errManyStreams {
 		t.Errorf("too many: %v", err)
 	}
-	if _, err := f.openStream(2); err != nil {
+	if _, err := f.openStream("2"); err != nil {
 		t.Errorf("another user: %v", err)
 	}
 	f.closeStream(last)
-	if _, err := f.openStream(1); err != nil {
+	if _, err := f.openStream("1"); err != nil {
 		t.Errorf("after closing one: %v", err)
 	}
 }
 
 func TestNotificationTags(t *testing.T) {
 	f, c := connectUsed(t, newHomeAssistant(t))
-	one, two := f.program(1), f.program(2)
-	f.users(user(1))
+	one, two := f.program("1"), f.program("2")
+	f.users(user("1"))
 	c.send(notify(1, `"tag": "a"`))
 	c.send(notify(2, `"tag": "b"`))
 	c.result(1, nil)
@@ -287,7 +287,7 @@ func TestNotificationTags(t *testing.T) {
 	one.expect("clear", 1)
 	one.expect("notification", 3)
 
-	f.users(user(2)) // the other user's notification is replaced too
+	f.users(user("2")) // the other user's notification is replaced too
 	c.send(notify(4, `"tag": "a"`))
 	c.result(4, nil)
 	one.expect("clear", 3)
@@ -320,10 +320,10 @@ func TestAnswerWithoutConnection(t *testing.T) {
 		boot, monotonic := clocks()
 		return boot + slept, monotonic
 	}
-	f.users(user(1))
+	f.users(user("1"))
 	f.start()
 	c := f.greet(ha)
-	p := f.program(1)
+	p := f.program("1")
 	c.send(notify(1, ""))
 	c.result(1, nil)
 	p.expect("notification", 1)
@@ -331,20 +331,20 @@ func TestAnswerWithoutConnection(t *testing.T) {
 	mu.Lock()
 	slept = 2 * time.Second
 	mu.Unlock()
-	if err := f.answer(1, notificationID(1), "OPEN"); err != errNotSent {
+	if err := f.answer("1", notificationID(1), "OPEN"); err != errNotSent {
 		t.Errorf("after sleep: %v", err)
 	}
 	c.waitClosed(-1)
 	c = f.greet(ha)
 	f.prepareForSleep(true)
 	c.receive("bye")
-	if err := f.answer(1, notificationID(1), "OPEN"); err != errNotSent {
+	if err := f.answer("1", notificationID(1), "OPEN"); err != errNotSent {
 		t.Errorf("without a connection: %v", err)
 	}
 	p.expectNothing()
 	f.prepareForSleep(false)
 	c = f.greet(ha)
-	if err := f.answer(1, notificationID(1), "OPEN"); err != nil {
+	if err := f.answer("1", notificationID(1), "OPEN"); err != nil {
 		t.Errorf("connected again: %v", err)
 	}
 	c.expectAnswer(1, "OPEN")
@@ -354,8 +354,8 @@ func TestAnswerWithoutConnection(t *testing.T) {
 func TestNewPairingForgetsNotifications(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f, c := connectUsed(t, ha)
-	f.users(user(1))
-	p := f.program(1)
+	f.users(user("1"))
+	p := f.program("1")
 	for i, change := range []func() (int, any){
 		func() (int, any) { return f.pair(ha.address(), testCode) },
 		func() (int, any) { status, _ := f.local("DELETE", "/v1/pairing", ""); return status, nil },
@@ -373,7 +373,7 @@ func TestNewPairingForgetsNotifications(t *testing.T) {
 			old.waitClosed(websocket.StatusNormalClosure)
 			c = f.greet(ha)
 		}
-		if err := f.answer(1, notificationID(id), "OPEN"); err != errUnknown {
+		if err := f.answer("1", notificationID(id), "OPEN"); err != errUnknown {
 			t.Error(err)
 		}
 	}
@@ -386,17 +386,17 @@ func TestNewPairingForgetsNotifications(t *testing.T) {
 
 func TestLastNotificationsAreRemembered(t *testing.T) {
 	f, c := connectUsed(t, newHomeAssistant(t))
-	f.users(user(1))
-	p := f.program(1)
+	f.users(user("1"))
+	p := f.program("1")
 	for id := 1; id <= maxNotifications+1; id++ {
 		c.send(notify(id, ""))
 		c.result(id, nil)
 		p.expect("notification", id)
 	}
-	if err := f.answer(1, notificationID(1), "OPEN"); err != errUnknown {
+	if err := f.answer("1", notificationID(1), "OPEN"); err != errUnknown {
 		t.Errorf("the oldest: %v", err)
 	}
-	if err := f.answer(1, notificationID(2), "OPEN"); err != nil {
+	if err := f.answer("1", notificationID(2), "OPEN"); err != nil {
 		t.Errorf("the second: %v", err)
 	}
 	p.expect("clear", 2)
@@ -408,13 +408,13 @@ func TestLastNotificationsAreRemembered(t *testing.T) {
 
 func TestNotificationsDoNotWait(t *testing.T) {
 	f, c := connectUsed(t, newHomeAssistant(t))
-	p := f.program(1)
-	f.users(user(1))
+	p := f.program("1")
+	f.users(user("1"))
 	c.send(`{"type": "command", "id": 1, "action": "lock"}`)
 	c.send(notify(2, ""))
 	c.result(2, nil)
 	p.expect("notification", 2)
-	f.system.set(func() { f.system.sessions = []screen{{id: "1", uid: 1, active: true, locked: true}} })
+	f.system.set(func() { f.system.sessions = []screen{{id: "1", user: "1", active: true, locked: true}} })
 	f.notify()
 	c.receive("status")
 	c.result(1, nil)
@@ -431,7 +431,7 @@ func TestNotificationsDoNotWait(t *testing.T) {
 	c.receive("status")
 	c.result(3, nil)
 	f.closeStream(p.stream)
-	if _, err := f.openStream(1); err != nil {
+	if _, err := f.openStream("1"); err != nil {
 		t.Fatal(err)
 	}
 	c.send(notify(5, ""))
@@ -528,9 +528,9 @@ func TestUrgency(t *testing.T) {
 func TestNotificationsAreNotReadByOthers(t *testing.T) {
 	requireNonRoot(t)
 	f, c := connectUsed(t, newHomeAssistant(t))
-	own := uint32(os.Getuid())
-	f.users(user(own + 1))
-	other := f.program(own + 1)
+	own := ownUser()
+	f.users(user("another"))
+	other := f.program("another")
 	client := f.localClient()
 	resp, err := client.Get("http://localhost/v1/notifications")
 	if err != nil {

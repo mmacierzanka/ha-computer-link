@@ -1,11 +1,6 @@
 package daemon
 
-import (
-	"net"
-	"os"
-	"path/filepath"
-	"strings"
-)
+import "net"
 
 type networkInfo struct {
 	Interface string `json:"interface"`
@@ -21,24 +16,8 @@ func describeInterface(name string) *networkInfo {
 	if err != nil || len(iface.HardwareAddr) != 6 {
 		return nil
 	}
-	info := &networkInfo{Interface: name, MAC: iface.HardwareAddr.String(), Type: "other", WakeOnLAN: "unknown"}
-	sys := filepath.Join("/sys/class/net", name)
-	hardwareType, _ := os.ReadFile(filepath.Join(sys, "type"))
-	if exists(filepath.Join(sys, "phy80211")) || exists(filepath.Join(sys, "wireless")) {
-		info.Type = "wifi"
-	} else if strings.TrimSpace(string(hardwareType)) == "1" && exists(filepath.Join(sys, "device")) {
-		info.Type = "ethernet" // ARPHRD_ETHER backed by a device, so not a bridge or a tunnel
-	}
-	wakeup, _ := os.ReadFile(filepath.Join(sys, "device/power/wakeup"))
-	if state := strings.TrimSpace(string(wakeup)); state == "enabled" || state == "disabled" {
-		info.WakeOnLAN = state
-	}
-	return info
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+	kind, wakeOnLAN := interfaceDetails(name)
+	return &networkInfo{Interface: name, MAC: iface.HardwareAddr.String(), Type: kind, WakeOnLAN: wakeOnLAN}
 }
 
 // interfaceOf returns the name of the interface that owns a local address, or "".
