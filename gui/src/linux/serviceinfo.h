@@ -4,6 +4,9 @@
 
 // Properties of ha-computer-linkd.service as systemd reports them. All empty when systemd can't be asked.
 struct ServiceInfo {
+    static constexpr bool HoldsCountdown = false; // systemd-logind does
+    static constexpr bool CanUnlock = true;
+
     QString loadState;
     QString activeState;
     QString subState;

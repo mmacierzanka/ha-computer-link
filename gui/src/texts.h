@@ -49,4 +49,5 @@ public:
 private:
     static QString failure(const ServiceInfo &info);
     static QString keyUsedTwice();
+    static QString untrustedCertificate();
 };

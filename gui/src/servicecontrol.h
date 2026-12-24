@@ -1,6 +1,7 @@
 #pragma once
 
-// Each platform has its own, with at least inUse() and stopped(). Only Texts::service() may look at the rest.
+// Each platform has its own, with at least inUse(), stopped(), HoldsCountdown (whether a pending shutdown ends with the
+// service) and CanUnlock (whether it can unlock the screen). Only Texts::service() may look at the rest.
 #include "serviceinfo.h"
 
 #include <QObject>

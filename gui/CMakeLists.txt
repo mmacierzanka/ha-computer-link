@@ -12,6 +12,9 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
+if(WIN32)
+    set(CMAKE_INSTALL_BINDIR ".") # the service's program lies next to this one
+endif()
 include(GNUInstallDirs)
 include(CTest)
 
@@ -31,6 +34,7 @@ add_compile_definitions(
 
 add_library(core OBJECT
     src/agentclient.cpp src/agentclient.h
+    src/agentnetwork.h
     src/desktopnotification.h
     src/links.h
     src/messagearea.cpp src/messagearea.h
@@ -57,6 +61,7 @@ if(LINUX)
     find_package(KF6Notifications 6.0 REQUIRED)
     find_package(KF6StatusNotifierItem 6.0 REQUIRED)
     target_sources(core PRIVATE
+        src/linux/agentnetwork.cpp
         src/linux/desktop.h
         src/linux/desktopnotification.cpp
         src/linux/notificationtext.cpp src/linux/notificationtext.h
@@ -80,6 +85,45 @@ if(LINUX)
         data/${APP_ID}-offline-symbolic.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
     install(FILES data/ha-computer-link.notifyrc DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6)
+endif()
+
+if(WIN32)
+    target_sources(core PRIVATE
+        src/windows/adminrequest.cpp src/windows/adminrequest.h
+        src/windows/agentnetwork.cpp
+        src/windows/desktopnotification.cpp
+        src/windows/elevation.cpp src/windows/elevation.h
+        src/windows/security.cpp src/windows/security.h
+        src/windows/servicecontrol.cpp
+        src/windows/serviceinfo.h
+        src/windows/singleinstance.cpp
+        src/windows/texts.cpp
+        src/windows/toast.cpp src/windows/toast.h
+        src/windows/trayicon.cpp
+    )
+    target_include_directories(core PUBLIC src/windows)
+    target_link_libraries(core PUBLIC advapi32 ole32 shell32 runtimeobject windowsapp)
+    target_compile_definitions(core PUBLIC
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        [[DEFAULT_SOCKET="\\\\.\\pipe\\ProtectedPrefix\\Administrators\\ha-computer-link"]]
+    )
+    target_compile_options(core PUBLIC /W4 /utf-8)
+
+    enable_language(RC)
+    target_sources(ha-computer-link-tray PRIVATE src/windows/app.rc)
+    set_target_properties(ha-computer-link-tray PROPERTIES WIN32_EXECUTABLE ON)
+
+    # A directory that can be started as it is, with the libraries of Qt and Visual C++.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
+    include(InstallRequiredSystemLibraries)
+    qt_generate_deploy_app_script(TARGET ha-computer-link-tray OUTPUT_SCRIPT deploy_script
+        NO_TRANSLATIONS
+        DEPLOY_TOOL_OPTIONS --svg --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler
+    )
+    install(SCRIPT ${deploy_script})
+    # The installer registers it as the icon of the notifications.
+    install(FILES data/${APP_ID}.png DESTINATION .)
 endif()
 
 if(BUILD_TESTING)

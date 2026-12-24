@@ -26,3 +26,97 @@ jobs:
       - run: cmake --build build/gui --parallel
       - run: ctest --test-dir build/gui --output-on-failure
       - run: desktop-file-validate gui/data/*.desktop
+
+  windows:
+    name: Build and test (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Download Qt
+        run: |
+          mkdir "$RUNNER_TEMP/qt" && cd "$RUNNER_TEMP/qt"
+          # The checksums are the ones published next to the files.
+          while read -r sum module; do
+            file=6.12.1-0-202611180427$module-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z
+            curl -fsSL --retry 3 -o "$file" "$QT_URL/$file"
+            echo "$sum  $file" | sha256sum -c
+            7z x -y -bd "$file" > /dev/null
+            rm "$file"
+          done <<'EOF'
+          7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e qtbase
+          a45551f4e5876ad1b2cd8d969967f78f5040f3c31cf9991892a3da130b8ee739 qtsvg
+          EOF
+          cygpath -w "$PWD/bin" >> "$GITHUB_PATH"
+          echo "CMAKE_PREFIX_PATH=$(cygpath -m "$PWD")" >> "$GITHUB_ENV"
+        env:
+          QT_URL: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64
+      - run: cmake -S gui -B build/gui -A x64 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake --build build/gui --config Release --parallel
+      - run: go build -o build/daemon/ha-computer-linkd.exe ./cmd/ha-computer-linkd
+        env:
+          CGO_ENABLED: 0
+      # They start programs as administrator, which asks the user on a real computer.
+      - run: ctest --test-dir build/gui -C Release --output-on-failure
+        env:
+          QT_FORCE_STDERR_LOGGING: 1 # otherwise the messages go only to a debugger
+          HA_COMPUTER_LINK_SYSTEM_TESTS: 1
+          HA_COMPUTER_LINK_DAEMON: ${{ github.workspace }}/build/daemon/ha-computer-linkd.exe
+      - run: cmake --install build/gui --config Release --prefix build/ha-computer-link
+      # The license texts and copyright notices of Qt and of what it contains, at the commit of its version.
+      - uses: actions/checkout@v7
+        with:
+          repository: qt/qtbase
+          ref: 5af1a37e31a869cd6eb8a73d82e2c71a450e6634 # v6.12.1
+          path: build/qtbase
+          sparse-checkout-cone-mode: false
+          sparse-checkout: &licenses |
+            /LICENSES/
+            /src/**/LICENSE*
+            /src/**/COPYING*
+            /src/**/COPYRIGHT*
+            /src/**/qt_attribution.json
+      - uses: actions/checkout@v7
+        with:
+          repository: qt/qtsvg
+          ref: ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00 # v6.12.1
+          path: build/qtsvg
+          sparse-checkout-cone-mode: false
+          sparse-checkout: *licenses
+      - name: Add the licenses
+        run: |
+          cd build
+          rm -rf qtbase/.git qtsvg/.git
+          mkdir ha-computer-link/licenses
+          cp ../LICENSE ha-computer-link/licenses/ha-computer-link.txt
+          mv qtbase qtsvg ha-computer-link/licenses/
+          cat > ha-computer-link/licenses/README.txt <<'EOF'
+          HA Computer Link is under the MIT license, see ha-computer-link.txt.
+
+          It uses the libraries Qt Base and Qt SVG 6.12.1, unchanged, under the GNU Lesser General Public License
+          version 3, see qtbase/LICENSES/LGPL-3.0-only.txt and GPL-3.0-only.txt there. You may replace them: they are the
+          files Qt6*.dll and the plugins. Their source is at https://download.qt.io/official_releases/qt/6.12/6.12.1/.
+          The licenses of what Qt contains are in the directories qtbase and qtsvg.
+          EOF
+      - name: Start the finished directory without the build environment
+        shell: powershell
+        run: |
+          Get-ChildItem -Recurse -File build\ha-computer-link -Exclude *.txt, *.json | Resolve-Path -Relative
+          foreach ($file in 'Qt6Svg.dll', 'vcruntime140.dll', 'plugins\imageformats\qsvg.dll', 'plugins\platforms\qwindows.dll') {
+            if (-not (Test-Path "build\ha-computer-link\$file")) { throw "$file is missing" }
+          }
+          $env:PATH = "$env:SystemRoot\System32"
+          $tray = Start-Process build\ha-computer-link\ha-computer-link-tray.exe --background -PassThru
+          $null = $tray.Handle # without it the exit code gets lost
+          if (-not $tray.WaitForExit(30000)) { $tray.Kill(); throw 'It still runs, although the service is not installed' }
+          if ($tray.ExitCode -ne 0) { throw "It ended with code $($tray.ExitCode)" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ha-computer-link-tray-windows
+          path: build/ha-computer-link
+          retention-days: 5

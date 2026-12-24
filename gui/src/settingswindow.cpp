@@ -70,7 +70,8 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
-    m_tabs->addTab(m_scrolls[Power], tr("&Power && Lock"));
+    m_tabs->addTab(m_scrolls[Power], QString());
+    updateScreenSection();
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         m_tabChoice.setRemainingTime(0);
         m_tabs->tabBar()->setFocus(); // Qt would choose the first button, which disables the service
@@ -175,6 +176,7 @@ QWidget *SettingsWindow::createScreenSection()
     auto *form = createForm(section);
     form->addRow(m_allowUnlock);
     form->addRow(m_unlockWarning);
+    m_screen = section;
     return section;
 }
 
@@ -384,6 +386,14 @@ void SettingsWindow::updateTimes()
         m_pending->setText(at.isValid() ? Texts::countdown(at, now, m_client->isRestart()) : tr("None"));
 }
 
+// Unlocking isn't offered when the service doesn't return the setting.
+void SettingsWindow::updateScreenSection()
+{
+    const bool canUnlock = m_settings.isEmpty() ? ServiceInfo::CanUnlock : m_settings.contains(u"allow_unlock");
+    m_screen->setVisible(canUnlock);
+    m_tabs->setTabText(Power, canUnlock ? tr("&Power && Lock") : tr("&Power"));
+}
+
 void SettingsWindow::updateButtons()
 {
     const bool connected = m_client->isConnected();
@@ -554,6 +564,7 @@ void SettingsWindow::loadSettings()
 void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
+    updateScreenSection();
     if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
         m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
     if (!keepEdits || old.isEmpty() || m_allowUnlock->isChecked() == old[u"allow_unlock"].toBool())

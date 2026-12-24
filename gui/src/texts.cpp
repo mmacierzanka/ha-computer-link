@@ -152,8 +152,7 @@ QString Texts::error(const QString &code, const QString &message)
         return tr("Home Assistant doesn't answer at this address. Check that it is running and that the address and the "
                   "port are right.");
     if (code == u"certificate_untrusted")
-        return tr("This computer doesn't trust the certificate of Home Assistant. Add the authority that issued it to "
-                  "the trusted ones in the system, then disable and enable the service.");
+        return untrustedCertificate();
     if (code == u"certificate_expired")
         return tr("The certificate of Home Assistant has expired or isn't valid yet. Renew it, or correct the clock of "
                   "this computer.");
@@ -173,6 +172,9 @@ QString Texts::error(const QString &code, const QString &message)
                   "the settings of the proxy.");
     if (code == u"unexpected_response")
         return tr("What answers at this address isn't Home Assistant. Check the address and the port.");
+    if (code == u"helper_failed") // not from the service, but from the GUI on Windows
+        return tr("The program that passes the request to the service as an administrator didn't start or didn't answer. "
+                  "Try again. If this doesn't go away, install HA Computer Link again.");
     if (message.isEmpty())
         return tr("Unexpected error.");
     // The text may come from the server. Labels wrap only between words, so a long one gets invisible places to wrap.
@@ -182,7 +184,7 @@ QString Texts::error(const QString &code, const QString &message)
 
 QString Texts::requestError(int status, const QJsonObject &body)
 {
-    if (status == 0)
+    if (status == 0 && body.isEmpty())
         return tr("The service didn't respond.");
     if (status == 403)
         return notAuthorized();
