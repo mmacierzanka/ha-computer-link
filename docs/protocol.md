@@ -448,6 +448,11 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 ## The agent
 
 - **WebSocket library:** `github.com/coder/websocket` v1.8.15. It is the last version that builds with Go 1.24 of Debian 13, v1.8.16 and later need Go 1.26.
+- The agent never logs the text, the links or the buttons of a notification.
+- No failure of the connection stops the service or affects the local API.
+
+### Linux
+
 - **Build with cgo.** Without it Go doesn't resolve `.local` names through Avahi, and `homeassistant.local` is the default address of Home Assistant.
 - Go reads the system's CA list once per process, so a newly added CA works after a restart of the service.
 - logind schedules `poweroff` and `reboot`. With `--dry-run` the agent uses `dry-poweroff` and `dry-reboot` instead: logind reports them in `ScheduledShutdown` like real ones, but when the countdown ends it only drops them, without `PrepareForShutdown`. So the computer never powers off or restarts because of the agent.
@@ -456,8 +461,61 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
 - Locking and unlocking need a desktop that follows the `Lock` and `Unlock` signals of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed`, `unlock` with `unlock_unconfirmed`, or `locked` stays `false`.
 - Every unlocking is logged in the journal. Once the desktop has confirmed it within the 5 seconds, the user is told with [`unlocked`](api.md#get-v1notifications), also when the connection is lost meanwhile.
-- The agent never logs the text, the links or the buttons of a notification.
-- No failure of the connection stops the service or affects the local API.
+
+### Windows
+
+Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is said here instead of logind. Names of functions and codes are those of the Windows API.
+
+**Service.** It runs as LocalSystem, starts with the computer and needs no logged-in user. Its required privileges are only `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` and `SeIncreaseQuotaPrivilege` (to start a process in the session of the user), `SeShutdownPrivilege`, and `SeImpersonatePrivilege` (to identify the callers of the local API). After a crash Windows starts it again. It logs to the Application event log.
+
+**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start.
+
+**Countdown.** Windows has no documented way to read a pending shutdown, so the agent holds the countdown itself, in memory:
+
+- `shutdown` in the status is only the agent's own power-off or restart. One scheduled elsewhere, e.g. with `shutdown /t`, isn't reported, and `cancel_shutdown` leaves it alone and succeeds.
+- Only Home Assistant and the [local API](api.md#delete-v1shutdown) cancel it. `shutdown /a` doesn't.
+- When the service crashes, the countdown is gone and the computer stays on. After a crash during the countdown to a restart Home Assistant shows `restarting` until the agent is back.
+- When the service is stopped, e.g. for an update, it drops the countdown, sends the `status` without it and then closes with `1001`. It doesn't come back after the start.
+- When the computer goes to sleep, or has slept without a signal (see **Clocks**), the countdown is dropped too. Otherwise the computer would turn off right after waking up, or after the next start with fast startup.
+- Changing the time of the computer doesn't change the length of the countdown.
+
+**At the end of the countdown** the agent calls [`InitiateShutdown`](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiateshutdownw) with a grace period of 0, `SHUTDOWN_FORCE_OTHERS`, `SHUTDOWN_FORCE_SELF`, `SHUTDOWN_GRACE_OVERRIDE`, a planned reason, and `SHUTDOWN_POWEROFF` or `SHUTDOWN_RESTART`:
+
+- Programs are closed by force and **unsaved work is lost**. `blocked` therefore never comes from Windows.
+- Without `SHUTDOWN_HYBRID` it is always a full shutdown, never fast startup.
+- `SHUTDOWN_GRACE_OVERRIDE` makes it replace a shutdown that someone has scheduled for later. Without it the call would fail with `ERROR_SHUTDOWN_IS_SCHEDULED`.
+- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type succeeds, the one for the other type and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null`.
+- After any other error, e.g. `ERROR_NOT_READY`, which Microsoft mentions for a computer where nobody is logged in, it becomes `null` at once, the computer stays on, and the error is logged. The command was already answered with `ok`, so Home Assistant learns it only from the status.
+
+With `--dry-run` the countdown is the same, but at its end `shutdown` only becomes `null`. The agent never calls `InitiateShutdown` then, and only logs a lock.
+
+**Sessions.** The service reads them with the WTS functions and checks them again at once after every `SERVICE_CONTROL_SESSIONCHANGE`. The *console session* is the one from `WTSGetActiveConsoleSessionId`. Only sessions with a logged-in user count for `locked`:
+
+| Session | Counts as |
+|---|---|
+| console, `WTSActive` | locked with `WTS_SESSIONSTATE_LOCK` in `WTSINFOEX`, otherwise not locked |
+| `WTSDisconnected`: in the background after switching users, or left by a closed remote desktop connection | locked, because returning to it needs signing in |
+| any other `WTSActive`: remote desktop (RDP) | not counted |
+
+So `locked` is `null` when only the login screen is shown and nobody is logged in, and also while the only user works through RDP. After they disconnect it is `true`.
+
+- `lock` is about the console session, because the disconnected ones count as locked already. The service starts a process in it as its user, which calls `LockWorkStation`. That function only starts the locking, so the result is `ok` only when the state of the session confirms it within the 5 seconds, otherwise `lock_unconfirmed`, e.g. when a policy has turned locking off.
+- `unlock` always ends with `unlock_not_allowed`.
+- Notifications go to the user of the console session when it is `WTSActive`, also when it is locked. While the login screen is shown or the user works through RDP the result is `not_shown`.
+
+**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. Microsoft doesn't say whether these also come with Modern Standby. Without them only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
+
+**Clocks.** `QueryInterruptTime` stands for `CLOCK_BOOTTIME`, `QueryUnbiasedInterruptTime`, which stops during sleep, for `CLOCK_MONOTONIC`. When their difference has grown by more than a second since the countdown began, the countdown is dropped.
+
+**`bye` at shutdown.** The service accepts `SERVICE_CONTROL_PRESHUTDOWN`, which comes before other services are told about the shutdown, sends `bye`, closes the connection and stops. Windows has no reliable documented way to tell a service whether the computer powers off or restarts:
+
+- `restart` or `shutdown` according to the countdown, if the agent's own `InitiateShutdown` has succeeded. An ordinary stop of the service sends it then too.
+- otherwise `shutdown`. So after a restart from the Start menu, by Windows Update or with `shutdown /r`, Home Assistant shows `off` instead of `restarting` until the computer is back.
+- **Fast startup**, on by default, turns **Shut down** in the Start menu into a hibernation without the users. For the service that is sleep, so the agent sends `sleep` and Home Assistant shows `asleep`.
+
+**Wake-on-LAN.** Microsoft [supports it](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/wake-on-lan-feature) from sleep (S3) and hibernation (S4). After a shutdown with fast startup Windows turns it off. After a full shutdown (S5), like that of the agent, it depends on the network card and the firmware.
+
+**Certificates.** The agent uses the certificate store of Windows. Because it is a service, a CA must be among the trusted root authorities of the *local computer*, not of the user.
 
 ## Security
 
@@ -468,6 +526,7 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
 - With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
+- On Windows the service has more rights than on Linux, where it is an unprivileged user: only LocalSystem can start a process in the session of a user. The list of privileges and the [rules for the pipe](api.md#windows) limit what a mistake in it could lead to.
 
 ## Error codes
 
@@ -481,19 +540,19 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 |---|---|---|---|
 | `invalid_url` | agent | – | the address isn't `http://` or `https://` with a host, or has a user name, a query or a fragment |
 | `invalid_code` | agent, HA 403 | – | not 8 digits, or a wrong, used or expired code |
-| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this one has its own |
+| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this system is already in an entry: remove it there first |
 | `invalid_request` | HA 400 | – | malformed pairing request |
-| `invalid_key` | HA 401 | slow | the computer was removed from Home Assistant or paired again: pair it once more |
+| `invalid_key` | HA 401 | slow | the computer or this system of it was removed from Home Assistant or paired again: pair it once more |
 | `not_ready` | HA 503 | normal | the integration is starting, pairing isn't finished in Home Assistant yet, or the computer is disabled there |
 | `agent_outdated` | HA 400 | slow | update the program on the computer |
 | `integration_outdated` | HA 400 | slow | update the integration in Home Assistant |
 | `websocket_blocked` | HA 400 | normal | a proxy in front of Home Assistant doesn't pass WebSocket connections |
-| `replaced` | HA 4000 | slow | another computer uses the same key, usually a clone of the disk: give one of them a new `/etc/machine-id`, restart its service and pair it |
+| `replaced` | HA 4000 | slow | another connection has taken over. Either a clone of the disk uses the same key: give one of them a new machine ID (`/etc/machine-id`, on Windows `MachineGuid`), restart its service and pair it. Or [another system](#several-systems-of-one-computer) of the same entry is running at the same time: give it an entry of its own |
 | `protocol_error` | either side, 4001 | normal | an invalid message, or none within 10 seconds |
 | `connection_lost` | agent | normal | an open connection ended for any other reason |
 | `cannot_resolve` | agent | normal | the host name is unknown |
 | `cannot_connect` | agent | normal | nothing answers, or a proxy answers 502, 503 or 504 |
-| `certificate_untrusted` | agent | normal | self-signed or from an unknown CA. After adding the CA to the system, restart the service |
+| `certificate_untrusted` | agent | normal | self-signed or from an unknown CA. After adding the CA to the system, on Windows to the store of the local computer, restart the service |
 | `certificate_expired` | agent | normal | expired or not valid yet, or the computer's clock is wrong |
 | `certificate_name` | agent | normal | issued for a different name than the one in the address |
 | `not_https` | agent | normal | `https://` was entered, but the server doesn't speak TLS or the handshake failed |
@@ -506,10 +565,10 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | `code` | Meaning |
 |---|---|
-| `blocked` | another program is blocking shutdown and restart, e.g. a running system update |
+| `blocked` | another program is blocking shutdown and restart, e.g. a running system update. Never on Windows |
 | `no_session` | for `lock`, `locked` is `null`: there is nothing to lock. For `unlock`, no seat shows a graphical session of a user, e.g. because the login screen is shown |
 | `lock_unconfirmed` | the desktop didn't confirm the lock within 5 seconds. The screen may be locked or not, so the text must not claim either |
-| `unlock_not_allowed` | `can_unlock` is `false`: unlocking isn't turned on on the computer, or it is paired over `http://` |
+| `unlock_not_allowed` | `can_unlock` is `false`: unlocking isn't turned on on the computer, it is paired over `http://`, or it runs Windows |
 | `unlock_unconfirmed` | the desktop didn't confirm the unlocking within 5 seconds. The screen may be locked or not, so the text must not claim either |
 | `not_shown` | nobody is using a desktop on the computer, or no program that shows notifications is running there. `message` tells which |
 | `unknown_action` | the agent doesn't know the `action`: update it |
@@ -530,8 +589,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null` |
-| 403 | `forbidden` | the administrator authorization was refused or dismissed |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`. On Windows also `allow_unlock` |
+| 403 | `forbidden` | the administrator authorization was refused or dismissed. On Windows the caller isn't an administrator |
 | 404 | `not_found` | unknown endpoint |
 | 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
 | 405 | `method_not_allowed` | |

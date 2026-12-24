@@ -2,11 +2,11 @@
 
 The contract between the service `ha-computer-linkd` and programs on the same computer: desktop GUIs and the terminal. The connection to Home Assistant is described in [protocol.md](protocol.md).
 
-Everything the service can do is available here, so a computer without a desktop is set up by root with `curl`.
+Everything the service can do is available here, so a computer without a desktop is set up by root with `curl`, and one with Windows by an administrator with PowerShell.
 
 ## Transport
 
-HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every local user. The service has no network port.
+HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every local user, on Windows over a [named pipe](#windows). The service has no network port.
 
 | Endpoint | Access |
 |---|---|
@@ -26,6 +26,22 @@ The service identifies the calling process and its user by the peer credentials 
 **administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart, and lock and unlock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
+
+### Windows
+
+The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
+
+**administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then starts itself elevated through UAC, only to repeat this one request. When the user dismisses UAC, nothing is sent.
+
+The service:
+
+- identifies the caller by the token it gets by impersonating the client of the pipe, not by the process ID. A user is a SID here. Clients must allow at least `SECURITY_IDENTIFICATION`, more isn't needed.
+- creates the pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE` and doesn't start when it already exists, and with `PIPE_REJECT_REMOTE_CLIENTS`, so that no other computer can use it.
+- makes LocalSystem the owner and allows every user to read and write, but not `FILE_CREATE_PIPE_INSTANCE`, so that no one else can add an instance and answer clients instead. Clients can still open the pipe with `GENERIC_READ | GENERIC_WRITE`.
+
+**The real service.** Windows lets only administrators and services create a pipe under `ProtectedPrefix\Administrators`, so an ordinary program can't take the name while the service is stopped. Microsoft doesn't document that, so a client also checks the owner of the pipe before it sends anything, on the same connection or on one opened just before. If it isn't LocalSystem (`S-1-5-18`), the client sends nothing and behaves as if the service weren't running.
+
+**During development** the service runs as an ordinary user with another name in `--socket`, e.g. `\\.\pipe\ha-computer-link-dev`, because it can't create the usual one, and that user owns the pipe. A client that gets this name from `HA_COMPUTER_LINK_SOCKET` also accepts its own user as the owner. An elevated client ignores the variable: any program of the user can set it.
 
 ## Conventions
 
@@ -72,11 +88,12 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 }
 ```
 
-- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported. On Windows it covers [only those from Home Assistant](protocol.md#windows).
   - `type`: `poweroff` or `reboot`. A missing or unknown type means `poweroff`.
 - `network`: the interface that the connection to Home Assistant uses, or without a connection the one with the default route. An interface without a 6-byte hardware address, such as a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
-  - `type`: `ethernet`, `wifi` or `other`.
-  - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings.
+  - `interface`: on Windows the name of the connection, e.g. `Ethernet`.
+  - `type`: `ethernet`, `wifi` or `other`. A virtual interface is `other`.
+  - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings. On Windows `enabled` means that the card may wake the computer from sleep, which says little about [waking it after a shutdown](protocol.md#windows), and it may be `unknown` for any card.
 - `home_assistant`:
 
 | `state` | Meaning | `error` |
@@ -104,7 +121,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone.
+Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
 
 There is no endpoint that schedules a power-off or a restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service.
 
@@ -139,7 +156,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 
 `clear` goes to every stream of every user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
 
-`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it.
+`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it. It never comes on Windows.
 
 A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
 
@@ -164,12 +181,14 @@ Reports a click on a button.
 { "shutdown_delay_seconds": 15, "allow_unlock": false }
 ```
 
+`allow_unlock` is missing when the service can't unlock the screen, as on Windows. A GUI then doesn't offer it.
+
 ### `PATCH /v1/settings`
 
 Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value.
 
 - `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
-- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again.
+- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
 
 ### `POST /v1/pairing`
 
@@ -191,6 +210,18 @@ From a terminal:
 ```sh
 sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pairing \
   -d '{"url": "https://ha.example.com", "code": "1234-5678"}'
+```
+
+On Windows from PowerShell run as administrator:
+
+```powershell
+$body = '{"url": "https://ha.example.com", "code": "1234-5678"}'
+$head = "POST /v1/pairing HTTP/1.1`r`nHost: localhost`r`nConnection: close`r`nContent-Length: $($body.Length)`r`n`r`n"
+$request = [Text.Encoding]::ASCII.GetBytes($head + $body)
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut')
+$pipe.Connect(5000)
+$pipe.Write($request, 0, $request.Length)
+[IO.StreamReader]::new($pipe).ReadToEnd()
 ```
 
 ### `DELETE /v1/pairing`
