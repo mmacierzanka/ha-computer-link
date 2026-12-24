@@ -14,7 +14,7 @@ type serviceCalls struct {
 }
 
 // ControlService enables, disables or restarts the service, see "Controlling the service on
-// Windows" in docs/api.md. No test may call it.
+// Windows" in docs/api.md. An error contains the one of Windows. No test may call it.
 func ControlService(operation string) error {
 	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
 		return err
@@ -47,7 +47,7 @@ func setServiceStart(startType uint32) error {
 
 func requestStart() error {
 	return withService(windows.SERVICE_START, func(service windows.Handle) error {
-		if err := windows.StartService(service, 0, nil); err != nil {
+		if err := windows.StartService(service, 0, nil); err != nil && err != windows.ERROR_SERVICE_ALREADY_RUNNING {
 			return fmt.Errorf("start the service: %w", err)
 		}
 		return nil
@@ -57,7 +57,7 @@ func requestStart() error {
 func requestStop() error {
 	return withService(windows.SERVICE_STOP, func(service windows.Handle) error {
 		var status windows.SERVICE_STATUS
-		if err := windows.ControlService(service, windows.SERVICE_CONTROL_STOP, &status); err != nil {
+		if err := windows.ControlService(service, windows.SERVICE_CONTROL_STOP, &status); err != nil && err != windows.ERROR_SERVICE_NOT_ACTIVE {
 			return fmt.Errorf("stop the service: %w", err)
 		}
 		return nil

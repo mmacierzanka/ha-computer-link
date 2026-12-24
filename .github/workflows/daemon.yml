@@ -112,15 +112,18 @@ jobs:
           $messages = @($events.Message)
           if (@($messages -like 'ha-computer-linkd * started, *dry run: false').Count -ne 2 -or $messages[-1] -ne 'stopped') { throw 'Unexpected events' }
 
-          function control($operation, $state, $start) {
+          function control($operation, $state, $start, $code = 0) {
             & "$directory\ha-computer-linkd.exe" --control-service $operation
-            if ($LASTEXITCODE) { throw "--control-service $operation`: $LASTEXITCODE" }
+            if ($LASTEXITCODE -ne $code) { throw "--control-service $operation`: $LASTEXITCODE" }
             $service = Get-Service $name
             $service.WaitForStatus($state, '00:00:30')
             if ($service.StartType -ne $start) { throw "$operation`: the start is $($service.StartType)" }
           }
           control restart Running Automatic
+          control restart Running Automatic # already running
           control disable Stopped Disabled
+          control disable Stopped Disabled # already stopped
+          control restart Stopped Disabled 1058 # ERROR_SERVICE_DISABLED
           control enable Running Automatic
           status
           Stop-Service $name

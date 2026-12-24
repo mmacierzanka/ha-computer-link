@@ -92,7 +92,8 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 
 - Any program of the user can start it, so it accepts nothing but one of these words: no name of a service, no path and no other option. The service is always `ha-computer-linkd`.
 - It only talks to the service control manager, not to the service, and doesn't read or change the configuration. Like the helper it takes nothing from the environment and loads only libraries of Windows from the system directory.
-- It does the second step even if the first one fails, and doesn't wait until the service has started or stopped. The exit code isn't `0` when a step failed, also because the service was already running or stopped, so the GUI goes by the state of the service instead.
+- It does the second step even if the first one fails, and doesn't wait until the service has started or stopped. The state of the service decides whether it worked. When the GUI doesn't see the expected one, it shows the text for the exit code too.
+- The exit code is the Windows error code of the first step that failed, otherwise `0`. A service that is already running or stopped is no failure. Wrong arguments give `1`.
 - Stopping the service ends a countdown. A GUI cancels it itself before the UAC prompt and again after it, and doesn't disable the service when the first attempt fails while a shutdown is pending.
 
 ## Conventions

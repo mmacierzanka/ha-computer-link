@@ -472,9 +472,10 @@ private Q_SLOTS:
         using Operation = void (ServiceControl::*)(const ServiceControl::Callback &);
         QTest::addColumn<Operation>("operation");
         QTest::addColumn<int>("outcome"); // of a service that isn't installed
-        QTest::newRow("enable") << &ServiceControl::enable << int(ServiceResult::Failed);
-        QTest::newRow("disable") << &ServiceControl::disable << int(ServiceResult::Done);
-        QTest::newRow("restart") << &ServiceControl::restart << int(ServiceResult::Failed);
+        QTest::addColumn<bool>("reason"); // from the exit code
+        QTest::newRow("enable") << &ServiceControl::enable << int(ServiceResult::Failed) << false;
+        QTest::newRow("disable") << &ServiceControl::disable << int(ServiceResult::Done) << false;
+        QTest::newRow("restart") << &ServiceControl::restart << int(ServiceResult::Failed) << true;
     }
 
     // What the real helper does is tested in daemon.yml.
@@ -497,6 +498,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(done, 20s);
         QTEST(int(result.outcome), "outcome");
         QCOMPARE(result.message.contains(u"Not installed"_s), result.outcome == ServiceResult::Failed);
+        QTEST(result.message.endsWith(qt_error_string(ERROR_ACCESS_DENIED)), "reason");
         QVERIFY(written.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(written.readAll()), QString::fromUtf8(QTest::currentDataTag()));
     }

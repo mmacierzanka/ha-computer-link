@@ -101,7 +101,8 @@ private:
     // service is as `reached` wants it.
     void run(const QString &operation, const std::function<void()> &authorized, const Check &reached,
              const Callback &done);
-    void waitFor(const Check &reached, QDeadlineTimer deadline, const Callback &done);
+    // `code` is the exit code of the helper, an error of Windows.
+    void waitFor(const Check &reached, DWORD code, QDeadlineTimer deadline, const Callback &done);
     void cancelShutdown(const Callback &done);
 
     AgentClient *const m_client;
@@ -140,10 +141,11 @@ void ServiceControl::Private::run(const QString &operation, const std::function<
         if (error == ERROR_SUCCESS)
             authorized();
     });
-    QPromise<DWORD> ended;
-    ended.future().then(this, [this, reached, done](DWORD error) {
+    QPromise<std::pair<DWORD, DWORD>> ended;
+    ended.future().then(this, [this, reached, done](const std::pair<DWORD, DWORD> &result) {
+        const auto [error, code] = result;
         if (error == ERROR_SUCCESS)
-            waitFor(reached, QDeadlineTimer(30s), done);
+            waitFor(reached, code, QDeadlineTimer(30s), done);
         else if (error == ERROR_CANCELLED)
             done({ServiceResult::NotAuthorized, Texts::serviceNotAuthorized()});
         else
@@ -157,26 +159,33 @@ void ServiceControl::Private::run(const QString &operation, const std::function<
         const DWORD error = runElevated(helper, arguments, window, process.put());
         launched.addResult(error);
         launched.finish();
-        if (process)
+        DWORD code = ERROR_SUCCESS;
+        if (process) {
             WaitForSingleObject(process.get(), INFINITE);
-        ended.addResult(error);
+            GetExitCodeProcess(process.get(), &code);
+        }
+        ended.addResult(std::pair(error, code));
         ended.finish();
     }).detach();
 }
 
 // By its state, because the helper doesn't wait for the service.
-void ServiceControl::Private::waitFor(const Check &reached, QDeadlineTimer deadline, const Callback &done)
+void ServiceControl::Private::waitFor(const Check &reached, DWORD code, QDeadlineTimer deadline,
+                                      const Callback &done)
 {
     refresh();
     if (reached(m_info)) {
         done({});
     } else if (deadline.hasExpired() || (m_info.state != State::Starting && m_info.state != State::Stopping)) {
-        done({ServiceResult::Failed, m_client->shutdownAt().isValid()
-                                         ? Texts::cancelFailed(m_client->isRestart())
-                                         : ServiceControl::tr("The change didn't work. State of the service: %1")
-                                               .arg(Texts::service(m_info, m_client->isConnected()).text)});
+        QString message = m_client->shutdownAt().isValid()
+            ? Texts::cancelFailed(m_client->isRestart())
+            : ServiceControl::tr("The change didn't work. State of the service: %1")
+                  .arg(Texts::service(m_info, m_client->isConnected()).text);
+        if (code != ERROR_SUCCESS)
+            message += u'\n' + qt_error_string(int(code));
+        done({ServiceResult::Failed, message});
     } else {
-        QTimer::singleShot(250ms, this, [this, reached, deadline, done] { waitFor(reached, deadline, done); });
+        QTimer::singleShot(250ms, this, [this, reached, code, deadline, done] { waitFor(reached, code, deadline, done); });
     }
 }
 

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -32,7 +34,13 @@ func run(opts daemon.Options, args []string) error {
 		if flag.NFlag() != 1 || len(args) != 1 {
 			return errArguments
 		}
-		return controlService(args[0])
+		err := controlService(args[0])
+		var code syscall.Errno
+		if errors.As(err, &code) { // the first one, for the settings window
+			log.Print(err)
+			os.Exit(int(code))
+		}
+		return err
 	}
 	if len(args) > 0 || *lockSession && flag.NFlag() != 1 {
 		return errArguments
