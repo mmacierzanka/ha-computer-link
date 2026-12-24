@@ -25,6 +25,8 @@ QString eventId(DesktopNotification::Kind kind)
         return u"shutdownScheduled"_s;
     case DesktopNotification::Kind::CancelFailed:
         return u"cancelFailed"_s;
+    case DesktopNotification::Kind::RestartFailed:
+        return u"restartFailed"_s;
     case DesktopNotification::Kind::FromHomeAssistant:
         return u"homeAssistant"_s;
     case DesktopNotification::Kind::ScreenUnlocked:

@@ -14,7 +14,7 @@ class DesktopNotification : public QObject
 
 public:
     // The user can set up each kind separately in the notification settings of the desktop.
-    enum class Kind { ShutdownScheduled, CancelFailed, FromHomeAssistant, ScreenUnlocked, AnswerFailed };
+    enum class Kind { ShutdownScheduled, CancelFailed, RestartFailed, FromHomeAssistant, ScreenUnlocked, AnswerFailed };
     // A critical one stays on the screen until it is closed.
     enum class Urgency { Low, Normal, Critical };
 

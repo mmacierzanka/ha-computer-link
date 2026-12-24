@@ -157,6 +157,11 @@ void AgentClient::send(const QByteArray &verb, const QString &path, const QByteA
     });
 }
 
+void AgentClient::loadSystems(const Callback &done)
+{
+    send("GET", u"/v1/systems"_s, {}, RequestTimeout, done);
+}
+
 void AgentClient::loadSettings(const Callback &done, std::chrono::milliseconds timeout)
 {
     send("GET", u"/v1/settings"_s, {}, timeout, done);

@@ -29,17 +29,26 @@ public:
     // For `network` of the status. Empty unless it is a Wi-Fi connection.
     static QString wifiNote(const QJsonObject &network);
     static QString shutdownTime(const QDateTime &at);
-    static QString countdown(const QDateTime &at, const QDateTime &now, bool restart);
-    static QString shutdownNotice(const QDateTime &at, bool restart);
+    // `system` is the other system that a restart goes into, empty for any other restart.
+    static QString countdown(const QDateTime &at, const QDateTime &now, bool restart, const QString &system = {});
+    static QString shutdownNotice(const QDateTime &at, bool restart, const QString &system = {});
     // Seconds up to the longest delay in the settings, minutes above.
-    static QString shutdownNotice(const QDateTime &at, qint64 seconds, bool restart);
+    static QString shutdownNotice(const QDateTime &at, qint64 seconds, bool restart, const QString &system = {});
     // Up to three characters for the tray icon.
     static QString shortCountdown(qint64 seconds);
     // For the `code` of an API error, `message` is used for codes unknown here.
     static QString error(const QString &code, const QString &message);
+    // For `error` in `home_assistant` of the status.
+    static QString connectionError(const QJsonObject &error);
+    // For `restart_into_error` of the status, without the name of the system.
+    static QString restartError(const QJsonObject &error);
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
     static QString pairingNeeded();
+    // Labels wrap only between words, so a long one gets invisible places to wrap.
+    static QString breakable(const QString &text);
+    // The name of a system for a menu, a tooltip or a title, cut and never taken for markup.
+    static QString shortName(const QString &name);
 
     // These name the tools of the platform and its way to ask for an administrator, so each platform has its own.
     static ServiceView service(const ServiceInfo &info, bool connected);

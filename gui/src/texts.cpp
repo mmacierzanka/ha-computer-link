@@ -80,9 +80,8 @@ QString Texts::shutdownTime(const QDateTime &at)
     return tr("%1, %2").arg(QLocale().toString(local.date(), QLocale::ShortFormat), time);
 }
 
-QString Texts::countdown(const QDateTime &at, const QDateTime &now, bool restart)
+QString Texts::countdown(const QDateTime &at, const QDateTime &now, bool restart, const QString &system)
 {
-    const QString text = restart ? tr("Restarting. At %1, in %2") : tr("Shutting down. At %1, in %2");
     const qint64 seconds = qMax(0, now.secsTo(at));
     QString left;
     if (seconds < 60)
@@ -91,17 +90,23 @@ QString Texts::countdown(const QDateTime &at, const QDateTime &now, bool restart
         left = tr("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
     else
         left = tr("%1 h %2 min").arg(seconds / (60 * 60)).arg(seconds / 60 % 60);
-    return text.arg(shutdownTime(at), left);
+    if (!system.isEmpty())
+        return tr("Restarting into %1. At %2, in %3").arg(system, shutdownTime(at), left);
+    return (restart ? tr("Restarting. At %1, in %2") : tr("Shutting down. At %1, in %2")).arg(shutdownTime(at), left);
 }
 
-QString Texts::shutdownNotice(const QDateTime &at, bool restart)
+QString Texts::shutdownNotice(const QDateTime &at, bool restart, const QString &system)
 {
+    if (!system.isEmpty())
+        return tr("Restart into %1 at %2").arg(system, shutdownTime(at));
     return (restart ? tr("Restart at %1") : tr("Shutdown at %1")).arg(shutdownTime(at));
 }
 
-QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds, bool restart)
+QString Texts::shutdownNotice(const QDateTime &at, qint64 seconds, bool restart, const QString &system)
 {
     const QString left = seconds <= 600 ? tr("%1 s").arg(seconds) : tr("%1 min").arg(qRound64(seconds / 60.0));
+    if (!system.isEmpty())
+        return tr("Restart into %1 at %2, in %3").arg(system, shutdownTime(at), left);
     return (restart ? tr("Restart at %1, in %2") : tr("Shutdown at %1, in %2")).arg(shutdownTime(at), left);
 }
 
@@ -118,6 +123,8 @@ QString Texts::error(const QString &code, const QString &message)
 {
     if (code == u"invalid_delay")
         return tr("The delay must be between 5 and 600 seconds.");
+    if (code == u"invalid_boot_entry")
+        return tr("This system or boot entry no longer exists. Choose again.");
     if (code == u"not_connected")
         return tr("There is no connection to Home Assistant. Try again when it is back.");
     if (code == u"unknown_notification")
@@ -184,9 +191,55 @@ QString Texts::error(const QString &code, const QString &message)
                   "Try again. If this doesn't go away, install HA Computer Link again.");
     if (message.isEmpty())
         return tr("Unexpected error.");
-    // The text may come from the server. Labels wrap only between words, so a long one gets invisible places to wrap.
+    return tr("The service reported an error: %1").arg(breakable(message)); // it may come from the server
+}
+
+QString Texts::connectionError(const QJsonObject &error)
+{
+    const QString code = error[u"code"].toString();
+    if (code != u"replaced" || !error.contains(u"system"))
+        return Texts::error(code, error[u"message"].toString());
+    const QString system = error[u"system"].toString();
+    const QString text = system.isEmpty()
+        ? tr("Another system of this computer is running at the same time, e.g. in a virtual machine.")
+        : tr("Another system of this computer is running at the same time, e.g. in a virtual machine: %1.")
+              .arg(breakable(system));
+    return text + u' '
+           + tr("They push each other out. Give one of them an entry of its own in Home Assistant: remove it with "
+                "Reconfigure > Remove a system, then pair it with Add integration.");
+}
+
+QString Texts::restartError(const QJsonObject &error)
+{
+    const QString code = error[u"code"].toString();
+    if (code == u"no_boot_entry")
+        return tr("The boot entry chosen for this system no longer exists. Choose another one in the settings, on the "
+                  "Systems tab.");
+    if (code == u"boot_next_failed")
+        return tr("The firmware didn't accept the boot entry. Try again. If it doesn't help, restart the computer "
+                  "yourself and choose the system in the boot menu of the mainboard.");
+    if (code == u"blocked")
+        return tr("Another program is blocking the restart, e.g. a system update. Try again when it has finished.");
+    if (code == u"internal")
+        return tr("The computer may have been asleep at the end of the countdown. Try again. If this happens again, the "
+                  "log of the service tells why.");
+    return Texts::error(code, error[u"message"].toString());
+}
+
+QString Texts::breakable(const QString &text)
+{
     static const QRegularExpression longWord(u"(\\S{30})"_s);
-    return tr("The service reported an error: %1").arg(QString(message).replace(longWord, u"\\1\u200b"_s));
+    return QString(text).replace(longWord, u"\\1\u200b"_s);
+}
+
+QString Texts::shortName(const QString &name)
+{
+    constexpr qsizetype Length = 40;
+    QString text = name;
+    if (text.size() > Length)
+        text = text.first(text[Length - 2].isHighSurrogate() ? Length - 2 : Length - 1) + u'…';
+    // Some panels and Qt show HTML when it looks like it. An invisible character (word joiner) prevents that.
+    return text.replace(u'<', u"<\u2060"_s);
 }
 
 QString Texts::requestError(int status, const QJsonObject &body)

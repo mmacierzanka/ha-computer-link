@@ -65,9 +65,8 @@ QString Texts::cancelFailed(bool restart)
 
 QString Texts::keyUsedTwice()
 {
-    return tr("Another computer or system uses the same place in Home Assistant. If this computer has several systems "
-              "and two of them run at the same time, add one of them to Home Assistant as a computer of its own. If a "
-              "disk was cloned, give one of the computers a new MachineGuid in the registry, restart it and pair it.");
+    return tr("Another computer uses the same key, usually because its disk was cloned. Give one of them a new "
+              "MachineGuid in the registry, restart that computer and pair it.");
 }
 
 QString Texts::untrustedCertificate()

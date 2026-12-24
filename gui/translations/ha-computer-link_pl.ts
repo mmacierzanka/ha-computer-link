@@ -220,6 +220,65 @@
         <source>Saved.</source>
         <translation>Zapisano.</translation>
     </message>
+    <message>
+        <source>S&amp;ystems</source>
+        <translation>&amp;Systemy</translation>
+    </message>
+    <message>
+        <source>The computer didn&apos;t restart into %1.</source>
+        <translation>Nieudany restart: %1.</translation>
+    </message>
+</context>
+<context>
+    <name>SystemsTab</name>
+    <message>
+        <source>Restart into another system</source>
+        <translation>Restart do innego systemu</translation>
+    </message>
+    <message>
+        <source>The boot entries of this computer can&apos;t be read. They exist only if it starts with UEFI, not in the BIOS mode (CSM, Legacy).</source>
+        <translation>Nie można odczytać wpisów startowych tego komputera. Istnieją tylko wtedy, gdy uruchamia się on przez UEFI, a nie w trybie BIOS (CSM, Legacy).</translation>
+    </message>
+    <message>
+        <source>First pair this computer with Home Assistant, on the General tab.</source>
+        <translation>Najpierw sparuj ten komputer z Home Assistantem w zakładce Ogólne.</translation>
+    </message>
+    <message>
+        <source>The other systems aren&apos;t known until this computer connects to Home Assistant.</source>
+        <translation>Pozostałe systemy będą znane, gdy ten komputer połączy się z Home Assistantem.</translation>
+    </message>
+    <message>
+        <source>The integration in Home Assistant is too old for this. Update HA Computer Link there.</source>
+        <translation>Integracja w Home Assistancie jest na to za stara. Zaktualizuj tam HA Computer Link.</translation>
+    </message>
+    <message>
+        <source>Home Assistant doesn&apos;t know another system of this computer. Install HA Computer Link in the other system. Then choose Reconfigure &gt; Add another system for this computer in Home Assistant and enter the code in that system.</source>
+        <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
+    </message>
+    <message>
+        <source>Home Assistant gets a restart button for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
+        <translation>Home Assistant dostanie przycisk restartu dla każdego systemu z wybranym wpisem startowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu startowym płyty głównej.</translation>
+    </message>
+    <message>
+        <source>The suggested one is what the system was last started from.</source>
+        <translation>Proponowany to ten, z którego system ostatnio się uruchomił.</translation>
+    </message>
+    <message>
+        <source>The firmware of this computer has no boot entry that can be chosen.</source>
+        <translation>Firmware tego komputera nie ma żadnego wpisu startowego do wyboru.</translation>
+    </message>
+    <message>
+        <source>Not chosen</source>
+        <translation>Nie wybrano</translation>
+    </message>
+    <message>
+        <source>%1 (suggested)</source>
+        <translation>%1 (proponowany)</translation>
+    </message>
+    <message>
+        <source>The chosen entry no longer exists</source>
+        <translation>Wybrany wpis już nie istnieje</translation>
+    </message>
 </context>
 <context>
     <name>Texts</name>
@@ -544,12 +603,56 @@
         <translation>Nie udało się anulować wyłączenia. Jeśli komputer jeszcze się nie wyłącza, zatrzymaj usługę: uruchom „sc stop ha-computer-linkd” w terminalu jako administrator.</translation>
     </message>
     <message>
-        <source>Another computer or system uses the same place in Home Assistant. If this computer has several systems and two of them run at the same time, add one of them to Home Assistant as a computer of its own. If a disk was cloned, give one of the computers a new MachineGuid in the registry, restart it and pair it.</source>
-        <translation>Inny komputer lub system zajmuje to samo miejsce w Home Assistancie. Jeśli ten komputer ma kilka systemów i dwa z nich działają jednocześnie, dodaj jeden z nich do Home Assistanta jako osobny komputer. Jeśli sklonowano dysk, nadaj jednemu z komputerów nowy MachineGuid w rejestrze, uruchom go ponownie i sparuj.</translation>
-    </message>
-    <message>
         <source>This computer doesn&apos;t trust the certificate of Home Assistant. Add the authority that issued it to the trusted root authorities of the local computer, not of the user, then disable and enable the service.</source>
         <translation>Ten komputer nie ufa certyfikatowi Home Assistanta. Dodaj urząd, który go wystawił, do zaufanych głównych urzędów certyfikacji komputera lokalnego, a nie użytkownika, a potem wyłącz i włącz usługę.</translation>
+    </message>
+    <message>
+        <source>Restarting into %1. At %2, in %3</source>
+        <translation>Restart: %1, o %2, za %3</translation>
+    </message>
+    <message>
+        <source>Restart into %1 at %2</source>
+        <translation>Restart: %1, o %2</translation>
+    </message>
+    <message>
+        <source>Restart into %1 at %2, in %3</source>
+        <translation>Restart: %1, o %2, za %3</translation>
+    </message>
+    <message>
+        <source>This system or boot entry no longer exists. Choose again.</source>
+        <translation>Tego systemu lub wpisu startowego już nie ma. Wybierz ponownie.</translation>
+    </message>
+    <message>
+        <source>Another system of this computer is running at the same time, e.g. in a virtual machine.</source>
+        <translation>Jednocześnie działa inny system tego komputera, np. w maszynie wirtualnej.</translation>
+    </message>
+    <message>
+        <source>Another system of this computer is running at the same time, e.g. in a virtual machine: %1.</source>
+        <translation>Jednocześnie działa inny system tego komputera, np. w maszynie wirtualnej: %1.</translation>
+    </message>
+    <message>
+        <source>They push each other out. Give one of them an entry of its own in Home Assistant: remove it with Reconfigure &gt; Remove a system, then pair it with Add integration.</source>
+        <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistancie: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
+    </message>
+    <message>
+        <source>The boot entry chosen for this system no longer exists. Choose another one in the settings, on the Systems tab.</source>
+        <translation>Wpis startowy wybrany dla tego systemu już nie istnieje. Wybierz inny w ustawieniach, w zakładce Systemy.</translation>
+    </message>
+    <message>
+        <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>
+        <translation>Firmware nie przyjął wpisu startowego. Spróbuj ponownie. Jeśli to nie pomoże, uruchom komputer ponownie samodzielnie i wybierz system w menu startowym płyty głównej.</translation>
+    </message>
+    <message>
+        <source>Another program is blocking the restart, e.g. a system update. Try again when it has finished.</source>
+        <translation>Inny program blokuje restart, np. aktualizacja systemu. Spróbuj ponownie, gdy się zakończy.</translation>
+    </message>
+    <message>
+        <source>The computer may have been asleep at the end of the countdown. Try again. If this happens again, the log of the service tells why.</source>
+        <translation>Komputer mógł być uśpiony pod koniec odliczania. Spróbuj ponownie. Jeśli to się powtórzy, przyczyna będzie w dzienniku usługi.</translation>
+    </message>
+    <message>
+        <source>Another computer uses the same key, usually because its disk was cloned. Give one of them a new MachineGuid in the registry, restart that computer and pair it.</source>
+        <translation>Inny komputer używa tego samego klucza, zwykle dlatego, że sklonowano dysk. Nadaj jednemu z nich nowy MachineGuid w rejestrze, uruchom go ponownie i sparuj.</translation>
     </message>
 </context>
 <context>
@@ -657,6 +760,18 @@
     <message>
         <source>HA Computer Link didn&apos;t quit, because the service couldn&apos;t be disabled.</source>
         <translation>HA Computer Link nadal działa, bo nie udało się wyłączyć usługi.</translation>
+    </message>
+    <message>
+        <source>&amp;Cancel restart into %1</source>
+        <translation>&amp;Anuluj restart: %1</translation>
+    </message>
+    <message>
+        <source>This computer is about to restart into %1</source>
+        <translation>Zaraz nastąpi restart: %1</translation>
+    </message>
+    <message>
+        <source>The computer didn&apos;t restart into %1</source>
+        <translation>Nieudany restart: %1</translation>
     </message>
 </context>
 <context>
