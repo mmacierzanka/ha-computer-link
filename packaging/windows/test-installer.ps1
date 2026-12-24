@@ -118,10 +118,15 @@ New-Item $directory -ItemType Directory | Out-Null
 run-setup $Setup 7
 assert (-not (Get-ChildItem $directory)) 'Installed in a directory that was there before'
 Remove-Item $directory
-# sc.exe create fails, because display names are unique.
-New-Service ha-computer-link-test -DisplayName 'HA Computer Link' -BinaryPathName 'C:\none.exe' -StartupType Disabled | Out-Null
+# sc.exe config fails, because a service that is being deleted stays until its last handle is closed.
+New-Service $service -BinaryPathName 'C:\none.exe' -StartupType Disabled | Out-Null
+$held = Get-Service $service
+$null = $held.ServiceHandle
+sc.exe delete $service
 run-setup $Setup 7
-sc.exe delete ha-computer-link-test
+Select-String "couldn't be set up" $log
+assert (-not (Test-Path $directory)) 'Installed without the service'
+$held.Close()
 check-removed
 
 Write-Host '== Install'
