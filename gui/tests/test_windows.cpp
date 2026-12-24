@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QElapsedTimer>
 #include <QMessageBox>
+#include <QNetworkReply>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -228,6 +229,22 @@ private Q_SLOTS:
         QTRY_VERIFY(!client.isConnected());
         QVERIFY(!client.shutdownAt().isValid());
         QVERIFY(!client.isRestart());
+    }
+
+    void destroyedWithOpenStreams()
+    {
+        auto client = std::make_unique<AgentClient>(socketPath());
+        client->connectToAgent();
+        client->followNotifications();
+        QTRY_COMPARE(m_daemon->notificationStreams(), 1);
+        const auto replies = client->findChildren<QNetworkReply *>();
+        QCOMPARE(replies.size(), 2);
+        int finished = 0;
+        for (const QNetworkReply *reply : replies)
+            connect(reply, &QNetworkReply::finished, this, [&finished] { ++finished; });
+        client.reset();
+        QTest::qWait(50);
+        QCOMPARE(finished, 0);
     }
 
     void talksToTheRealService()
@@ -525,6 +542,51 @@ private Q_SLOTS:
         QCOMPARE(value(critical, L"/toast/@scenario"), u"reminder"_s);
         QCOMPARE(value(critical, L"//action/@arguments"), u"dismiss"_s);
         QCOMPARE(value(parse(toastXml(u"id"_s, {}, {}, Low, {})), L"//audio/@silent"), u"true"_s);
+    }
+
+    void toastFitsTheLimit_data()
+    {
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("button");
+        const QString title(200, u'T');
+        const QString button(100, u'B');
+        QTest::newRow("latin") << title << QString(2000, u'x') << button;
+        QTest::newRow("chinese") << title << QString(2000, QChar(0x4e2d)) << button;
+        QTest::newRow("emoji") << title << u"\U0001F6AA"_s.repeated(2000) << button;
+        QTest::newRow("emoji, odd") << title << u'x' + u"\U0001F6AA"_s.repeated(2000) << button;
+        QTest::newRow("escaped") << title << QString(2000, u'"') << button;
+        QTest::newRow("all escaped") << QString(200, u'"') << QString(2000, u'"') << QString(100, u'"');
+    }
+
+    void toastFitsTheLimit()
+    {
+        QFETCH(const QString, title);
+        QFETCH(const QString, text);
+        QFETCH(const QString, button);
+        const QString xml = toastXml(QString(32, u'0'), title, text, DesktopNotification::Urgency::Critical,
+                                     {button, button, button});
+        QVERIFY(xml.size() * 2 <= 5000);
+        QVERIFY(xml.toUtf8().size() <= 5000);
+        winrt::Windows::Data::Xml::Dom::XmlDocument document;
+        document.LoadXml(winrt::hstring(xml.toStdWString()));
+        const QString shown =
+            QString::fromStdWString(std::wstring(document.SelectSingleNode(L"//text[2]").InnerText()));
+        QVERIFY(shown.endsWith(u'…'));
+        QVERIFY(shown.size() > 100); // no shorter than necessary
+        QVERIFY(text.startsWith(shown.chopped(1)));
+        QVERIFY(!shown.chopped(1).back().isHighSurrogate());
+    }
+
+    void notificationsGoWhenTheProgramQuits()
+    {
+        DesktopNotification::prepare();
+        auto *notification = new DesktopNotification(DesktopNotification::Kind::CancelFailed, u"Title"_s, u"Text"_s);
+        QSignalSpy closed(notification, &DesktopNotification::closed);
+        notification->show();
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+        QApplication::exec();
+        QCOMPARE(closed.count(), 1);
     }
 
     // Whether Windows shows anything depends on the registration by the installer, but nothing may break without it.

@@ -20,9 +20,24 @@ QString plain(const QString &text)
 {
     return text.startsWith(u'{') ? u'\u2060' + valid(text) : valid(text);
 }
+
+QString shortened(const QString &text, qsizetype length)
+{
+    if (text.size() <= length)
+        return text;
+    if (length > 0 && text[length - 1].isHighSurrogate())
+        --length;
+    return text.first(length) + u'…';
 }
 
-QString toastXml(const QString &id, const QString &title, const QString &text, DesktopNotification::Urgency urgency,
+// Windows refuses more than 5 KB. Microsoft doesn't tell how it counts, so this holds in UTF-8 and in UTF-16.
+bool fits(const QString &xml)
+{
+    constexpr qsizetype Limit = 5000;
+    return xml.size() * 2 <= Limit && xml.toUtf8().size() <= Limit;
+}
+
+QString build(const QString &id, const QString &title, const QString &text, DesktopNotification::Urgency urgency,
                  const QStringList &buttons)
 {
     const bool critical = urgency == DesktopNotification::Urgency::Critical;
@@ -58,4 +73,25 @@ QString toastXml(const QString &id, const QString &title, const QString &text, D
     }
     writer.writeEndElement();
     return xml;
+}
+}
+
+QString toastXml(const QString &id, const QString &title, const QString &text, DesktopNotification::Urgency urgency,
+                 const QStringList &buttons)
+{
+    if (const QString xml = build(id, title, text, urgency, buttons); fits(xml))
+        return xml;
+    if (!fits(build(id, title, u"…"_s, urgency, buttons))) { // possible with many characters that XML has to escape
+        QStringList labels;
+        for (const QString &label : buttons)
+            labels << shortened(label, 40);
+        return toastXml(id, shortened(title, 40), text, urgency, labels);
+    }
+    // The longest beginning of the text that fits.
+    qsizetype length = 0;
+    for (qsizetype tooLong = text.size(); tooLong - length > 1;) {
+        const qsizetype middle = (length + tooLong) / 2;
+        (fits(build(id, title, shortened(text, middle), urgency, buttons)) ? length : tooLong) = middle;
+    }
+    return build(id, title, shortened(text, length), urgency, buttons);
 }

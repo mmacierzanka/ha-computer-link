@@ -90,6 +90,10 @@ QString DesktopNotification::Private::currentTitle() const
     return kind == Kind::AnswerFailed ? title : NotificationText::distinctTitle(title);
 }
 
+void DesktopNotification::prepare()
+{
+}
+
 bool DesktopNotification::updatesQuietly()
 {
     // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,

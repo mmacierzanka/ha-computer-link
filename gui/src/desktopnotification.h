@@ -18,6 +18,9 @@ public:
     // A critical one stays on the screen until it is closed.
     enum class Urgency { Low, Normal, Critical };
 
+    // To be called once at the start of the only instance. Where the desktop keeps the notifications of a program that has
+    // ended, this removes the old ones now and the new ones when the application quits.
+    static void prepare();
     // Whether update() changes the text without disturbing the user.
     static bool updatesQuietly();
 

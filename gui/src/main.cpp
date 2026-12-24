@@ -1,4 +1,5 @@
 #include "agentclient.h"
+#include "desktopnotification.h"
 #include "notifications.h"
 #include "servicecontrol.h"
 #include "settingswindow.h"
@@ -52,6 +53,7 @@ int main(int argc, char *argv[])
     SingleInstance instance(launchToken);
     if (!instance.acquire(!inBackground))
         return 0;
+    DesktopNotification::prepare();
 
     AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", QStringLiteral(DEFAULT_SOCKET)));
     ServiceControl service(&client);
@@ -75,7 +77,7 @@ int main(int argc, char *argv[])
 
     const Notifications notifications(&client);
     client.connectToAgent();
-    if (!parser.isSet(background)) {
+    if (!inBackground) {
         if (QSystemTrayIcon::isSystemTrayAvailable())
             window.presentUnlessPaired();
         else

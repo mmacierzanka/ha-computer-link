@@ -43,7 +43,7 @@ class PipeReply : public QNetworkReply
 
 public:
     PipeReply(const QNetworkRequest &request, const QByteArray &method, const QByteArray &body, QObject *parent);
-    ~PipeReply() override { SetEvent(m_cancel.get()); }
+    ~PipeReply() override;
 
     void abort() override;
     bool isSequential() const override { return true; }
@@ -95,6 +95,12 @@ PipeReply::PipeReply(const QNetworkRequest &request, const QByteArray &method, c
     connect(&m_idle, &QTimer::timeout, this, &PipeReply::abort);
     m_idle.start(request.transferTimeoutAsDuration());
     QTimer::singleShot(0, this, &PipeReply::open);
+}
+
+PipeReply::~PipeReply()
+{
+    m_socket.disconnect(this); // it reports the end of the connection when the other members are already gone
+    SetEvent(m_cancel.get());
 }
 
 void PipeReply::open()

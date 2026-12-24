@@ -107,7 +107,7 @@ ToastNotifier createNotifier()
 {
     registerActivator();
     ToastNotifier notifier = ToastNotificationManager::CreateToastNotifier(AppId);
-    // Left by a program that crashed. Nothing handles their buttons any more.
+    // Left by a program that was killed. Nothing handles their buttons any more.
     try {
         ToastNotificationManager::History().Clear(AppId);
     } catch (const winrt::hresult_error &error) {
@@ -148,6 +148,7 @@ void DesktopNotification::Private::send()
     ToastNotification created(content);
     created.Tag(toHstring(tag));
     created.Group(Group);
+    created.ExpiresOnReboot(true); // also when nothing can remove it before
     created.Activated([](const auto &, const winrt::Windows::Foundation::IInspectable &arguments) {
         if (const auto activated = arguments.try_as<ToastActivatedEventArgs>())
             activate(fromHstring(activated.Arguments()));
@@ -202,6 +203,21 @@ bool DesktopNotification::Private::isInHistory() const
         warn("The notification center can't be read", error);
     }
     return false;
+}
+
+void DesktopNotification::prepare()
+{
+    try {
+        notifier();
+    } catch (const winrt::hresult_error &error) {
+        warn("Windows can't show notifications", error);
+    }
+    // At logoff Windows ends the program right after this signal, without destructors.
+    connect(qApp, &QCoreApplication::aboutToQuit, qApp, [] {
+        const QList<DesktopNotification *> notifications = shown().values();
+        for (DesktopNotification *notification : notifications)
+            notification->close();
+    });
 }
 
 bool DesktopNotification::updatesQuietly()
