@@ -47,6 +47,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | `gui/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
+| `packaging/windows` | Inno Setup script of the installer and its test, which runs only in CI | `ISCC /DAppVersion=$VERSION packaging\windows\ha-computer-link.iss`. It packs `build/ha-computer-link`, which the Windows job in `gui.yml` makes from both programs, Qt and the licenses |
 | `docs/` | API and user documentation | – |
 
 ## Development without root
