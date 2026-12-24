@@ -2,12 +2,12 @@
 
 Connects your computer to Home Assistant.
 
-> **Status:** early development. See [Installation](docs/install.md).
+> **Status:** early development. See the installation on [Linux](docs/install.md) or [Windows](docs/install-windows.md).
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.
-- **Lock the screen** and see whether it is locked, in KDE Plasma, GNOME and other desktops that tell systemd about it.
-- **Unlock the screen**, only if you [allow it on the computer](docs/install.md#unlocking-the-screen). Off by default.
+- **Lock the screen** and see whether it is locked. On Linux this needs KDE Plasma, GNOME or another desktop that tells systemd about it.
+- **Unlock the screen** (Linux only), only if you [allow it on the computer](docs/install.md#unlocking-the-screen). Off by default.
 - **Notifications from Home Assistant** on the desktop, with a priority, with links and with buttons that automations can react to.
 - **State in Home Assistant:** what the computer is doing, also whether it is asleep, and the name of its operating system.
 - **Countdown on the desktop:** a notification with a Cancel button, a tray icon that shows the countdown, and a settings window.
@@ -26,7 +26,8 @@ Connects your computer to Home Assistant.
 
 ## Requirements
 
-Linux 6.5 or newer with systemd 257 and polkit 124 or newer. The GUI needs Qt 6.8 or newer and KDE Frameworks 6; it is made for KDE Plasma and works on other desktops with a system tray.
+- **Linux** 6.5 or newer with systemd 257 and polkit 124 or newer. The GUI needs Qt 6.8 or newer and KDE Frameworks 6; it is made for KDE Plasma and works on other desktops with a system tray.
+- **Windows** 11 or Windows 10 22H2, x64. See the [differences from Linux](docs/install-windows.md#differences-from-linux).
 
 ## License
 

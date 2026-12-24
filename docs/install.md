@@ -1,5 +1,7 @@
 # Installation
 
+**Windows:** see [Installation on Windows](install-windows.md). This page is for Linux.
+
 Supported: Linux 6.5+ with systemd 257+ and polkit 124+ and, for the GUI, Qt 6.8+ and KDE Frameworks 6. That means current Arch Linux, Debian 13, Ubuntu 26.04, Fedora 43, openSUSE Tumbleweed, and later versions.
 
 There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-computer-link-tray`. A computer without a desktop needs only the service.
@@ -167,7 +169,7 @@ sudo systemctl restart ha-computer-linkd
 
 ## Problems
 
-`journalctl -u ha-computer-linkd` shows what the service has been doing. The codes below are in the answer of the pairing request and in `home_assistant.error` of the status. The complete list is in [protocol.md](protocol.md#error-codes).
+`journalctl -u ha-computer-linkd` shows what the service has been doing. The codes below are in the answer of the pairing request and in `home_assistant.error` of the status. The complete list is in [protocol.md](protocol.md#error-codes). Where Windows differs, see [its table](install-windows.md#problems).
 
 | Code | What to do |
 |---|---|
