@@ -80,8 +80,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	systemCA = newAuthority()
-	setUp(dir)
+	cleanUp := setUp(dir)
 	code := m.Run()
+	cleanUp()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }

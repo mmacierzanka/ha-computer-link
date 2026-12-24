@@ -12,13 +12,14 @@ import (
 )
 
 // setUp replaces what the daemon reads from the system.
-func setUp(dir string) {
+func setUp(dir string) (cleanUp func()) {
 	machineIDPath = filepath.Join(dir, "machine-id")
 	os.WriteFile(machineIDPath, []byte("000102030405060708090a0b0c0d0e0f\n"), 0o600)
 	bundle := filepath.Join(dir, "ca.pem")
 	os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: systemCA.cert.Raw}), 0o600)
 	os.Setenv("SSL_CERT_FILE", bundle)
 	os.Setenv("SSL_CERT_DIR", dir)
+	return func() {}
 }
 
 func listenTest(t *testing.T) (l net.Listener, dial func() (net.Conn, error)) {

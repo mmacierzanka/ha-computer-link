@@ -19,35 +19,42 @@ import (
 // Tests with it change the computer or need the usual name of the pipe, so only CI sets it.
 const systemTests = "HA_COMPUTER_LINK_SYSTEM_TESTS"
 
-// setUp replaces what the daemon reads from the system.
-func setUp(string) {
+// setUp replaces what the daemon reads from the system. The returned function undoes what outlives the tests.
+func setUp(string) (cleanUp func()) {
 	machineGUID = func() (string, error) { return "00010203-0405-0607-0809-0a0b0c0d0e0f", nil }
 	if os.Getenv(systemTests) != "" {
-		if err := trustOnThisComputer(systemCA.cert); err != nil {
-			panic(err)
+		if os.Getenv("GITHUB_ACTIONS") != "true" {
+			panic(systemTests + " changes the computer, so it is only for CI")
 		}
-		return
+		return trustOnThisComputer(systemCA.cert)
 	}
 	// Go ignores SSL_CERT_FILE on Windows.
 	os.Setenv("GODEBUG", "x509usefallbackroots=1")
 	roots := x509.NewCertPool()
 	roots.AddCert(systemCA.cert)
 	x509.SetFallbackRoots(roots)
+	return func() {}
 }
 
-func trustOnThisComputer(cert *x509.Certificate) error {
-	name, _ := windows.UTF16PtrFromString("ROOT")
+func trustOnThisComputer(cert *x509.Certificate) (distrust func()) {
+	check := func(err error) {
+		if err != nil {
+			panic(err)
+		}
+	}
+	name, err := windows.UTF16PtrFromString("ROOT")
+	check(err)
 	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM_W, 0, 0, windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, uintptr(unsafe.Pointer(name)))
-	if err != nil {
-		return err
-	}
-	defer windows.CertCloseStore(store, 0)
+	check(err)
 	certificate, err := windows.CertCreateCertificateContext(windows.X509_ASN_ENCODING, &cert.Raw[0], uint32(len(cert.Raw)))
-	if err != nil {
-		return err
-	}
+	check(err)
 	defer windows.CertFreeCertificateContext(certificate)
-	return windows.CertAddCertificateContextToStore(store, certificate, windows.CERT_STORE_ADD_ALWAYS, nil)
+	var stored *windows.CertContext
+	check(windows.CertAddCertificateContextToStore(store, certificate, windows.CERT_STORE_ADD_ALWAYS, &stored))
+	return func() {
+		check(windows.CertDeleteCertificateFromStore(stored))
+		check(windows.CertCloseStore(store, 0))
+	}
 }
 
 func testPipeName() string {
