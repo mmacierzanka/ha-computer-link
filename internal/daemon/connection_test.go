@@ -1081,7 +1081,7 @@ func TestNoLateCommands(t *testing.T) {
 func TestSleep(t *testing.T) {
 	ha := newHomeAssistant(t)
 	f, c := connect(t, ha)
-	f.syncLogind()
+	f.syncSystem()
 	if f.system.sleepLocks != 1 {
 		t.Fatalf("%d locks", f.system.sleepLocks)
 	}
@@ -1123,7 +1123,7 @@ func TestSleepWithUnresponsiveHomeAssistant(t *testing.T) {
 	f.config.HomeAssistant = &pairing{server.URL, testKey, f.agentID}
 	f.start()
 	f.waitState(stateConnected, "")
-	f.syncLogind()
+	f.syncSystem()
 	start := time.Now()
 	f.prepareForSleep(true)
 	if took := time.Since(start); took > 2*time.Second || f.system.sleepLocks != 0 {

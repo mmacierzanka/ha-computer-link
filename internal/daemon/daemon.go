@@ -71,7 +71,7 @@ type daemon struct {
 	notifications []*notification // the last ones, the oldest first
 	streams       map[*stream]struct{}
 
-	// Used only while handling the events of logind, which come one at a time.
+	// Used only while handling the events of the system, which come one at a time.
 	sleepLock    io.Closer
 	disconnected chan struct{} // closed when the connection has been closed for sleep
 }
@@ -318,8 +318,8 @@ func (d *daemon) setPairing(ha *pairing) error {
 	})
 }
 
-// syncLogind catches up with logind after the start of either side.
-func (d *daemon) syncLogind() {
+// syncSystem catches up with the operating system after the start of either side.
+func (d *daemon) syncSystem() {
 	sleep, shutdown, err := d.system.preparing(context.Background())
 	if err != nil {
 		log.Print(err)
@@ -484,7 +484,7 @@ func (d *daemon) lockScreens(ctx context.Context, check func() error) error {
 		}
 		changed = d.changes()
 		if screens, err = d.system.screens(ctx); err != nil {
-			continue // logind may be restarting
+			continue // e.g. logind is restarting
 		}
 		if locked = allLocked(screens); locked == nil {
 			return errNoSession
@@ -551,7 +551,7 @@ func (d *daemon) confirmUnlocked(ctx context.Context, asked []screen, changed <-
 		changed = d.changes()
 		screens, err := d.system.screens(ctx)
 		if err != nil {
-			continue // logind may be restarting
+			continue // e.g. logind is restarting
 		}
 		asked = slices.DeleteFunc(asked, func(s screen) bool {
 			i := slices.IndexFunc(screens, func(now screen) bool { return now.id == s.id })
