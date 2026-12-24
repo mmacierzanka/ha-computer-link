@@ -676,7 +676,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 
 **Certificates.** The agent uses the certificate store of Windows. Because it is a service, a CA must be among the trusted root authorities of the *local computer*, not of the user.
 
-**Still to be tried** on a real computer when the agent exists, because Microsoft's documentation leaves it open:
+**Still to be tried** on a real computer, because Microsoft's documentation leaves it open:
 
 - whether `InitiateShutdown` works while nobody is logged in. The documentation mentions `ERROR_NOT_READY` for that case too, and then the retries wouldn't help.
 - whether the signals for sleep also come with Modern Standby.
