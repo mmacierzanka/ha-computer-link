@@ -449,11 +449,12 @@ A system is shown as `my-pc (Windows)`. Without a known host name the title of t
 
 ### Restart buttons
 
-When an entry has several systems, each of them has a button **Restart into …**. The button of the system that runs is there too, but never available, because `restart_targets` of that system doesn't contain it. An entry with one system has none.
+When an entry has several systems, each of them whose `os` is known has a button **Restart into …**. The button of the system that runs is there too, but never available, because `restart_targets` of that system doesn't contain it. An entry with one system has none.
 
-- **Name.** `Restart into {system}`, where `system` is the `os`, e.g. `Restart into Windows`. If another system of the entry has the same `os`, or it isn't known, it is the text from the menu of **Reconfigure**, e.g. `my-pc (Windows)`. `name` in `systems` of `hello` is the same text.
+- **Only with a known `os`.** The button of a system is created once its `os` is known, normally with its first `status` right after pairing, so that its entity ID contains the name of the system. A button that already exists stays when `os` is missing for a while. A system whose agent never sends `os` (older than 0.5.0) has none.
+- **Name.** `Restart into {system}`, where `system` is the `os`, e.g. `Restart into Windows`. If another system of the entry has the same `os`, or it is missing for a while, it is the text from the menu of **Reconfigure**, e.g. `my-pc (Windows)`. `name` in `systems` of `hello` is the same text, also for a system without a button.
 - **Unique ID.** `<entry_id>_restart_into_<button_id>`. So the entity ID stays when a system is renamed, reinstalled or becomes the first one, or when another one is added or removed. It never depends on the name or the place in the list.
-- **Adding and removing** happens at once, without reloading the entry. The button of a removed system is removed from the entity registry, and so is the last one when only one system is left. When the entry is set up, the integration also removes those that no longer belong to a system.
+- **Adding and removing** needs no reload of the entry. A button is added as soon as its system has a known `os` and the entry several systems. A removal takes effect at once: the button of a removed system is removed from the entity registry, and so is the last one when only one system is left. When the entry is set up, the integration also removes those that no longer belong to a system.
 - During the 10 seconds after a lost connection the buttons keep their state like **Restart**, and a press fails with `not_connected`.
 - While `restart_into_error` isn't `null`, Home Assistant shows a repair issue with the names of the computer and the system and the reason. It disappears with the next `status` without the error, and when the entry is unloaded or removed. The countdown itself just ends: **State** goes from `restarting` back to `on` or `locked`.
 
