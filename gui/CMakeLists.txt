@@ -55,6 +55,8 @@ if(LINUX)
     find_package(KF6StatusNotifierItem 6.0 REQUIRED)
     target_sources(core PRIVATE
         src/linux/desktop.h
+        src/linux/notificationtext.cpp src/linux/notificationtext.h
+        src/linux/texts.cpp
     )
     target_link_libraries(core PUBLIC Qt6::DBus KF6::Notifications KF6::StatusNotifierItem)
     target_compile_definitions(ha-computer-link-tray PRIVATE DEFAULT_SOCKET="/run/ha-computer-link/agent.sock")

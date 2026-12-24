@@ -10,45 +10,6 @@ namespace
 constexpr auto WakeOnLanUrl = "https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install.md#wake-on-lan";
 }
 
-ServiceView Texts::service(const ServiceInfo &info, bool connected)
-{
-    if (info.loadState.isEmpty())
-        return {tr("Unknown. The system didn't report the state of the service."), ServiceAction::None};
-    if (info.loadState == u"not-found")
-        return {tr("Not installed. Install the ha-computer-link package, this application only controls the service."),
-                ServiceAction::None};
-    // A service that keeps crashing waits in auto-restart most of the time.
-    if (info.activeState == u"failed" || info.subState == u"auto-restart")
-        return {tr("Failed: %1").arg(failure(info)), ServiceAction::Restart};
-    if (info.activeState == u"inactive") {
-        return {info.unitFileState == u"enabled" ? tr("Stopped") : tr("Disabled"), ServiceAction::Enable};
-    }
-    if (info.activeState == u"deactivating")
-        return {tr("Stopping…"), ServiceAction::None};
-    if (info.activeState == u"activating")
-        return {tr("Starting…"), ServiceAction::Disable};
-    if (info.unitFileState == u"disabled")
-        return {tr("Running, but it won't start with the computer"), ServiceAction::Enable};
-    return {connected ? tr("Running") : tr("Running, but it doesn't respond. Trying to connect…"),
-            ServiceAction::Disable};
-}
-
-QString Texts::failure(const ServiceInfo &info)
-{
-    QString reason;
-    if (info.result == u"exit-code")
-        reason = tr("it exited with code %1.").arg(info.exitStatus);
-    else if (info.result == u"signal" || info.result == u"core-dump")
-        reason = tr("it crashed.");
-    else if (info.result == u"timeout" || info.result == u"watchdog")
-        reason = tr("it didn't respond in time.");
-    else if (info.result == u"start-limit-hit")
-        reason = tr("it kept crashing right after the start.");
-    else
-        reason = tr("%1.").arg(info.result);
-    return tr("%1 Details: journalctl -u ha-computer-linkd").arg(reason);
-}
-
 QString Texts::connection(const QJsonObject &homeAssistant)
 {
     if (!homeAssistant[u"url"].isString())
@@ -179,8 +140,7 @@ QString Texts::error(const QString &code, const QString &message)
     if (code == u"websocket_blocked")
         return tr("A proxy in front of Home Assistant blocks the connection. Turn on WebSocket support in the proxy.");
     if (code == u"replaced")
-        return tr("Another computer uses the same key, usually because its disk was cloned. Give one of them a new "
-                  "/etc/machine-id, restart that computer and pair it.");
+        return keyUsedTwice();
     if (code == u"protocol_error")
         return tr("Home Assistant and this computer didn't understand each other. If this doesn't go away, update HA "
                   "Computer Link on both sides.");
@@ -230,55 +190,7 @@ QString Texts::requestError(int status, const QJsonObject &body)
     return error(problem[u"code"].toString(), problem[u"message"].toString());
 }
 
-QString Texts::escapedBody(const QString &text, bool markup)
-{
-    const QString escaped = text.toHtmlEscaped();
-    // KNotification turns HTML into plain text for a server without markup. The style keeps the line breaks.
-    return markup ? escaped : u"<div style=\"white-space: pre-wrap\">%1</div>"_s.arg(escaped);
-}
-
-QString Texts::escapedLabel(QString label, bool mnemonics)
-{
-    // Servers don't agree on the meaning of a label. Plasma shows it as HTML when it looks like it, even with pictures
-    // from the network, and takes “&” for a shortcut, but only before a letter. An invisible character (word joiner)
-    // after both prevents that and doesn't harm elsewhere.
-    label.replace(u'&', u"&\u2060"_s).replace(u'<', u"<\u2060"_s);
-    return mnemonics ? label.replace(u'&', u"&&"_s) : label;
-}
-
-QString Texts::distinctTitle(const QString &title)
-{
-    // Within a second, Plasma refuses a notification or an update that is the same as the last one, also when that one
-    // is already closed. KNotification doesn't tell, and after an update it may be unable to change or close it. A
-    // varying number of invisible characters (word joiners) prevents that. Three variants, because KNotification merges
-    // quick changes, so a text may be sent again after two of them.
-    static int variant = 0;
-    variant = (variant + 1) % 3;
-    return title + QString(variant, u'\u2060');
-}
-
 QString Texts::pairingNeeded()
 {
     return tr("Next step: pair this computer with Home Assistant.");
-}
-
-QString Texts::waiting()
-{
-    return tr("Waiting for authorization…");
-}
-
-QString Texts::notAuthorized()
-{
-    return tr("Not changed: the authorization was cancelled or refused.");
-}
-
-QString Texts::serviceNotAuthorized()
-{
-    return tr("The service wasn't changed: the authorization was cancelled or refused.");
-}
-
-QString Texts::cancelFailed(bool restart)
-{
-    return restart ? tr("The restart couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.")
-                   : tr("The shutdown couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.");
 }

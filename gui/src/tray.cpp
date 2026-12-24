@@ -1,6 +1,7 @@
 #include "tray.h"
 
 #include "agentclient.h"
+#include "linux/notificationtext.h"
 #include "servicecontrol.h"
 #include "texts.h"
 
@@ -248,7 +249,7 @@ void Tray::notify(const QDateTime &at, qint64 seconds, bool restart)
     m_notification = new KNotification(u"shutdownScheduled"_s, KNotification::Persistent);
     m_notification->setUrgency(KNotification::CriticalUrgency);
     m_notificationTitle = restart ? tr("This computer is about to restart") : tr("This computer is about to shut down");
-    m_notification->setTitle(Texts::distinctTitle(m_notificationTitle));
+    m_notification->setTitle(NotificationText::distinctTitle(m_notificationTitle));
     m_notification->setText(Texts::shutdownNotice(at, seconds, restart));
     connect(m_notification->addAction(tr("Cancel")), &KNotificationAction::activated, this, &Tray::cancelShutdown);
     m_notification->sendEvent();
@@ -258,7 +259,7 @@ void Tray::updateNotice(const QString &text)
 {
     if (!m_notification || !m_notificationCountsDown || m_notification->text() == text)
         return;
-    m_notification->setTitle(Texts::distinctTitle(m_notificationTitle));
+    m_notification->setTitle(NotificationText::distinctTitle(m_notificationTitle));
     m_notification->setText(text);
 }
 
@@ -273,7 +274,7 @@ void Tray::cancelShutdown()
         m_cancelFailed = new KNotification(u"cancelFailed"_s, KNotification::Persistent);
         m_cancelFailed->setUrgency(KNotification::CriticalUrgency);
         const bool restart = m_client->isRestart();
-        m_cancelFailed->setTitle(Texts::distinctTitle(restart ? tr("Couldn't cancel the restart")
+        m_cancelFailed->setTitle(NotificationText::distinctTitle(restart ? tr("Couldn't cancel the restart")
                                                               : tr("Couldn't cancel the shutdown")));
         m_cancelFailed->setText(Texts::cancelFailed(restart));
         m_cancelFailed->sendEvent();

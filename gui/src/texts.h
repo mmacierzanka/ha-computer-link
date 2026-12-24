@@ -19,8 +19,6 @@ class Texts
     Q_DECLARE_TR_FUNCTIONS(Texts)
 
 public:
-    static ServiceView service(const ServiceInfo &info, bool connected);
-    static QString failure(const ServiceInfo &info);
     // For `home_assistant` of the status, without the error.
     static QString connection(const QJsonObject &homeAssistant);
     static bool isUnencrypted(const QString &url);
@@ -39,15 +37,16 @@ public:
     static QString error(const QString &code, const QString &message);
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
-    // Plain text for the body of a notification. `markup` tells whether the notification server knows markup.
-    static QString escapedBody(const QString &text, bool markup);
-    // Plain text for a button of a notification. `mnemonics` tells whether the server turns “&” into a shortcut.
-    static QString escapedLabel(QString label, bool mnemonics);
-    // The title of a notification that is sent or changed right away, never the same twice in a row.
-    static QString distinctTitle(const QString &title);
     static QString pairingNeeded();
+
+    // These name the tools of the platform and its way to ask for an administrator, so each platform has its own.
+    static ServiceView service(const ServiceInfo &info, bool connected);
     static QString waiting();
     static QString notAuthorized();
     static QString serviceNotAuthorized();
     static QString cancelFailed(bool restart);
+
+private:
+    static QString failure(const ServiceInfo &info);
+    static QString keyUsedTwice();
 };

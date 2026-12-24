@@ -3,6 +3,7 @@
 #include "agentclient.h"
 #include "links.h"
 #include "linux/desktop.h"
+#include "linux/notificationtext.h"
 #include "texts.h"
 
 #include <KNotification>
@@ -39,7 +40,7 @@ Notifications::Notifications(AgentClient *client, QObject *parent)
     connect(client, &AgentClient::notificationCleared, this, &Notifications::clear);
     connect(client, &AgentClient::unlocked, this, [this] {
         auto *unlocked = new KNotification(u"screenUnlocked"_s, KNotification::CloseOnTimeout, this);
-        unlocked->setTitle(Texts::distinctTitle(tr("Screen unlocked")));
+        unlocked->setTitle(NotificationText::distinctTitle(tr("Screen unlocked")));
         unlocked->setText(tr("Home Assistant has unlocked the screen."));
         unlocked->sendEvent();
     });
@@ -80,7 +81,7 @@ void Notifications::show(const QJsonObject &notification)
     // LXQt puts more than three actions, with the default one, into a list, which has no shortcuts.
     const bool mnemonics = isDesktop("LXQt"_L1) && buttons.size() < 3;
     for (const QJsonValue &button : buttons) {
-        const QString label = Texts::escapedLabel(button[u"title"].toString(), mnemonics);
+        const QString label = NotificationText::escapedLabel(button[u"title"].toString(), mnemonics);
         connect(shown->addAction(label), &KNotificationAction::activated, this, [this, notification, button, shown] {
             if (m_shown.value(notification[u"id"].toString()) != shown) // a second click
                 return;
@@ -102,9 +103,9 @@ void Notifications::show(const QJsonObject &notification)
         }
         // Servers don't look for markup in the title.
         const QString title = notification[u"title"].toString();
-        shown->setTitle(Texts::distinctTitle(title.isEmpty() ? tr("Home Assistant") : title));
+        shown->setTitle(NotificationText::distinctTitle(title.isEmpty() ? tr("Home Assistant") : title));
         const bool markup = QDBusPendingReply<QStringList>(*capabilities).value().contains(u"body-markup");
-        shown->setText(Texts::escapedBody(notification[u"message"].toString(), markup));
+        shown->setText(NotificationText::escapedBody(notification[u"message"].toString(), markup));
         shown->sendEvent();
     });
 }
