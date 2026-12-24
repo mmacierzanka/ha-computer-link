@@ -112,22 +112,23 @@ jobs:
           $messages = @($events.Message)
           if (@($messages -like 'ha-computer-linkd * started, *dry run: false').Count -ne 2 -or $messages[-1] -ne 'stopped') { throw 'Unexpected events' }
           sc-exe delete $name
-      # As a service, because only that way it gets the account and the privileges of the real one.
-      # It doesn't answer the service control manager, so starting it reports an error.
       - name: Test as LocalSystem with the privileges of the service
         shell: powershell
         run: |
           if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a runner that is thrown away' }
           go test -c -o build\daemon.test.exe ./internal/daemon
+          if ($LASTEXITCODE) { exit 1 }
           $name = 'ha-computer-link-test'
           $output = "$env:RUNNER_TEMP\local-system.txt"
-          New-Service $name -BinaryPathName "$env:SystemRoot\System32\cmd.exe /c set HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST=$env:RUNNER_TEMP&& $PWD\build\daemon.test.exe -test.v -test.run=TestAsLocalSystem > $output 2>&1" | Out-Null
-          sc.exe privs $name SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
-          sc.exe start $name
-          sc.exe delete $name
+          $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument "/c set HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST=$env:RUNNER_TEMP&& $PWD\build\daemon.test.exe -test.v -test.run=TestAsLocalSystem > $output 2>&1"
+          $principal = New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount -RequiredPrivilege SeTcbPrivilege, SeAssignPrimaryTokenPrivilege, SeIncreaseQuotaPrivilege, SeShutdownPrivilege, SeImpersonatePrivilege
+          Register-ScheduledTask $name -Action $action -Principal $principal | Out-Null
+          Start-ScheduledTask $name
+          for ($i = 0; $i -lt 60 -and -not ((Test-Path $output) -and (Select-String '^(PASS|FAIL|panic)' $output)); $i++) { Start-Sleep 1 }
+          "Result of the task: $((Get-ScheduledTaskInfo $name).LastTaskResult)"
+          Unregister-ScheduledTask $name -Confirm:$false
           Get-Content $output
           if (-not (Select-String '^--- PASS: TestAsLocalSystem' $output)) { throw 'Failed' }
-          exit 0
       - uses: actions/upload-artifact@v7
         with:
           name: ha-computer-linkd-windows
