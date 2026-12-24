@@ -390,7 +390,7 @@ A computer may have several operating systems of which one runs at a time (dual 
 - **Add another system.** Shows a code.
 - **Remove a system.** Only when there are several. Asks which one and removes it without a code, also when it isn't running. The last one can't be removed: the user removes the entry instead.
 
-A system is shown as `my-pc (Windows)`, or without the part that isn't known, the first one then as the title of the entry. The second of two with the same text gets ` 2` at the end, and so on. An entry without a key has no menu and shows the code at once. If the list has changed while a form was open, a system that is already gone counts as removed, and a removal that would leave none isn't carried out and shows the form again.
+A system is shown as `my-pc (Windows)`. Without a known host name the title of the entry stands for it, and a missing `os` is left out. The second of two with the same text gets ` 2` at the end, and so on. An entry without a key has no menu and shows the code at once. If the list has changed while a form was open, a system that is already gone counts as removed, and a removal that would leave none isn't carried out and shows the form again.
 
 **Removing a system**, from the menu or by its `bye` with `unpaired`:
 
@@ -405,7 +405,7 @@ A system is shown as `my-pc (Windows)`, or without the part that isn't known, th
 
 - After a `bye` the next system connects like the same one after a restart. The first `status` of any system ends `restarting`, `starting` and the 10 and 60 seconds in the table above.
 - After a power cut or a crash the connection of the previous system may still be there. The new one replaces it like any other [second connection](#connecting). `4000` doesn't reach anyone then.
-- Two systems of one entry that really run at the same time, e.g. one of them in a virtual machine, are not supported. The one that is pushed out gets `4000`, retries *slowly* and pushes out the other one, so they take turns every 4–6 minutes, and a command reaches the one connected at that moment. Such a virtual machine needs an entry of its own. An agent of 0.5.0 does the same, but its text blames only a clone. Home Assistant doesn't use `1001` here, because they would then push each other out every few seconds.
+- Two systems of one entry that really run at the same time, e.g. one of them in a virtual machine, are not supported. The one that is pushed out gets `4000`, retries *slowly* and pushes out the other one, so they take turns every 4–6 minutes, and a command reaches the one connected at that moment. A virtual machine with an installation of its own gets an entry of its own. An agent of 0.5.0 does the same, but its text blames only a clone. Home Assistant doesn't use `1001` here, because they would then push each other out every few seconds.
 
 ### Notifications in Home Assistant
 
