@@ -15,6 +15,8 @@ on:
       - .github/workflows/gui.yml
   pull_request:
     paths: *paths
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -162,3 +164,34 @@ jobs:
           name: ha-computer-link-windows-installer
           path: build/ha-computer-link-*-setup.exe
           retention-days: 5
+
+  release:
+    name: Attach the installer to the release
+    if: github.event_name == 'release'
+    needs: [test, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ha-computer-link-windows-installer
+      - name: Attach it if its version and commit match the tag
+        run: |
+          file=$(echo ha-computer-link-*-setup.exe)
+          version=${file#ha-computer-link-}
+          version=${version%-setup.exe}
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag of the release is $TAG, but its Makefile has the version $version, so it must be v$version. Nothing was attached."
+            exit 1
+          fi
+          commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::The tag $TAG is now at $commit, but this run built $GITHUB_SHA. Nothing was attached. The run of the newer release attaches its own file."
+            exit 1
+          fi
+          gh release upload "$TAG" "$file" --clobber
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

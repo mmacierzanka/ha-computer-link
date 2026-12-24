@@ -67,6 +67,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ## Conventions
 
 - The program and the integration always have the same version number, raised in both repositories together.
+- The maintainer publishes a release by hand, with the tag `v<VERSION in the Makefile>`. `gui.yml` then builds and tests the Windows installer from that tag and attaches it a few minutes later, so check that the file is there. If the run failed for a temporary reason, re-run all its jobs, not only the failed ones, because the built files are kept for only 5 days.
 - Everything in the repository is in English. User-visible GUI strings go through `tr()`.
 - Prefer the standard library. A new dependency needs a reason in the PR description.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
