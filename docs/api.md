@@ -16,6 +16,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `DELETE /v1/shutdown` | everyone |
 | `GET /v1/notifications` | everyone, but each user gets only their own |
 | `POST /v1/notifications/action` | a user who got the notification |
+| `GET /v1/systems` | everyone |
 | `GET /v1/settings` | everyone |
 | `PATCH /v1/settings` | administrator |
 | `POST /v1/pairing` | administrator |
@@ -122,9 +123,10 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 
 ```json
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "hostname": "my-pc",
-  "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "poweroff" },
+  "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "reboot", "system": "Windows" },
+  "restart_into_error": null,
   "network": {
     "interface": "eth0",
     "mac": "aa:bb:cc:dd:ee:ff",
@@ -143,6 +145,8 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported. On Windows it covers [only those from Home Assistant](protocol.md#windows).
   - `type`: `poweroff` or `reboot`. A missing or unknown type means `poweroff`.
+  - `system`: the name of the system that the restart [goes into](protocol.md#restarting-into-another-system), so that a GUI can say e.g. "Restarting into Windows". Missing for any other shutdown or restart.
+- `restart_into_error`: why the last countdown to a restart into another system ended without that restart, e.g. `{ "system": "Windows", "code": "boot_next_failed", "message": "…" }`, otherwise `null`. `code` is one of the [command results](protocol.md#command-results). It stays until Home Assistant schedules another shutdown or restart, or the service is restarted. A program that shows notifications shows one when this field changes from `null`, not for an error that it finds when it connects. A settings window shows it as long as it is there.
 - `network`: the interface that the connection to Home Assistant uses, or without a connection the one with the default route. An interface without a 6-byte hardware address, such as a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
   - `interface`: on Windows the name of the connection, e.g. `Ethernet`.
   - `type`: `ethernet`, `wifi` or `other`. A virtual interface is `other`.
@@ -159,6 +163,9 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 - `url`: the address entered by the user, without trailing slashes. An `http://` address is not encrypted, and a GUI must warn about it.
 - `page_url`: what a click on the tray icon opens. The page of the computer in Home Assistant, or `url` until it is known. It stays while the connection is down and is forgotten by a new pairing. The service has [checked](protocol.md#hello-from-home-assistant) that it leads to the server in `url`. When it is `null`, the click opens the settings.
 - `error`: `{ "code", "message" }` with a code of [pairing and connection](protocol.md#pairing-and-connection). `message` may come from the server, so a GUI shows it as plain text.
+  - `system`: only with `replaced`, when [another system](protocol.md#connecting) of this computer has taken over: its name, empty when it isn't known. A GUI then says that this system is running at the same time. Without the field a clone of the disk uses the same key.
+
+`system` is a name from Home Assistant everywhere, at most 100 characters without control characters. A GUI shows it as plain text.
 
 ### `GET /v1/events`
 
@@ -166,7 +173,7 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 
 ```
 event: status
-data: {"version":"0.5.0","hostname":"my-pc","shutdown":null, ...}
+data: {"version":"0.6.0","hostname":"my-pc","shutdown":null, ...}
 
 ```
 
@@ -226,13 +233,60 @@ Reports a click on a button.
 - `404 unknown_notification`: this user got no such notification, it has no such button, or it can't be answered any more: it was already answered or removed, the service has been restarted since, or 100 newer ones have come.
 - `503 not_connected`: there is no connection to Home Assistant. The click isn't kept for later, but the notification can still be answered.
 
+### `GET /v1/systems`
+
+The other systems of this computer, and the [boot entries](protocol.md#boot-entries) that can be chosen for them. The choice itself is in the settings.
+
+`200`
+
+```json
+{
+  "systems": [
+    {
+      "agent_id": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "name": "Windows",
+      "suggested_boot_entry": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
+    }
+  ],
+  "boot_entries": [
+    {
+      "id": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+      "number": "0000",
+      "name": "Windows Boot Manager"
+    }
+  ]
+}
+```
+
+- `systems`: from Home Assistant, in its order. Empty when the computer has no other system there. `null` when the service doesn't know them: it isn't paired, hasn't been connected since its start, or the integration is older than 0.6.0. Names may repeat, `agent_id` never does.
+  - `suggested_boot_entry`: the `id` of an entry from the list below, or `null`. A GUI [marks it in the list](protocol.md#suggesting-an-entry), but doesn't select it by itself, because saving another setting would then save it too.
+- `boot_entries`: in the order of the firmware. `null` when the service can't read them, e.g. because the computer doesn't start with UEFI. Nothing can be chosen then.
+  - `number`: of `Boot####`, to tell entries with the same name apart, as `efibootmgr` shows it. It may change, so only `id` identifies the entry.
+  - `name`: comes from the firmware and is at most 100 characters without control characters. A GUI shows it as plain text.
+
+The entries are at most 5 seconds old. There is no event for a change, so a GUI asks when it shows them, and again when `home_assistant.state` changes to `connected`. The systems are already known then.
+
+The settings window has a tab **Systems** for this, with a list of entries for each system:
+
+- A service older than 0.6.0 answers `404`, and then there is no tab.
+- When one of the two lists is `null` or `systems` is empty, the tab tells why instead. The window then doesn't send `boot_entries`, which would delete the stored choices.
+- "Not chosen" is in the list too, and a chosen entry that no longer exists is shown as such.
+
 ### `GET /v1/settings`
 
 `200`
 
 ```json
-{ "shutdown_delay_seconds": 15, "allow_unlock": false }
+{
+  "shutdown_delay_seconds": 15,
+  "allow_unlock": false,
+  "boot_entries": {
+    "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
+  }
+}
 ```
+
+`boot_entries` has the `id` of the boot entry chosen for each system, by its `agent_id`. A system without a choice is missing. An entry that isn't in `GET /v1/systems` no longer exists, and a system that isn't there was removed or belongs to another pairing: both have no effect. The field is missing from a service older than 0.6.0.
 
 `allow_unlock` is missing when the service can't unlock the screen, as on Windows. A GUI then doesn't offer it.
 
@@ -242,6 +296,7 @@ Takes any subset of the fields above and returns `200` with the complete setting
 
 - `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
 - `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
+- `boot_entries`: object, `{}` by default. Which boot entry a restart from Home Assistant into another system [uses](protocol.md#boot-entries). It replaces the whole object, so a system that is left out loses its choice. A choice that is already stored is accepted as it is. A new one must have an `agent_id` and an `id` that `GET /v1/systems` returns now, otherwise `422 invalid_boot_entry`, and nothing is changed. For a restart that is already pending the new choice counts.
 
 ### `POST /v1/pairing`
 
