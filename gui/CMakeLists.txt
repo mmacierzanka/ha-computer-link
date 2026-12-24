@@ -37,6 +37,7 @@ add_library(core OBJECT
     src/pairingdialog.cpp src/pairingdialog.h
     src/servicecontrol.h
     src/settingswindow.cpp src/settingswindow.h
+    src/singleinstance.h
     src/texts.cpp src/texts.h
     src/tray.cpp src/tray.h
 )
@@ -58,6 +59,7 @@ if(LINUX)
         src/linux/notificationtext.cpp src/linux/notificationtext.h
         src/linux/servicecontrol.cpp
         src/linux/serviceinfo.h
+        src/linux/singleinstance.cpp
         src/linux/texts.cpp
     )
     target_include_directories(core PUBLIC src/linux)

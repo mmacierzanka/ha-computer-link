@@ -1,6 +1,7 @@
 #include "settingswindow.h"
 
 #include "pairingdialog.h"
+#include "singleinstance.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -234,7 +235,7 @@ void SettingsWindow::decideLaunch()
         return;
     if (m_client->isConnected() && m_client->status()[u"home_assistant"][u"url"].isString()) {
         m_launch.stop();
-        qunsetenv("XDG_ACTIVATION_TOKEN"); // a window opened later would use it in vain
+        SingleInstance::discardLaunchToken();
     } else if (m_client->isConnected() || m_service->info().stopped()) {
         present();
     }
