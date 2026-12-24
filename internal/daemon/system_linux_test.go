@@ -68,7 +68,8 @@ func TestIsScreen(t *testing.T) {
 
 func TestRestartIntoKeepsItsSystem(t *testing.T) {
 	at := time.Now().Add(time.Minute).Truncate(time.Second)
-	next := shutdownStatus{At: at, Type: typeReboot, System: "Windows", agentID: windowsID}
+	name := "Windows"
+	next := shutdownStatus{At: at, Type: typeReboot, System: &name, agentID: windowsID}
 	for name, tc := range map[string]struct {
 		pending *shutdownStatus
 		same    bool

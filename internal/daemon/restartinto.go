@@ -15,7 +15,7 @@ func (d *daemon) restartTarget(ctx context.Context, agentID string) (shutdownSta
 		return shutdownStatus{}, errNoBootEntry
 	}
 	_, err := d.chosenBootEntry(ctx, agentID)
-	return shutdownStatus{Type: typeReboot, System: system.name, agentID: agentID}, err
+	return shutdownStatus{Type: typeReboot, System: &system.name, agentID: agentID}, err
 }
 
 // chosenBootEntry returns the ID of the entry for a system, or errNoBootEntry when none is
@@ -59,12 +59,13 @@ func (d *daemon) restartInto(ctx context.Context, agentID string,
 // restartFailure is why a countdown ended without its restart into another system.
 type restartFailure struct {
 	agentID string
-	system  string
+	system  *string
 	problem
 }
 
 // restartFailed tells Home Assistant and the local programs why the restart of the countdown next
-// didn't come. Call it before the countdown disappears, so that nobody sees that without the reason.
+// didn't come. Call it before the countdown disappears, so that nobody sees that without the reason,
+// and hold d.scheduling or the lock of system.schedule during both, so that no new countdown gets it.
 func (d *daemon) restartFailed(next shutdownStatus, err error) {
 	failure := &restartFailure{next.agentID, next.System, problem{"internal", foreignText(err.Error(), "")}}
 	var known *problem

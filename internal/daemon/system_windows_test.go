@@ -75,9 +75,10 @@ func TestCountdown(t *testing.T) {
 
 func TestCountdownKeepsItsSystem(t *testing.T) {
 	c := newClockwork(t)
-	c.schedule(context.Background(), shutdownStatus{At: c.wall.Add(15 * time.Second), Type: typeReboot, System: "Linux", agentID: linuxID})
+	name := "Linux"
+	c.schedule(context.Background(), shutdownStatus{At: c.wall.Add(15 * time.Second), Type: typeReboot, System: &name, agentID: linuxID})
 	c.wall = c.wall.Add(time.Hour) // the reported time follows
-	if got, err := c.scheduled(context.Background()); err != nil || got.System != "Linux" || got.agentID != linuxID {
+	if got, err := c.scheduled(context.Background()); err != nil || got.System != &name || got.agentID != linuxID {
 		t.Errorf("%+v, %v", got, err)
 	}
 	c.pass(15 * time.Second)

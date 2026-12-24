@@ -91,6 +91,10 @@ func TestRestartInto(t *testing.T) {
 	}
 	c.send(restartInto(windowsID)) // no longer in the systems
 	c.result(1, "no_boot_entry")
+
+	c.send(helloWith("[" + systemJSON(windowsID, "", "null") + "]"))
+	c.send(restartInto(windowsID))
+	countdown("a system without a name isn't a plain restart", "")
 }
 
 func TestRestartWithoutCertainEndIsScheduledAgain(t *testing.T) {

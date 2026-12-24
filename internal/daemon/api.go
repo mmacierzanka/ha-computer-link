@@ -148,7 +148,7 @@ const (
 type shutdownStatus struct {
 	At     time.Time `json:"at"`
 	Type   string    `json:"type"`
-	System string    `json:"system,omitempty"` // the name of the one that a restart goes into
+	System *string   `json:"system,omitempty"` // the name of the one that a restart goes into, nil for any other countdown
 
 	agentID string // of that system, "" for any other countdown
 	// orphan is a restart that may do nothing at its end, because this process hasn't scheduled it.
@@ -157,10 +157,10 @@ type shutdownStatus struct {
 
 // describe is for the log.
 func (s shutdownStatus) describe() string {
-	if s.agentID == "" {
+	if s.System == nil {
 		return s.Type
 	}
-	return "restart into " + foreignText(s.System, "")
+	return "restart into " + foreignText(*s.System, "")
 }
 
 // systemProblem is a problem that may be about another system of this computer.
@@ -200,7 +200,7 @@ func (d *daemon) status(ctx context.Context) (status, error) {
 	}
 	s := status{Version: d.version, Hostname: c.hostname, Shutdown: c.shutdown, Network: c.network, HomeAssistant: link}
 	if f := c.restartFailure; f != nil {
-		s.RestartIntoError = &systemProblem{f.problem, &f.system}
+		s.RestartIntoError = &systemProblem{f.problem, f.system}
 	}
 	return s, nil
 }
