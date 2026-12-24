@@ -49,6 +49,7 @@ private:
     void decideLaunch();
     void updateState();
     void updateTimes();
+    void updateScreenSection();
     void updateButtons();
     void focusNextStep();
     void growToFit();
@@ -99,6 +100,7 @@ private:
     QPushButton *m_pair;
     QPushButton *m_disconnect;
     QPointer<PairingDialog> m_pairing;
+    QWidget *m_screen;
     QCheckBox *m_allowUnlock;
     QLabel *m_unlockWarning;
     QLabel *m_pending;

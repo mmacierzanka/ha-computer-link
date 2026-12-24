@@ -65,3 +65,9 @@ QString Texts::keyUsedTwice()
     return tr("Another computer uses the same key, usually because its disk was cloned. Give one of them a new "
               "/etc/machine-id, restart that computer and pair it.");
 }
+
+QString Texts::untrustedCertificate()
+{
+    return tr("This computer doesn't trust the certificate of Home Assistant. Add the authority that issued it to "
+              "the trusted ones in the system, then disable and enable the service.");
+}

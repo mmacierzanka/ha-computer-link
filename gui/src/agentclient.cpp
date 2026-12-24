@@ -1,7 +1,11 @@
 #include "agentclient.h"
 
+#include "agentnetwork.h"
+#include "serviceinfo.h"
+
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QNetworkAccessManager>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 
@@ -17,10 +21,11 @@ constexpr auto AdministratorTimeout = 10min;
 
 AgentClient::AgentClient(const QString &socketPath, std::chrono::milliseconds idleTimeout, QObject *parent)
     : QObject(parent)
+    , m_network(createAgentNetwork(this))
     , m_socketPath(socketPath)
     , m_idleTimeout(idleTimeout)
 {
-    m_network.setProxy(QNetworkProxy::NoProxy);
+    m_network->setProxy(QNetworkProxy::NoProxy);
     m_retry.setSingleShot(true);
     m_retry.setInterval(RetryDelay);
     connect(&m_retry, &QTimer::timeout, this, &AgentClient::connectToAgent);
@@ -46,7 +51,7 @@ void AgentClient::connectToAgent()
     if (m_events)
         return;
     m_retry.stop();
-    m_events = m_network.get(makeRequest(u"/v1/events"_s, m_idleTimeout));
+    m_events = m_network->get(makeRequest(u"/v1/events"_s, m_idleTimeout));
     connect(m_events, &QNetworkReply::readyRead, this, &AgentClient::readEvents);
     connect(m_events, &QNetworkReply::finished, this, [this] {
         m_events->deleteLater();
@@ -92,7 +97,7 @@ void AgentClient::openNotifications()
         return;
     m_notificationsRetry.stop();
     m_notificationEvent.clear();
-    m_notifications = m_network.get(makeRequest(u"/v1/notifications"_s, m_idleTimeout));
+    m_notifications = m_network->get(makeRequest(u"/v1/notifications"_s, m_idleTimeout));
     connect(m_notifications, &QNetworkReply::readyRead, this, &AgentClient::readNotifications);
     connect(m_notifications, &QNetworkReply::finished, this, [this] {
         const int status = m_notifications->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -133,7 +138,7 @@ void AgentClient::readNotifications()
 QDateTime AgentClient::shutdownAt() const
 {
     const QDateTime at = QDateTime::fromString(m_status[u"shutdown"][u"at"].toString(), Qt::ISODate);
-    if (!m_connected && at < QDateTime::currentDateTimeUtc())
+    if (!m_connected && (ServiceInfo::HoldsCountdown || at < QDateTime::currentDateTimeUtc()))
         return {};
     return at;
 }
@@ -144,7 +149,7 @@ void AgentClient::send(const QByteArray &verb, const QString &path, const QByteA
     QNetworkRequest request = makeRequest(path, timeout);
     if (!body.isEmpty())
         request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_s);
-    QNetworkReply *reply = m_network.sendCustomRequest(request, verb, body);
+    QNetworkReply *reply = m_network->sendCustomRequest(request, verb, body);
     connect(reply, &QNetworkReply::finished, this, [reply, done] {
         reply->deleteLater();
         done({reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),

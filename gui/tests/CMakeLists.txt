@@ -1,4 +1,9 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
+
+qt_add_executable(test_shared test_shared.cpp fakedaemon.h testhelpers.h)
+target_link_libraries(test_shared PRIVATE core Qt6::Test)
+add_test(NAME shared COMMAND test_shared)
+
 find_program(DBUS_DAEMON dbus-daemon)
 if(NOT DBUS_DAEMON)
     message(WARNING "dbus-daemon not found, the tests are skipped")
@@ -14,7 +19,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/share/icons/hicolor/index.theme
 file(COPY ../data/ DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/share/icons/hicolor/symbolic/apps
     FILES_MATCHING PATTERN "*-symbolic.svg")
 
-qt_add_executable(test_gui test_gui.cpp fakes.h)
+qt_add_executable(test_gui test_gui.cpp fakedaemon.h fakes.h testhelpers.h)
 target_link_libraries(test_gui PRIVATE core Qt6::Test)
 target_compile_definitions(test_gui PRIVATE
     DBUS_DAEMON="${DBUS_DAEMON}"

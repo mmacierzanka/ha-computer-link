@@ -39,6 +39,7 @@ public:
 Q_SIGNALS:
     void clicked();
     void buttonClicked(int index);
+    // Doesn't have to follow a close() that came before the notification was sent.
     void closed();
 
 private:

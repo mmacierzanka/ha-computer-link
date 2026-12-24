@@ -184,7 +184,7 @@ void Tray::updateRelevance()
 
 void Tray::updateNotification(const QDateTime &now)
 {
-    // Stays through a disconnect (the client keeps the last status): logind goes on counting down.
+    // Where the system counts down, this stays through a disconnect: the client keeps the last status.
     const QDateTime at = m_client->shutdownAt();
     const bool restart = m_client->isRestart();
     if (at == m_notifiedAt && restart == m_notifiedRestart)

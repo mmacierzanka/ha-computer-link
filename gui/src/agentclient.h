@@ -1,13 +1,14 @@
 #pragma once
 
 #include <QJsonObject>
-#include <QNetworkAccessManager>
 #include <QTimer>
 
 #include <chrono>
 #include <functional>
 
+class QNetworkAccessManager;
 class QNetworkReply;
+class QNetworkRequest;
 
 // The local API of ha-computer-linkd, see docs/api.md.
 class AgentClient : public QObject
@@ -35,7 +36,8 @@ public:
     bool isConnected() const { return m_connected; }
     // The last known status, kept after a disconnect.
     const QJsonObject &status() const { return m_status; }
-    // Invalid when no shutdown or restart is pending. After a disconnect the last known one counts until its time.
+    // Invalid when no shutdown or restart is pending. After a disconnect the last known one counts until its time, unless
+    // the countdown ends with the service.
     QDateTime shutdownAt() const;
     // Whether the pending shutdown is a restart.
     bool isRestart() const
@@ -65,7 +67,7 @@ private:
     void openNotifications();
     void readNotifications();
 
-    QNetworkAccessManager m_network;
+    QNetworkAccessManager *const m_network;
     const QString m_socketPath;
     const std::chrono::milliseconds m_idleTimeout;
     QNetworkReply *m_events = nullptr;

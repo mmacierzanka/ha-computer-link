@@ -31,6 +31,7 @@ add_compile_definitions(
 
 add_library(core OBJECT
     src/agentclient.cpp src/agentclient.h
+    src/agentnetwork.h
     src/desktopnotification.h
     src/links.h
     src/messagearea.cpp src/messagearea.h
@@ -57,6 +58,7 @@ if(LINUX)
     find_package(KF6Notifications 6.0 REQUIRED)
     find_package(KF6StatusNotifierItem 6.0 REQUIRED)
     target_sources(core PRIVATE
+        src/linux/agentnetwork.cpp
         src/linux/desktop.h
         src/linux/desktopnotification.cpp
         src/linux/notificationtext.cpp src/linux/notificationtext.h
