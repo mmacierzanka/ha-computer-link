@@ -182,13 +182,17 @@ void DesktopNotification::Private::remove()
 {
     if (!toast)
         return;
-    try {
-        notifier().Hide(toast);
-        ToastNotificationManager::History().Remove(toHstring(tag), Group, AppId);
-    } catch (const winrt::hresult_error &error) {
-        if (error.code() != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) // the user has just closed it
-            warn("A notification can't be removed", error);
-    }
+    const auto attempt = [](const auto &call) {
+        try {
+            call();
+        } catch (const winrt::hresult_error &error) {
+            if (error.code() != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) // the user has just closed it
+                warn("A notification can't be removed", error);
+        }
+    };
+    // Apart, because one that is only in the notification center must go even if it can't be hidden.
+    attempt([this] { notifier().Hide(toast); });
+    attempt([this] { ToastNotificationManager::History().Remove(toHstring(tag), Group, AppId); });
     toast = nullptr;
 }
 

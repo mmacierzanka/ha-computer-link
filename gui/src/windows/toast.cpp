@@ -38,7 +38,7 @@ bool fits(const QString &xml)
 }
 
 QString build(const QString &id, const QString &title, const QString &text, DesktopNotification::Urgency urgency,
-                 const QStringList &buttons)
+              const QStringList &buttons)
 {
     const bool critical = urgency == DesktopNotification::Urgency::Critical;
     QString xml;
