@@ -508,16 +508,47 @@ func privileges(t *testing.T) map[string]bool {
 	return found
 }
 
+// beService makes this process, started by the service control manager, a running service until the
+// test ends.
+func beService(t *testing.T) {
+	t.Helper()
+	running, ending, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	name := windows.StringToUTF16Ptr("ha-computer-link-test")
+	table := [2]windows.SERVICE_TABLE_ENTRY{{ServiceName: name, ServiceProc: windows.NewCallback(func(uint32, **uint16) uintptr {
+		s := newService(newWindowsSystem())
+		var err error
+		if s.handle, err = windows.RegisterServiceCtrlHandlerEx(name, windows.NewCallback(s.control), 0); err != nil {
+			t.Error(err)
+		}
+		s.report(windows.SERVICE_RUNNING, nil)
+		close(running)
+		<-ending
+		s.report(windows.SERVICE_STOPPED, nil)
+		return 0
+	})}}
+	go func() { ended <- windows.StartServiceCtrlDispatcher(&table[0]) }()
+	select {
+	case <-running:
+	case err := <-ended:
+		t.Fatalf("not started as a service: %v", err)
+	}
+	t.Cleanup(func() {
+		close(ending)
+		<-ended
+	})
+}
+
 // CI runs it as LocalSystem with only the required privileges of the service, while a user is
 // logged in at the console. It starts a harmless program instead of locking.
 func TestAsLocalSystem(t *testing.T) {
-	dir := os.Getenv("HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST") // the user can write there
+	dir := os.Getenv(localSystemTest) // the user can write there
 	if dir == "" {
 		t.Skip("only for CI")
 	}
 	if ownUser() != superuser {
 		t.Fatalf("running as %s", ownUser())
 	}
+	beService(t)
 	if err := enablePrivilege("SeShutdownPrivilege"); err != nil {
 		t.Error(err)
 	}

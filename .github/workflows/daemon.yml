@@ -120,15 +120,16 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $name = 'ha-computer-link-test'
           $output = "$env:RUNNER_TEMP\local-system.txt"
-          $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument "/c set HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST=$env:RUNNER_TEMP&& $PWD\build\daemon.test.exe -test.v -test.run=TestAsLocalSystem > $output 2>&1"
-          $principal = New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount -RequiredPrivilege SeTcbPrivilege, SeAssignPrimaryTokenPrivilege, SeIncreaseQuotaPrivilege, SeShutdownPrivilege, SeImpersonatePrivilege
-          Register-ScheduledTask $name -Action $action -Principal $principal | Out-Null
-          Start-ScheduledTask $name
-          for ($i = 0; $i -lt 60 -and -not ((Test-Path $output) -and (Select-String '^(PASS|FAIL|panic)' $output)); $i++) { Start-Sleep 1 }
-          "Result of the task: $((Get-ScheduledTaskInfo $name).LastTaskResult)"
-          Unregister-ScheduledTask $name -Confirm:$false
+          New-Service $name -BinaryPathName "`"$PWD\build\daemon.test.exe`" -test.v -test.run=TestAsLocalSystem" | Out-Null
+          New-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" Environment -PropertyType MultiString -Value "HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST=$env:RUNNER_TEMP" | Out-Null
+          sc.exe privs $name SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
+          sc.exe start $name
+          for ($i = 0; $i -lt 30 -and -not ((Test-Path $output) -and (Select-String '^(PASS|FAIL|panic)' $output)); $i++) { Start-Sleep 1 }
+          sc.exe query $name
+          sc.exe delete $name
           Get-Content $output
           if (-not (Select-String '^--- PASS: TestAsLocalSystem' $output)) { throw 'Failed' }
+          exit 0
       - uses: actions/upload-artifact@v7
         with:
           name: ha-computer-linkd-windows
