@@ -9,7 +9,14 @@ Supported: Windows 11 and Windows 10 22H2, x64. You need administrator rights. F
 
 Setup installs the service `ha-computer-linkd` and the tray program for all users into `Program Files\HA Computer Link`. The folder can't be changed. The service starts right away and with the computer, and needs no logged-in user.
 
-For an installation without windows run the file as administrator with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It ends with the code `0` on success and `100` when the program is installed but its service didn't start. The other codes are [those of Inno Setup](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes).
+For an installation without windows run the file as administrator with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It ends with one of these codes, or another [one of Inno Setup](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes):
+
+| Code | Meaning |
+|---|---|
+| `0` | Installed. |
+| `5` | A file couldn't be replaced. |
+| `7` | Setup refused to install, the service couldn't be set up, or it didn't stop. |
+| `100` | Installed, but the service didn't start. |
 
 ## First run
 
@@ -80,6 +87,7 @@ The Event Viewer shows what the service has been doing: **Windows Logs > Applica
 | Problem | What to do |
 |---|---|
 | Setup says that the folder already exists | `Program Files\HA Computer Link` is there without an installed program, and Setup doesn't trust what is in it. Check what it contains, delete it and run Setup again. |
+| Setup or Uninstall says that the service didn't stop | Nothing was installed or removed. Restart Windows and try again. |
 | The service doesn't start | Setup or the window says so. The reason is in the Event Viewer. |
 | No notifications | Allow them for HA Computer Link under **Settings > System > Notifications**. They appear only while the tray program runs for the user whose desktop is on the screen. Long texts are shortened. |
 
@@ -111,3 +119,5 @@ A silent uninstallation always keeps them, in `%ProgramData%\ha-computer-link`:
 ```powershell
 & "$env:ProgramFiles\HA Computer Link\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
 ```
+
+It ends with the code `1` when the service didn't stop, and then nothing was removed.
