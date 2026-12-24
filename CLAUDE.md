@@ -38,7 +38,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 
 | Path | Contents | Build |
 |---|---|---|
-| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux |
+| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux. For Windows `CGO_ENABLED=0`, the output `build/ha-computer-linkd.exe` and Go 1.25 or newer, whose `os.File` does the overlapped I/O of the pipe |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `gui/src/linux` | what the GUI implements per platform: tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no D-Bus or KDE header | – |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
@@ -56,7 +56,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
-- On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Until it exists there, run nothing on Windows.
+- On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the service doesn't start on Windows yet.
 
 ## Conventions
 
