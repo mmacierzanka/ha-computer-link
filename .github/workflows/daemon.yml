@@ -40,5 +40,30 @@ jobs:
         with:
           go-version: stable
       - run: go vet ./...
-      - run: go test ./...
+      # They add a CA to the store of the runner and need its administrator rights.
+      - run: go test -race ./...
+        env:
+          CGO_ENABLED: 1
+          HA_COMPUTER_LINK_SYSTEM_TESTS: 1
       - run: go build -o build/ha-computer-linkd.exe ./cmd/ha-computer-linkd
+      - name: Dry run with one request
+        shell: powershell
+        run: |
+          $service = Start-Process build\ha-computer-linkd.exe "--dry-run --state-dir `"$env:RUNNER_TEMP\hacl`" --socket \\.\pipe\ha-computer-link-dev" -PassThru -NoNewWindow
+          try {
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ha-computer-link-dev', 'InOut', 'None', 'Identification')
+            $pipe.Connect(5000)
+            $owner = $pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier])
+            if ($owner -ne [Security.Principal.WindowsIdentity]::GetCurrent().User) { throw "The pipe belongs to $owner" }
+            $request = [Text.Encoding]::ASCII.GetBytes("GET /v1/status HTTP/1.1`r`nHost: localhost`r`nConnection: close`r`n`r`n")
+            $pipe.Write($request, 0, $request.Length)
+            $answer = [IO.StreamReader]::new($pipe).ReadToEnd()
+            if (-not $answer.StartsWith('HTTP/1.1 200 OK') -or -not $answer.Contains('"shutdown":null')) { throw $answer }
+          } finally {
+            Stop-Process $service
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ha-computer-linkd-windows
+          path: build/ha-computer-linkd.exe
+          retention-days: 5
