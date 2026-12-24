@@ -18,8 +18,8 @@ const (
 )
 
 type settings struct {
-	ShutdownDelaySeconds int  `json:"shutdown_delay_seconds"`
-	AllowUnlock          bool `json:"allow_unlock"`
+	ShutdownDelaySeconds int `json:"shutdown_delay_seconds"`
+	unlockSettings
 }
 
 // pairing is what the service needs to connect to Home Assistant.
@@ -66,7 +66,7 @@ func (c config) save(path string) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := createPrivate(tmp)
 	if err != nil {
 		return err
 	}

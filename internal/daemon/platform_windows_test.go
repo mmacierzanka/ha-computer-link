@@ -62,3 +62,13 @@ func TestRunRefusesToStart(t *testing.T) {
 		t.Errorf("the state directory: %v", err)
 	}
 }
+
+func TestUnlockSettingIsMissing(t *testing.T) {
+	f := newFixture(t)
+	if code, body := f.local("GET", "/v1/settings", ""); code != 200 || len(body) != 1 {
+		t.Errorf("%d %v", code, body)
+	}
+	if code, body := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 60, "allow_unlock": true}`); errorCode(body) != "invalid_request" || f.config.ShutdownDelaySeconds != defaultDelay {
+		t.Errorf("%d %v, delay %d", code, body, f.config.ShutdownDelaySeconds)
+	}
+}

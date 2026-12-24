@@ -5,6 +5,17 @@ import (
 	"path/filepath"
 )
 
+type unlockSettings struct {
+	AllowUnlock bool `json:"allow_unlock"`
+}
+
+func (s unlockSettings) unlockAllowed() bool { return s.AllowUnlock }
+
+// createPrivate creates a file that no other user can read.
+func createPrivate(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+}
+
 // replaceFile moves tmp to path. After it returns, a power loss doesn't undo that.
 func replaceFile(tmp, path string) error {
 	if err := os.Rename(tmp, path); err != nil {

@@ -27,7 +27,14 @@ func listenLocal(string) (net.Listener, error) { return nil, errUnsupported }
 
 func osName() string { return "Windows" }
 
-func interfaceDetails(string) (kind, wakeOnLAN string) { return "other", "unknown" }
+func interfaceDetails(*net.Interface) (kind, wakeOnLAN string) { return "other", "unknown" }
+
+// unlockSettings is empty, because the service can't unlock the screen.
+type unlockSettings struct{}
+
+func (unlockSettings) unlockAllowed() bool { return false }
+
+func createPrivate(path string) (*os.File, error) { return os.Create(path) }
 
 // shortcut: a power loss may undo the move, make it durable before Run uses it.
 func replaceFile(tmp, path string) error { return os.Rename(tmp, path) }

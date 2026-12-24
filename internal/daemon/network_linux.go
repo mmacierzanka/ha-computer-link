@@ -1,15 +1,16 @@
 package daemon
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 // interfaceDetails returns the type and the Wake-on-LAN setting of a network interface.
-func interfaceDetails(name string) (kind, wakeOnLAN string) {
+func interfaceDetails(iface *net.Interface) (kind, wakeOnLAN string) {
 	kind, wakeOnLAN = "other", "unknown"
-	sys := filepath.Join("/sys/class/net", name)
+	sys := filepath.Join("/sys/class/net", iface.Name)
 	hardwareType, _ := os.ReadFile(filepath.Join(sys, "type"))
 	if exists(filepath.Join(sys, "phy80211")) || exists(filepath.Join(sys, "wireless")) {
 		kind = "wifi"
