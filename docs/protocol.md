@@ -167,7 +167,7 @@ Every message is one JSON object in a text frame, at most 32 KiB, with a string 
 The agent appends `device_path` to the address entered by the user. It accepts only a path that matches `^(/[A-Za-z0-9_-]+)+$` and has at most 256 characters, and treats anything else as `null`. So `//host`, `\`, a scheme, `@`, `..`, `%`, a query and a fragment are all rejected, and the path can't lead to another server.
 
 - `systems`: the other systems of the entry, without the one that gets the message, at most 32. Empty when there is no other. Missing from an integration older than 0.6.0: the agent then knows of no list, which the local API [tells apart](api.md#get-v1systems) from an empty one.
-  - `agent_id`: of that system. The agent ignores a system whose `agent_id` isn't 64 lowercase hexadecimal digits.
+  - `agent_id`: of that system. The agent ignores a system whose `agent_id` isn't 64 lowercase hexadecimal digits, is its own or repeats an earlier one.
   - `name`: [what the user sees](#restart-buttons). The agent removes control characters and cuts it to 100 characters.
   - `boot_entry`: the last one that this system sent in its [`status`](#status-from-the-agent), or `null`. The agent treats anything but 64 lowercase hexadecimal digits as `null` and uses it only for a [suggestion](#suggesting-an-entry).
 
