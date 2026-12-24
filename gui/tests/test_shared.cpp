@@ -292,6 +292,10 @@ private Q_SLOTS:
         change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
         QTRY_VERIFY(!allow->isChecked());
         QCOMPARE(delay->cleanText(), u"4"_s);
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        delay->interpretText(); // as when the field loses the focus
+        change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
+        QTRY_COMPARE(delay->value(), 25);
     }
 
     void addressIsAlignedWithLabels()

@@ -590,10 +590,10 @@ void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
     updateScreenSection();
-    // A number that is only half typed isn't the value yet.
-    const bool delayEdited =
-        !m_delay->hasAcceptableInput() || m_delay->value() != old[u"shutdown_delay_seconds"].toInt();
-    if (!keepEdits || old.isEmpty() || !delayEdited)
+    // While a number is only half typed, the field still has the old value, which would look like a change to save.
+    if (keepEdits && !old.isEmpty() && !m_delay->hasAcceptableInput())
+        m_settings[u"shutdown_delay_seconds"] = old[u"shutdown_delay_seconds"];
+    else if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
         m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
     if (!keepEdits || old.isEmpty() || m_allowUnlock->isChecked() == old[u"allow_unlock"].toBool())
         m_allowUnlock->setChecked(std::as_const(m_settings)[u"allow_unlock"].toBool());
