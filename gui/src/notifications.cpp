@@ -1,7 +1,8 @@
 #include "notifications.h"
 
 #include "agentclient.h"
-#include "desktop.h"
+#include "links.h"
+#include "linux/desktop.h"
 #include "texts.h"
 
 #include <KNotification>

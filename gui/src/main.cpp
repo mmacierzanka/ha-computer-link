@@ -77,7 +77,7 @@ int main(int argc, char *argv[])
             return 0;
     }
 
-    AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", u"/run/ha-computer-link/agent.sock"_s));
+    AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", QStringLiteral(DEFAULT_SOCKET)));
     ServiceControl service(&client);
     SettingsWindow window(&client, &service);
     QObject::connect(&activation, &Activation::activated, &window, &SettingsWindow::present);

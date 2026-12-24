@@ -1,6 +1,7 @@
 #pragma once
 
-#include "desktop.h"
+#include "links.h"
+#include "linux/desktop.h"
 
 #include <QDateTime>
 #include <QMenu>
