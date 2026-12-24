@@ -61,6 +61,59 @@ jobs:
           } finally {
             Stop-Process $service
           }
+      # Nothing here pairs the service, so it gets no command that shuts down or locks the runner.
+      - name: Run as a service
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a runner that is thrown away' }
+          $name = 'ha-computer-linkd'
+          function sc-exe { sc.exe @args; if ($LASTEXITCODE) { throw "sc.exe $args`: $LASTEXITCODE" } }
+          function status {
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut', 'None', 'Identification')
+            $pipe.Connect(5000)
+            $owner = $pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value
+            if ($owner -ne 'S-1-5-18') { throw "The pipe belongs to $owner" }
+            $request = [Text.Encoding]::ASCII.GetBytes("GET /v1/status HTTP/1.1`r`nHost: localhost`r`nConnection: close`r`n`r`n")
+            $pipe.Write($request, 0, $request.Length)
+            $answer = [IO.StreamReader]::new($pipe).ReadToEnd()
+            if (-not $answer.StartsWith('HTTP/1.1 200 OK') -or -not $answer.Contains('"state":"not_paired"')) { throw $answer }
+          }
+          function service-pid { (Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
+
+          $directory = Join-Path $env:ProgramFiles 'HA Computer Link'
+          New-Item $directory -ItemType Directory | Out-Null
+          Copy-Item build\ha-computer-linkd.exe $directory
+          $source = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$name"
+          New-Item $source | Out-Null
+          New-ItemProperty $source EventMessageFile -PropertyType ExpandString -Value '%SystemRoot%\System32\EventCreate.exe' | Out-Null
+          New-ItemProperty $source TypesSupported -PropertyType DWord -Value 7 | Out-Null
+          New-Service $name -BinaryPathName "`"$directory\ha-computer-linkd.exe`"" -DisplayName 'HA Computer Link' -StartupType Automatic | Out-Null
+          sc-exe privs $name SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
+          sc-exe failure $name reset= 86400 actions= restart/5000/restart/5000/restart/60000
+          sc-exe failureflag $name 1
+          sc-exe qc $name
+          query.exe user
+          $start = Get-Date
+
+          Start-Service $name
+          status
+          $first = service-pid
+          Stop-Process -Id $first -Force
+          for ($i = 0; (Get-Service $name).Status -ne 'Running' -or (service-pid) -eq $first; $i++) {
+            if ($i -gt 30) { throw 'Not started again after a crash' }
+            Start-Sleep 1
+          }
+          status
+          Stop-Service $name
+          $exit = (Get-CimInstance Win32_Service -Filter "Name='$name'").ExitCode
+          if ($exit) { throw "Stopped with $exit" }
+
+          $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = $name; StartTime = $start.AddSeconds(-1) } -Oldest
+          $events | Format-Table TimeCreated, LevelDisplayName, Message -Wrap
+          $messages = @($events.Message)
+          if (@($messages -like 'ha-computer-linkd * started, *dry run: false').Count -ne 2 -or $messages[-1] -ne 'stopped') { throw 'Unexpected events' }
+          sc-exe delete $name
       - uses: actions/upload-artifact@v7
         with:
           name: ha-computer-linkd-windows
