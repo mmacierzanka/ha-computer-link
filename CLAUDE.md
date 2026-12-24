@@ -35,6 +35,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 |---|---|---|
 | `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
+| `gui/src/linux` | what the GUI implements per platform: tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no D-Bus or KDE header | – |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
 | `docs/` | API and user documentation | – |
