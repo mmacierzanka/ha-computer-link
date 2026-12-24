@@ -10,7 +10,8 @@ Connects this computer to Home Assistant so that it can be controlled from there
 - The service opens the connection to Home Assistant, which never connects to the computer. No open port.
 - Everything the service can do goes through the local socket, so it must work without a desktop, a logged-in user or the GUI.
 - Unlocking the screen is off until an administrator allows it on the computer (`allow_unlock`), and never works over `http://`. The daemon checks both right before unlocking and never relies on Home Assistant. Windows has no unlocking.
-- On Linux systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too. On Windows the daemon holds it, so a crash or a stop ends it and the computer stays on.
+- On Linux systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too. For a restart into another system logind only counts down (`dry-reboot`) and the daemon restarts the computer itself, so a crash leaves it on. On Windows the daemon holds it, so a crash or a stop ends it and the computer stays on.
+- A restart into another system writes only the UEFI variable `BootNext`, right before the restart, and puts it back if the restart doesn't come. On Linux a root helper writes it, the daemon stays without privileges. An administrator chooses the boot entry on the computer, Home Assistant sends only the ID of the system.
 - Must work on any distribution with Linux 6.5, systemd 257 and polkit 124, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer. On Windows: 11 and 10 22H2, x64.
 - Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (distribution, host and interface names, paths, addresses).
 
@@ -27,6 +28,9 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Service account | `ha-computer-link` |
 | Socket | `/run/ha-computer-link/agent.sock` |
 | Configuration | `/var/lib/ha-computer-link/config.json`, mode 0600, written by the daemon, holds the key |
+| Boot entries of other systems | `systems.json` next to the configuration, also on Windows |
+| Helper for `BootNext` | `ha-computer-linkd --boot-next`, started as root by `ha-computer-link-boot-next.socket` through `ha-computer-link-boot-next@.service` |
+| Socket of the helper | `/run/ha-computer-link-boot-next.sock` |
 | Packages | `ha-computer-link` (daemon), `ha-computer-link-tray` (GUI, depends on the daemon) |
 | Windows service | `ha-computer-linkd` |
 | Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link` |
@@ -45,7 +49,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `gui/src/linux`, `gui/src/windows` | what the GUI implements per platform: connection to the service, tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no header of D-Bus, KDE or Windows | – |
 | `gui/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
-| `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
+| `packaging/systemd`, `packaging/polkit` | units, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
 | `packaging/windows` | Inno Setup script of the installer and its test, which runs only in CI | `ISCC /DAppVersion=$VERSION packaging\windows\ha-computer-link.iss`. It packs `build/ha-computer-link`, which the Windows job in `gui.yml` makes from both programs, Qt and the licenses |
 | `docs/` | API and user documentation | – |
@@ -60,6 +64,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
+- `--dry-run` never reads or writes a UEFI variable and never connects to the helper for `BootNext`, on both systems. No test does either: they replace the functions that do it.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 - On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the program only starts as a Windows service.
 - Only `serviceMain` lets the daemon reach `InitiateShutdown` and `LockWorkStation`. No test calls `initiateShutdown`, `startLocking` or `LockSession`, they replace `windowsCalls`. Only CI registers the service.
