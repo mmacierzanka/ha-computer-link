@@ -513,7 +513,7 @@ private Q_SLOTS:
         const auto toast = parse(toastXml(u"id"_s, u"{title}"_s, text + QChar(1) + QChar(0xd800), Normal,
                                           {u"Open & <close>"_s, u"Other"_s}));
         QCOMPARE(value(toast, L"//text[1]"), u"\u2060{title}"_s);
-        QCOMPARE(value(toast, L"//text[2]"), text + QChar(0xfffd));
+        QCOMPARE(value(toast, L"//text[2]"), text);
         QCOMPARE(value(toast, L"/toast/@launch"), u"id;click"_s);
         QCOMPARE(value(toast, L"/toast/@scenario"), u"missing"_s);
         QCOMPARE(value(toast, L"//action[1]/@content"), u"Open & <close>"_s);

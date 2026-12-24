@@ -11,7 +11,7 @@ namespace
 QString valid(const QString &text)
 {
     static const QRegularExpression invalid(uR"([^\t\n\r\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}])"_s);
-    return QString::fromUtf8(text.toUtf8()).remove(invalid); // the conversion replaces incomplete surrogate pairs
+    return QString::fromUtf8(text.toUtf8()).remove(invalid); // the conversion sorts out incomplete surrogate pairs
 }
 
 // Windows takes a text in braces for the name of a value that comes separately. An invisible character (word joiner)

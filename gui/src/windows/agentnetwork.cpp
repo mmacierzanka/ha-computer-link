@@ -87,7 +87,8 @@ PipeReply::PipeReply(const QNetworkRequest &request, const QByteArray &method, c
     QIODevice::open(ReadOnly | Unbuffered);
     connect(&m_socket, &QLocalSocket::readyRead, this, &PipeReply::read);
     connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
-        read();
+        if (m_socket.isOpen())
+            read();
         complete();
     });
     m_idle.setSingleShot(true);
