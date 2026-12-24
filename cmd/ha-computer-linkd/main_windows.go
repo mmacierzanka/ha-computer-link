@@ -15,7 +15,10 @@ const defaultSocket = daemon.DefaultSocket
 var (
 	defaultStateDir = daemon.DefaultStateDir()
 	adminRequest    = flag.Bool("admin-request", false, "pass one request of the settings window, only for ha-computer-link-tray")
+	serviceControl  = flag.Bool("control-service", false, "enable, disable or restart the service, only for ha-computer-link-tray")
 	lockSession     = flag.Bool("lock-session", false, "lock the screen of the user who runs it, only for the service")
+
+	controlService = daemon.ControlService // replaced in tests
 )
 
 func run(opts daemon.Options, args []string) error {
@@ -24,6 +27,12 @@ func run(opts daemon.Options, args []string) error {
 			return errArguments
 		}
 		return daemon.AdminRequest(args[0], args[1])
+	}
+	if *serviceControl {
+		if flag.NFlag() != 1 || len(args) != 1 {
+			return errArguments
+		}
+		return controlService(args[0])
 	}
 	if len(args) > 0 || *lockSession && flag.NFlag() != 1 {
 		return errArguments

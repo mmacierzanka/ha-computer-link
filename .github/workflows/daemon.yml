@@ -111,6 +111,19 @@ jobs:
           $events | Format-Table TimeCreated, LevelDisplayName, Message -Wrap
           $messages = @($events.Message)
           if (@($messages -like 'ha-computer-linkd * started, *dry run: false').Count -ne 2 -or $messages[-1] -ne 'stopped') { throw 'Unexpected events' }
+
+          function control($operation, $state, $start) {
+            & "$directory\ha-computer-linkd.exe" --control-service $operation
+            if ($LASTEXITCODE) { throw "--control-service $operation`: $LASTEXITCODE" }
+            $service = Get-Service $name
+            $service.WaitForStatus($state, '00:00:30')
+            if ($service.StartType -ne $start) { throw "$operation`: the start is $($service.StartType)" }
+          }
+          control restart Running Automatic
+          control disable Stopped Disabled
+          control enable Running Automatic
+          status
+          Stop-Service $name
           sc-exe delete $name
       - name: Test as LocalSystem with the privileges of the service
         shell: powershell
