@@ -31,7 +31,7 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 
 The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
 
-**administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then starts itself elevated through UAC, only to repeat this one request. When the user dismisses UAC, nothing is sent.
+**administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then repeats the request through the [elevated helper](#elevated-helper-on-windows).
 
 The service:
 
@@ -39,9 +39,28 @@ The service:
 - creates the pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE` and doesn't start when it already exists, and with `PIPE_REJECT_REMOTE_CLIENTS`, so that no other computer can use it.
 - makes LocalSystem the owner and allows every user to read and write, but not `FILE_CREATE_PIPE_INSTANCE`, so that no one else can add an instance and answer clients instead. Clients can still open the pipe with `GENERIC_READ | GENERIC_WRITE`.
 
-**The real service.** Windows lets only administrators and services create a pipe under `ProtectedPrefix\Administrators`, so an ordinary program can't take the name while the service is stopped. Microsoft doesn't document that, so a client also checks the owner of the pipe before it sends anything, on the same connection or on one opened just before. If it isn't LocalSystem (`S-1-5-18`), the client sends nothing and behaves as if the service weren't running.
+**The real service.** Windows lets only administrators and services create a pipe under `ProtectedPrefix\Administrators`, so an ordinary program can't take the name while the service is stopped. Microsoft doesn't document that, so a client also checks the owner of the pipe on every connection before it sends anything on it. If it isn't LocalSystem (`S-1-5-18`), the client sends nothing and behaves as if the service weren't running.
 
-**During development** the service runs as an ordinary user with another name in `--socket`, e.g. `\\.\pipe\ha-computer-link-dev`, because it can't create the usual one, and that user owns the pipe. A client that gets this name from `HA_COMPUTER_LINK_SOCKET` also accepts its own user as the owner. An elevated client ignores the variable: any program of the user can set it.
+**During development** the service runs as an ordinary user with another name in `--socket`, e.g. `\\.\pipe\ha-computer-link-dev`, because it can't create the usual one, and that user owns the pipe. A client that gets this name from `HA_COMPUTER_LINK_SOCKET` also accepts its own user as the owner.
+
+### Elevated helper on Windows
+
+A GUI never runs elevated itself: even after UAC it could load plugins from places that the environment of the user names, e.g. in `QT_PLUGIN_PATH`. Instead it starts `ha-computer-linkd.exe --admin-request <id>` with the verb `runas`, which shows the UAC prompt. This mode of the service's program sends one request and ends. When the user dismisses UAC, nothing is sent.
+
+The request goes through a pipe, because other programs can read a command line:
+
+1. The GUI creates `\\.\pipe\ha-computer-link-request-<id>`, where `id` is 32 random hexadecimal digits, with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a single instance. Only its own user and Administrators have access, because the user may enter another account in UAC.
+2. The helper connects, and the GUI sends one line: `{ "method": "POST", "path": "/v1/pairing", "body": { … } }`, without a body `null`.
+3. The helper sends the request to the service and returns one line: `{ "status": 204, "body": null }`. `status` is `null` when the service isn't running or isn't the real one.
+
+The helper:
+
+- accepts only an `id` of this form and only the endpoints for administrators from the table above.
+- opens both pipes with `SECURITY_IDENTIFICATION`, so that neither side can use its token, and checks the owner of the service's pipe.
+- takes no paths or settings from the environment, not even `HA_COMPUTER_LINK_SOCKET`, and loads only libraries of Windows from the system directory.
+- ends when no request comes within 10 seconds or the GUI closes the pipe, and never logs the request.
+
+The program is installed where only administrators can write, and the GUI starts it by its full path from its own directory.
 
 ## Conventions
 
@@ -212,14 +231,16 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pai
   -d '{"url": "https://ha.example.com", "code": "1234-5678"}'
 ```
 
-On Windows from PowerShell run as administrator:
+On Windows from Windows PowerShell 5.1, which is part of Windows, run as administrator. It sends nothing if the pipe isn't the service's:
 
 ```powershell
 $body = '{"url": "https://ha.example.com", "code": "1234-5678"}'
 $head = "POST /v1/pairing HTTP/1.1`r`nHost: localhost`r`nConnection: close`r`nContent-Length: $($body.Length)`r`n`r`n"
 $request = [Text.Encoding]::ASCII.GetBytes($head + $body)
-$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut')
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut', 'None', 'Identification')
 $pipe.Connect(5000)
+$owner = $pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value
+if ($owner -ne 'S-1-5-18') { $pipe.Dispose(); throw "Not the service: the pipe belongs to $owner" }
 $pipe.Write($request, 0, $request.Length)
 [IO.StreamReader]::new($pipe).ReadToEnd()
 ```
