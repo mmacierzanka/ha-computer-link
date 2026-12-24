@@ -39,6 +39,7 @@ Within a version changes are only additive:
 - An unknown `action` gets a `result` with `unknown_action`, an unknown `bye` reason counts as `shutdown`.
 - With an agent older than 0.5.0 the integration can't restart the computer or unlock its screen, doesn't know its operating system and doesn't learn of a scheduled restart. Notifications end with `unknown_action`.
 - An integration older than 0.5.0 shows a restart as a shutdown and can cancel its countdown.
+- The agent doesn't know how many [systems](#several-systems-of-one-computer) an entry has, so this works with any agent. An integration up to 0.5.0 has one system in each entry.
 - An unknown error code is shown with its `message`. That text comes from the other side, so both sides cut it to 200 characters, remove line breaks and show it as plain text.
 
 ## Pairing
@@ -64,9 +65,14 @@ Within a version changes are only additive:
 
 **Code.** 8 random digits, shown as `1234-5678`. The agent accepts spaces and hyphens anywhere and sends only the digits. A code works once, for 10 minutes, and only while its config flow is open. It is kept only in memory. A wrong code counts against every active code, and a code becomes invalid at its fifth, so that nobody can go on guessing. Wrong, used and expired codes all get the same `invalid_code`.
 
-**Key.** 32 random bytes in base64url without padding. It isn't a Home Assistant token: it only allows reporting the state of one computer and receiving commands for it. Home Assistant stores the SHA-256 hash of its text in the config entry. The agent stores the key in its configuration file with mode 0600 and never logs it or returns it from the local API.
+**Key.** 32 random bytes in base64url without padding. It isn't a Home Assistant token: it only allows reporting the state of one computer and receiving commands for it. Home Assistant stores the SHA-256 hash of its text in the config entry. The agent stores the key in its configuration file, which only the service and administrators can read, and never logs it or returns it from the local API.
 
-**`agent_id`** tells whether a computer is already known, also after its MAC address or host name has changed or the agent has been reinstalled. It is the lowercase hex HMAC-SHA256 with the 16 bytes of `/etc/machine-id` as the key and `ha-computer-link` as the message, because the machine ID itself shouldn't leave the computer. For Home Assistant it is an opaque string and the unique ID of the config entry. A clone of the disk has the same one, so it needs its own `/etc/machine-id` and a restart of the service before it is paired.
+**`agent_id`** tells whether a system, i.e. an installed Linux or Windows, is already known, also after its MAC address or host name has changed or the agent has been reinstalled. It is the lowercase hex HMAC-SHA256 with the machine ID as the key and `ha-computer-link` as the message, because the machine ID itself shouldn't leave the computer. The machine ID is 16 bytes, written as 32 hexadecimal digits:
+
+- Linux: `/etc/machine-id`.
+- Windows: `MachineGuid` in `HKLM\SOFTWARE\Microsoft\Cryptography`, its digits in the order they are written, without the hyphens.
+
+For Home Assistant the `agent_id` is an opaque string, and that of the first system is the unique ID of the config entry. A clone of the disk has the same one, so it needs its own machine ID and a restart of the service before it is paired.
 
 The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key without connecting and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
 
@@ -75,19 +81,28 @@ Home Assistant checks the request in this order. Only step 3 counts as a wrong c
 1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`.
 2. A common version, otherwise `400 agent_outdated` or `400 integration_outdated`.
 3. The code, otherwise `403 invalid_code`.
-4. The computer has no other entry, otherwise `409 already_paired` (see the table).
+4. The system doesn't belong to another entry, otherwise `409 already_paired` (see the table).
+
+An entry can have [several systems](#several-systems-of-one-computer). *Unknown* is an `agent_id` that no entry has, neither as its first system nor as a further one. Disabled entries count too.
 
 | Code from | `agent_id` | Result |
 |---|---|---|
 | **Add integration** | unknown | new entry titled with the host name |
-| **Add integration** | of an entry | that entry gets the new key, no second entry is created |
-| **Reconfigure** or reauthentication of an entry | of the same entry | the entry gets the new key |
-| **Reconfigure** or reauthentication of an entry | unknown | the entry gets the new key and `agent_id`: the system was reinstalled or the computer replaced |
-| **Reconfigure** or reauthentication of an entry | of another entry | `already_paired` |
+| **Add integration** | of any system of an entry | that system gets the new key, no second entry is created |
+| **Reconfigure**, pair again or replace | of the chosen system | the system gets the new key |
+| **Reconfigure**, pair again or replace | unknown | the chosen system gets the new key and `agent_id` and keeps its place: it was reinstalled or the computer replaced |
+| **Reconfigure**, pair again or replace | of another system of this entry | that other system gets the new key, the chosen one stays as it is |
+| **Reconfigure**, add another system | unknown | the system is added to the entry |
+| **Reconfigure**, add another system | of any system of this entry | that system gets the new key, nothing is added |
+| Reauthentication | the unique ID of the entry | the entry gets the new key |
+| Reauthentication | unknown | the entry gets the new key and `agent_id` |
+| **Reconfigure** or reauthentication | of any system of another entry | `already_paired` |
+
+What the entry has at the moment of the request decides, not what it had when the code was shown. If the chosen system has been removed meanwhile, the code adds another system. If the entry has no system with a key any more, the code works like one from reauthentication.
 
 **When the key becomes valid**
 
-- *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key with `1001`. An entry has one key, so the old one no longer works. The config flow only shows the result. Any other open reauthentication of that entry ends at once.
+- *Existing entry.* Before answering `200` Home Assistant writes the new hash and the `agent_id` to the entry and closes the connection that used the old key of this system with `1001`. A system has one key, so the old one no longer works. A connection of another system of the entry stays. The config flow only shows the result. Any other open reauthentication of that entry ends at once, and so does a flow that would still create an entry for the same `agent_id`.
 - *New entry.* It is created by the last step of the config flow, usually a moment after the `200`. Until then connecting with the key returns `not_ready`. If the browser doesn't run that step within 10 seconds, e.g. because the phone with the code has gone to sleep, the integration runs it itself. It must take effect only once, even if both run it at the same moment. If the flow is removed before, the key is dropped.
 
 **Reconfigure** and reauthentication don't depend on the browser either: 10 seconds after their code was used, expired or became invalid, the integration runs the next step itself. **Add integration** whose code expired or became invalid stays open instead, so that a browser whose connection survived can still show the reason.
@@ -111,13 +126,13 @@ Home Assistant checks in this order, then opens the WebSocket:
 
 Right after that both sides speak without waiting for each other: Home Assistant sends `hello`, the agent sends `status`. The agent counts as connected after `hello`, for Home Assistant the computer is connected after the first `status`. A side that doesn't get this message within 10 seconds closes the connection with `protocol_error`.
 
-**Second connection with the same key.** The new one wins and the old one is closed with `replaced`. An agent never has two connections, so one that sees `replaced` knows that something else uses its key, e.g. a clone of the disk.
+**Second connection.** An entry has one connection. The newest one wins and the old one is closed with `replaced`, no matter which systems of the entry they belong to. An agent never has two connections, so one that sees `replaced` knows that something else has connected: a clone of the disk with the same key, or [another system](#several-systems-of-one-computer) of the same entry.
 
 **Retrying.** The first attempt after the start, pairing or waking up is immediate. After that the agent waits a random time between half of and the whole of 1, 2, 4, 8, 16, 30, 30… seconds, but at least 1. A connection that lasted 30 seconds starts the series again. After an error marked *slow* in the [list](#error-codes) and after any `401` it waits 4–6 minutes instead: only the user can fix it, and frequent `401` responses may get the computer blocked by a proxy.
 
 **Liveness.** Both sides send a WebSocket ping every 15 seconds and drop the connection when the pong doesn't come within 7.5–10 seconds, so a dead connection is noticed after at most 25 seconds.
 
-**Closing.** `1001` when Home Assistant stops, the entry gets a new key, or it is reloaded, disabled or removed: the agent retries and learns the reason from the answer. `4000` is `replaced`, `4001` is `protocol_error`. Any other code means a retry.
+**Closing.** `1001` when Home Assistant stops, the system gets a new key or is removed from the entry, or the entry is reloaded, disabled or removed: the agent retries and learns the reason from the answer. `4000` is `replaced`, `4001` is `protocol_error`. Any other code means a retry.
 
 ## Messages
 
@@ -154,21 +169,21 @@ The agent appends `device_path` to the address entered by the user. It accepts o
 }
 ```
 
-Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds, and so may a logout that leaves a process running and isn't followed by a login screen, because logind doesn't announce it. When logind doesn't answer right after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again.
+Always the complete state, sent right after connecting and whenever a field other than `time` changes. Changes of the host name and the network may take up to 15 seconds, and so may a logout that leaves a process running and isn't followed by a login screen, because logind doesn't announce it. When logind doesn't answer right after connecting, the agent has no state to send, so Home Assistant closes the connection after 10 seconds with `protocol_error` and the agent connects again. What is different on Windows is [below](#windows).
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
-- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. A missing field means an agent older than 0.5.0.
+- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. On Windows it is always `Windows`. A missing field means an agent older than 0.5.0.
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the agent (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
   - `type`: `poweroff` or `reboot`. `reboot` also covers logind's `kexec` and `soft-reboot`. A missing or unknown type means `poweroff`.
 - `locked`: whether the screen is locked. It covers the graphical sessions of users on this computer, also those in the background after switching users, but no remote ones:
   - `true`: there is at least one and all of them are locked.
   - `false`: at least one isn't locked, so `lock` has something to do.
   - `null`: there is none, e.g. nobody is logged in, the login screen is shown, or only text terminals and remote sessions are open. A missing field, from an agent older than 0.4.0, means the same.
-- `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
+- `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`, so never on Windows. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 
-Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
+Home Assistant stores the last `mac` that wasn't `null` in the entry, whichever system sent it, and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
 
 **Clocks.** Home Assistant only looks at whether `shutdown` is `null` and at its `type`, not at the time in it. So nothing depends on equal clocks, except the validity of the certificate.
 
@@ -187,7 +202,7 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry and uses it
 - `unlock`: unlocks the sessions covered by `locked` that a seat shows now and that are locked. Unlike `lock` it leaves those in the background alone, so it may have something to do also when `locked` is `false`. Succeeds when the ones shown are already unlocked. It is `ok` only after the desktop has confirmed it by clearing `LockedHint` in logind, for which it has 5 seconds. The agent checks right before unlocking that `can_unlock` is still `true`, whatever Home Assistant has been told, and otherwise answers `unlock_not_allowed`.
 - `notify` and `clear_notification`: see [Notifications](#notifications).
 
-The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it.
+The countdown belongs to logind: a lost connection, a restart of the agent or unpairing doesn't stop it. On Windows it belongs to [the agent](#windows), so only a lost connection or unpairing doesn't stop it.
 
 ### `result` (from the agent)
 
@@ -212,14 +227,14 @@ The agent carries out commands one at a time in the order they came, but `notify
 { "type": "bye", "reason": "shutdown" }
 ```
 
-The last message before the agent closes the connection with `1000`. Home Assistant ignores anything after it, and also the `bye` itself when the entry has another key by now.
+The last message before the agent closes the connection with `1000`. Home Assistant ignores anything after it, and also the `bye` itself when the system has another key by now.
 
 | `reason` | When | Home Assistant |
 |---|---|---|
 | `shutdown` | the computer is powering off or halting | disconnected at once |
 | `restart` | the computer is restarting, also when no countdown came before | disconnected at once, [restarting](#home-assistant) |
 | `sleep` | the computer is going to sleep | disconnected at once |
-| `unpaired` | disconnected or paired elsewhere by the user | disconnected at once; the key is deleted and reauthentication starts |
+| `unpaired` | disconnected or paired elsewhere by the user | disconnected at once; [the system is removed](#several-systems-of-one-computer) from the entry. If it was the only one, only its key is deleted and reauthentication starts |
 
 When only the service stops, e.g. for an update, it closes the connection with `1001` and no `bye`.
 
@@ -298,7 +313,7 @@ A command can therefore be at most about 25 seconds late, after a short network 
 
 ## Home Assistant
 
-One config entry is one computer. Removing it invalidates the key.
+One config entry is one computer, with one or [several systems](#several-systems-of-one-computer). Removing it invalidates all its keys.
 
 | State | From | To |
 |---|---|---|
@@ -335,11 +350,11 @@ All but **Restart**, **Cancel countdown** and **Screen lock** are always availab
 
 More values may be added later.
 
-**Restarting.** After a `bye` with `restart`, or after a connection lost without a `bye` during the countdown to a restart, the computer is restarting for the **Computer startup time** and 90 seconds more, counted from that moment. 90 seconds is how long systemd lets a service stop by default. With a startup time of 0 the computer isn't restarting at all without a connection, only disconnected. The first `status` or a `bye` with another reason ends it at once, a magic packet doesn't. Reloading the entry or restarting Home Assistant ends it too.
+**Restarting.** After a `bye` with `restart`, or after a connection lost without a `bye` during the countdown to a restart, the computer is restarting for the **Computer startup time** and 90 seconds more, counted from that moment. 90 seconds is how long systemd lets a service stop by default. With a startup time of 0 the computer isn't restarting at all without a connection, only disconnected. The first `status`, from any system of the entry, or a `bye` with another reason ends it at once, a magic packet doesn't. Reloading the entry or restarting Home Assistant ends it too.
 
 **Starting.** After a magic packet has been sent, by the switch or the power button, the switch is on without a connection for the **Computer startup time** from the options of the entry: 0–600 seconds, 60 by default, 0 turns this off. The first `status` or a `bye` ends it at once, and another magic packet starts it again. Turning the switch off is still an error. Reloading the entry or restarting Home Assistant ends it too.
 
-An entry without a key (after `unpaired`) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it. When that code expires or becomes invalid, it returns to the form instead of aborting: the end of the flow would also remove the request from the user's sight.
+An entry without a key (after `unpaired` from its only system) is set up like that of a computer that is off, so waking still works, and asks for reauthentication. Reauthentication first shows a form and creates a code only after the user has opened and submitted it. When that code expires or becomes invalid, it returns to the form instead of aborting: the end of the flow would also remove the request from the user's sight.
 
 The integration has to take care of these, all true for Home Assistant 2026.10:
 
@@ -347,12 +362,50 @@ The integration has to take care of these, all true for Home Assistant 2026.10:
 - **Set up the integration before showing the code.** Otherwise adding the first entry does it in the request of the browser, and Home Assistant doesn't repeat a setup that was cancelled together with that request.
 - **Return `401` and `403` as a response.** Raising `HTTPUnauthorized` counts as a failed login: it notifies the user, and with `login_attempts_threshold` set Home Assistant blocks the address of the computer.
 - **Show the code in a progress step.** Its last step runs only when the browser or the integration calls `async_configure` for the flow, so the agent may connect before the entry exists.
-- **Don't reload the entry** when the key, the `agent_id` or the `mac` is written. A reload aborts its open reauthentication.
+- **Don't reload the entry** when anything about its systems or the `mac` is written. A reload aborts its open reauthentication.
+- **Look for an `agent_id` in `more_systems` of all entries too.** Home Assistant itself finds an entry only by its unique ID.
 - **Start reauthentication again when a Reconfigure flow ends** and the entry still has no key. Home Assistant ignores the request while another such flow of the entry is open.
 - **Clean up in `finally`.** Home Assistant cancels the handler of a WebSocket when the connection breaks.
 - **Don't wait for the old connection** when replacing it: closing a dead one takes seconds.
 - `WebSocketResponse(heartbeat=15)` is the whole liveness check. A missing pong leaves a `TimeoutError` in `exception()`.
 - Close the connections when Home Assistant stops.
+
+### Several systems of one computer
+
+A computer may have several operating systems of which one runs at a time (dual boot), each with its own agent, key and `agent_id`. The agents don't know about each other. The device, the entities and their unique IDs, the notify action, the options and the MAC address belong to the entry, so automations work with whichever system runs. The sensor **Operating system** tells which one it is. A magic packet only turns the computer on, the boot loader chooses the system.
+
+**In the entry.** An `agent_id` is at most once in all entries.
+
+| Where | What |
+|---|---|
+| unique ID, `key_hash` | `agent_id` and hash of the key of the first system, as in 0.5.0 |
+| `hostname`, `os` | names of the first system |
+| `more_systems` | list of the further ones in the order they were added, each with `agent_id`, `key_hash`, `hostname` and `os` |
+
+`hostname` comes from the pairing request, and each `status` updates both names of its system. `os` is missing before the first `status` or when it isn't sent, and an entry from 0.5.0 has none of the new fields until its next `status`. There is no migration. After a downgrade to 0.5.0 the first system still works and the others get `invalid_key`. When it sets up an entry, the integration puts in order what 0.5.0 may have left behind: it first drops the systems in `more_systems` whose `agent_id` is the unique ID of an entry, then, if there is no `key_hash`, lets the next system take over as below.
+
+**Reconfigure** has a menu:
+
+- **Pair again or replace a system.** Asks which one if there are several, then shows a code.
+- **Add another system.** Shows a code.
+- **Remove a system.** Only when there are several. Asks which one and removes it without a code, also when it isn't running. The last one can't be removed: the user removes the entry instead.
+
+A system is shown as `my-pc (Windows)`. Without a known host name the title of the entry stands for it, and a missing `os` is left out. The second of two with the same text gets ` 2` at the end, and so on. An entry without a key has no menu and shows the code at once. If the list has changed while a form was open, a system that is already gone counts as removed, and a removal that would leave none isn't carried out and shows the form again.
+
+**Removing a system**, from the menu or by its `bye` with `unpaired`:
+
+- Its key becomes invalid at once, so its agent gets `invalid_key`. Its connection is closed with `1001`, unless the `bye` did it. The connection of another system stays.
+- If the first system goes and others remain, the oldest of `more_systems` takes over: its `agent_id` becomes the unique ID, its `key_hash`, `hostname` and `os` move to the entry, and it leaves the list, all in one change. Nothing else in the entry changes and its key stays valid.
+- Reauthentication starts only when none is left, so there is always only one system to pair again. The unique ID then stays, and with it **Add integration** still recognizes the computer.
+- A removed system is forgotten while others remain. It comes back with **Add another system**. The code of **Add integration** would create a new entry for it.
+
+**A system with an entry of its own** can't join another entry: `already_paired`. The user first removes that entry, or removes the system from it if it has others.
+
+**Changing the system.**
+
+- After a `bye` the next system connects like the same one after a restart. The first `status` of any system ends `restarting`, `starting` and the 10 and 60 seconds in the table above.
+- After a power cut or a crash the connection of the previous system may still be there. The new one replaces it like any other [second connection](#connecting). `4000` doesn't reach anyone then.
+- Two systems of one entry that really run at the same time, e.g. one of them in a virtual machine, are not supported. The one that is pushed out gets `4000`, retries *slowly* and pushes out the other one, so they take turns every 4–6 minutes, and a command reaches the one connected at that moment. A virtual machine with an installation of its own gets an entry of its own. An agent of 0.5.0 does the same, but its text blames only a clone. Home Assistant doesn't use `1001` here, because they would then push each other out every few seconds.
 
 ### Notifications in Home Assistant
 
@@ -395,6 +448,11 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 ## The agent
 
 - **WebSocket library:** `github.com/coder/websocket` v1.8.15. It is the last version that builds with Go 1.24 of Debian 13, v1.8.16 and later need Go 1.26.
+- The agent never logs the text, the links or the buttons of a notification.
+- No failure of the connection stops the service or affects the local API.
+
+### Linux
+
 - **Build with cgo.** Without it Go doesn't resolve `.local` names through Avahi, and `homeassistant.local` is the default address of Home Assistant.
 - Go reads the system's CA list once per process, so a newly added CA works after a restart of the service.
 - logind schedules `poweroff` and `reboot`. With `--dry-run` the agent uses `dry-poweroff` and `dry-reboot` instead: logind reports them in `ScheduledShutdown` like real ones, but when the countdown ends it only drops them, without `PrepareForShutdown`. So the computer never powers off or restarts because of the agent.
@@ -403,8 +461,67 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - The state of the sessions comes from logind, whose signals about new, changed and removed sessions make the agent check it again at once. A session counts when it has a seat, isn't remote or closing, its type is `x11`, `wayland` or `mir`, and logind says that it can be locked (`CanLock`), which leaves out the login screen.
 - Locking and unlocking need a desktop that follows the `Lock` and `Unlock` signals of logind and sets `LockedHint`, e.g. KDE Plasma or GNOME. With others `lock` ends with `lock_unconfirmed`, `unlock` with `unlock_unconfirmed`, or `locked` stays `false`.
 - Every unlocking is logged in the journal. Once the desktop has confirmed it within the 5 seconds, the user is told with [`unlocked`](api.md#get-v1notifications), also when the connection is lost meanwhile.
-- The agent never logs the text, the links or the buttons of a notification.
-- No failure of the connection stops the service or affects the local API.
+
+### Windows
+
+Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is said here instead of logind. Names of functions and codes are those of the Windows API.
+
+**Service.** It runs as LocalSystem, starts with the computer and needs no logged-in user. Its required privileges are only `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` and `SeIncreaseQuotaPrivilege` (to start a process in the session of the user), `SeShutdownPrivilege`, and `SeImpersonatePrivilege` (to identify the callers of the local API). After a crash Windows starts it again. It logs to the Application event log.
+
+**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are.
+
+**Countdown.** Windows has no documented way to read a pending shutdown, so the agent holds the countdown itself, in memory:
+
+- `shutdown` in the status is only the agent's own power-off or restart. One scheduled elsewhere, e.g. with `shutdown /t`, isn't reported, and `cancel_shutdown` leaves it alone and succeeds.
+- Only Home Assistant and the [local API](api.md#delete-v1shutdown) cancel it. `shutdown /a` doesn't.
+- When the service crashes, the countdown is gone and the computer stays on. After a crash during the countdown to a restart Home Assistant shows `restarting` until the agent is back.
+- When the service is stopped, e.g. for an update, it drops the countdown, sends the `status` without it and then closes with `1001`. It doesn't come back after the start.
+- When the computer goes to sleep, or has slept without a signal (see **Clocks**), the countdown is dropped too. Otherwise the computer would turn off right after waking up, or after the next start with fast startup.
+- Changing the time of the computer doesn't change the length of the countdown.
+
+**At the end of the countdown** the agent calls [`InitiateShutdown`](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiateshutdownw) with a grace period of 0, `SHUTDOWN_FORCE_OTHERS`, `SHUTDOWN_FORCE_SELF`, `SHUTDOWN_GRACE_OVERRIDE`, a planned reason, and `SHUTDOWN_POWEROFF` or `SHUTDOWN_RESTART`:
+
+- Programs are closed by force and **unsaved work is lost**. `blocked` therefore never comes from Windows.
+- Without `SHUTDOWN_HYBRID` it is always a full shutdown, never fast startup.
+- `SHUTDOWN_GRACE_OVERRIDE` makes it replace a shutdown that someone has scheduled for later. Without it the call would fail with `ERROR_SHUTDOWN_IS_SCHEDULED`.
+- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type succeeds, the one for the other type and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null` and the agent forgets the call, also for the reason of a later `bye`.
+- `ERROR_NOT_READY` can be temporary, e.g. [while a user is logging in](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownexw#remarks). The agent repeats the call every 2 seconds for at most 30 seconds. Until then `shutdown` stays in the status and can still be cancelled.
+- After that, or after any other error, `shutdown` becomes `null`, the computer stays on, and the error is logged. The command was already answered with `ok`, so Home Assistant learns it only from the status.
+
+With `--dry-run` the countdown is the same, but at its end `shutdown` only becomes `null`. The agent never calls `InitiateShutdown` then, and only logs a lock.
+
+**Sessions.** The service reads them with the WTS functions and checks them again at once after every `SERVICE_CONTROL_SESSIONCHANGE`. The *console session* is the one from `WTSGetActiveConsoleSessionId`. Only sessions with a logged-in user count for `locked`:
+
+| Session | Counts as |
+|---|---|
+| console, `WTSActive` | locked with `WTS_SESSIONSTATE_LOCK` in `WTSINFOEX`, otherwise not locked |
+| `WTSDisconnected`: in the background after switching users, or left by a closed remote desktop connection | locked, because returning to it needs signing in |
+| any other `WTSActive`: remote desktop (RDP) | not counted |
+
+So `locked` is `null` when only the login screen is shown and nobody is logged in, and also while the only user works through RDP. After they disconnect it is `true`.
+
+- `lock` is about the console session, because the disconnected ones count as locked already. The service starts a process in it as its user, which calls `LockWorkStation`. That function only starts the locking, so the result is `ok` only when the state of the session confirms it within the 5 seconds, otherwise `lock_unconfirmed`, e.g. when a policy has turned locking off.
+- `unlock` always ends with `unlock_not_allowed`.
+- Notifications go to the user of the console session when it is `WTSActive`, also when it is locked. While the login screen is shown or the user works through RDP the result is `not_shown`.
+
+**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. Without these signals only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
+
+**Clocks.** `QueryInterruptTime` stands for `CLOCK_BOOTTIME`, `QueryUnbiasedInterruptTime`, which stops during sleep, for `CLOCK_MONOTONIC`. When their difference has grown by more than a second since the countdown began, the countdown is dropped.
+
+**`bye` at shutdown.** The service accepts `SERVICE_CONTROL_PRESHUTDOWN`, which comes before other services are told about the shutdown, sends `bye`, closes the connection and stops. Windows has no reliable documented way to tell a service whether the computer powers off or restarts:
+
+- `restart` or `shutdown` according to the countdown, if the agent's own `InitiateShutdown` has succeeded in the last 2 minutes. An ordinary stop of the service sends it then too.
+- otherwise `shutdown`. So after a restart from the Start menu, by Windows Update or with `shutdown /r`, Home Assistant shows `off` instead of `restarting` until the computer is back.
+- **Fast startup**, on by default, turns **Shut down** in the Start menu into a hibernation without the users. A service [gets the signal for sleep](https://learn.microsoft.com/en-us/windows-hardware/test/assessments/suspend-services-duration) then, so the agent sends `sleep` and Home Assistant shows `asleep`.
+
+**Wake-on-LAN.** Microsoft [supports it](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/wake-on-lan-feature) from sleep (S3) and hibernation (S4). After a shutdown with fast startup Windows turns it off. After a full shutdown (S5), like that of the agent, it depends on the network card and the firmware.
+
+**Certificates.** The agent uses the certificate store of Windows. Because it is a service, a CA must be among the trusted root authorities of the *local computer*, not of the user.
+
+**Still to be tried** on a real computer when the agent exists, because Microsoft's documentation leaves it open:
+
+- whether `InitiateShutdown` works while nobody is logged in. The documentation mentions `ERROR_NOT_READY` for that case too, and then the retries wouldn't help.
+- whether the signals for sleep also come with Modern Standby.
 
 ## Security
 
@@ -415,6 +532,8 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
 - With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
+- On Linux the service is an unprivileged user. On Windows it is LocalSystem, because only that account can start a process in the session of a user. The reduced privileges don't contain a flaw in it: it keeps `SeTcbPrivilege` and the access of LocalSystem to files and the registry, so whoever takes over the service has the whole computer. They only leave out what it never needs, such as loading drivers. What protects it is how little it accepts: no network port, and the [rules for the pipe](api.md#windows).
+- On Windows the UAC prompt names only the program, not the request. Any program of the user can start the [elevated helper](api.md#elevated-helper-on-windows) with a request of its own, e.g. to pair the computer with another Home Assistant, and the prompt looks the same. So approve it only right after your own action in the settings window.
 
 ## Error codes
 
@@ -428,19 +547,19 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 |---|---|---|---|
 | `invalid_url` | agent | – | the address isn't `http://` or `https://` with a host, or has a user name, a query or a fragment |
 | `invalid_code` | agent, HA 403 | – | not 8 digits, or a wrong, used or expired code |
-| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this one has its own |
+| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this system is already in an entry: remove it there first |
 | `invalid_request` | HA 400 | – | malformed pairing request |
-| `invalid_key` | HA 401 | slow | the computer was removed from Home Assistant or paired again: pair it once more |
+| `invalid_key` | HA 401 | slow | the computer or this system of it was removed from Home Assistant or paired again: pair it once more |
 | `not_ready` | HA 503 | normal | the integration is starting, pairing isn't finished in Home Assistant yet, or the computer is disabled there |
 | `agent_outdated` | HA 400 | slow | update the program on the computer |
 | `integration_outdated` | HA 400 | slow | update the integration in Home Assistant |
 | `websocket_blocked` | HA 400 | normal | a proxy in front of Home Assistant doesn't pass WebSocket connections |
-| `replaced` | HA 4000 | slow | another computer uses the same key, usually a clone of the disk: give one of them a new `/etc/machine-id`, restart its service and pair it |
+| `replaced` | HA 4000 | slow | another connection has taken over. Either a clone of the disk uses the same key: give one of them a new machine ID (`/etc/machine-id`, on Windows `MachineGuid`), restart its service and pair it. Or [another system](#several-systems-of-one-computer) of the same entry is running at the same time: give it an entry of its own |
 | `protocol_error` | either side, 4001 | normal | an invalid message, or none within 10 seconds |
 | `connection_lost` | agent | normal | an open connection ended for any other reason |
 | `cannot_resolve` | agent | normal | the host name is unknown |
 | `cannot_connect` | agent | normal | nothing answers, or a proxy answers 502, 503 or 504 |
-| `certificate_untrusted` | agent | normal | self-signed or from an unknown CA. After adding the CA to the system, restart the service |
+| `certificate_untrusted` | agent | normal | self-signed or from an unknown CA. After adding the CA to the system, on Windows to the store of the local computer, restart the service |
 | `certificate_expired` | agent | normal | expired or not valid yet, or the computer's clock is wrong |
 | `certificate_name` | agent | normal | issued for a different name than the one in the address |
 | `not_https` | agent | normal | `https://` was entered, but the server doesn't speak TLS or the handshake failed |
@@ -453,10 +572,10 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | `code` | Meaning |
 |---|---|
-| `blocked` | another program is blocking shutdown and restart, e.g. a running system update |
+| `blocked` | another program is blocking shutdown and restart, e.g. a running system update. Never on Windows |
 | `no_session` | for `lock`, `locked` is `null`: there is nothing to lock. For `unlock`, no seat shows a graphical session of a user, e.g. because the login screen is shown |
 | `lock_unconfirmed` | the desktop didn't confirm the lock within 5 seconds. The screen may be locked or not, so the text must not claim either |
-| `unlock_not_allowed` | `can_unlock` is `false`: unlocking isn't turned on on the computer, or it is paired over `http://` |
+| `unlock_not_allowed` | `can_unlock` is `false`: unlocking isn't turned on on the computer, it is paired over `http://`, or it runs Windows |
 | `unlock_unconfirmed` | the desktop didn't confirm the unlocking within 5 seconds. The screen may be locked or not, so the text must not claim either |
 | `not_shown` | nobody is using a desktop on the computer, or no program that shows notifications is running there. `message` tells which |
 | `unknown_action` | the agent doesn't know the `action`: update it |
@@ -477,8 +596,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null` |
-| 403 | `forbidden` | the administrator authorization was refused or dismissed |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`. On Windows also `allow_unlock` |
+| 403 | `forbidden` | the administrator authorization was refused or dismissed. On Windows the caller isn't an administrator |
 | 404 | `not_found` | unknown endpoint |
 | 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
 | 405 | `method_not_allowed` | |

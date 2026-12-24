@@ -2,11 +2,11 @@
 
 The contract between the service `ha-computer-linkd` and programs on the same computer: desktop GUIs and the terminal. The connection to Home Assistant is described in [protocol.md](protocol.md).
 
-Everything the service can do is available here, so a computer without a desktop is set up by root with `curl`.
+Everything the service can do is available here, so a computer without a desktop is set up by root with `curl`, and one with Windows by an administrator with PowerShell.
 
 ## Transport
 
-HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every local user. The service has no network port.
+HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every local user, on Windows over a [named pipe](#windows). The service has no network port.
 
 | Endpoint | Access |
 |---|---|
@@ -26,6 +26,59 @@ The service identifies the calling process and its user by the peer credentials 
 **administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart, and lock and unlock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
+
+### Windows
+
+The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
+
+**administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then repeats the request through the [elevated helper](#elevated-helper-on-windows).
+
+The service:
+
+- identifies the caller by the token it gets by impersonating the client of the pipe, not by the process ID. A user is a SID here. Clients must allow at least `SECURITY_IDENTIFICATION`, more isn't needed.
+- creates the pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE` and doesn't start when it already exists, and with `PIPE_REJECT_REMOTE_CLIENTS`, so that no other computer can use it.
+- makes LocalSystem the owner and allows every user to read and write, but not `FILE_CREATE_PIPE_INSTANCE`, so that no one else can add an instance and answer clients instead. Clients can still open the pipe with `GENERIC_READ | GENERIC_WRITE`.
+
+**The real service.** Windows lets only administrators and services create a pipe under `ProtectedPrefix\Administrators`, so an ordinary program can't take the name while the service is stopped. Microsoft doesn't document that, so a client also checks the owner of the pipe on every connection before it sends anything on it. If it isn't LocalSystem (`S-1-5-18`), the client sends nothing and behaves as if the service weren't running.
+
+**During development** the service runs as an ordinary user with another name in `--socket`, e.g. `\\.\pipe\ha-computer-link-dev`, because it can't create the usual one, and that user owns the pipe. A client that gets this name from `HA_COMPUTER_LINK_SOCKET` also accepts its own user as the owner.
+
+### Elevated helper on Windows
+
+A GUI never runs elevated itself: even after UAC it could load plugins from places that the environment of the user names, e.g. in `QT_PLUGIN_PATH`. Instead it starts `ha-computer-linkd.exe --admin-request <id> <sid>` with the verb `runas`, which shows the UAC prompt. This mode of the service's program sends one request and ends. When the user dismisses UAC, nothing is sent. The prompt [doesn't say what it approves](protocol.md#security).
+
+The request goes through a pipe, because other programs can read a command line:
+
+1. The GUI creates `\\.\pipe\ha-computer-link-request-<id>`, where `id` is 32 random hexadecimal digits, with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a single instance. It makes its own user the owner. Only this user and Administrators have access, because the user may enter another account in UAC. If the pipe can't be created, the GUI doesn't start the helper.
+2. Only then it starts the helper. `sid` is the SID of its own user.
+3. The helper connects, checks the owner of the pipe and sends the line `{ "ready": true }`.
+4. The GUI [checks the client](#checking-the-client) and sends one line: `{ "method": "POST", "path": "/v1/pairing", "body": { … } }`, without a body `null`.
+5. The helper sends the request to the service and returns one line: `{ "status": 204, "body": null }`. `status` is `null` when the service isn't running or isn't the real one.
+
+The GUI keeps the pipe until it has the answer, the helper has closed the connection after step 4, or UAC was dismissed. It also gives up when no right client has come within 15 seconds after `ShellExecuteEx` succeeded.
+
+#### Checking the client
+
+Any program of the user can see the name of the pipe and connect before the helper, also while the UAC prompt is open. So the GUI sends nothing until it knows that the client is an administrator, by the same rule as the service: it reads the first line, impersonates the client and checks that the group Administrators is enabled in its token. The user's own programs don't have it enabled unless they run elevated.
+
+- The line comes first because Windows [impersonates the sender of the last message read](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient). A GUI without `SeImpersonatePrivilege` may do that too, because the helper allows only `SECURITY_IDENTIFICATION`.
+- The GUI disconnects a client that isn't an administrator, can't be checked, or hasn't sent the line within 2 seconds, and waits for the next one on the same pipe.
+- It accepts clients from before the start of the helper, which may connect before `ShellExecuteEx` returns.
+- The process ID isn't used for this check, because it [can be faked](https://projectzero.google/2019/09/windows-exploitation-tricks-spoofing.html).
+
+A program of the same user can still keep the pipe busy until the helper gives up. Then nothing is sent and the GUI shows an error.
+
+#### Rules for the helper
+
+The helper:
+
+- accepts only an `id` and a `sid` of this form and only the endpoints for administrators from the table above.
+- sends nothing and ends when the owner of the request pipe isn't `sid`. It doesn't compare the owner with its own user, which is another one when the user entered another account in UAC. The check keeps other users from taking over the name if the GUI ends during the prompt.
+- opens both pipes with `SECURITY_IDENTIFICATION`, so that neither side can use its token, and checks the owner of the service's pipe.
+- takes no paths or settings from the environment, not even `HA_COMPUTER_LINK_SOCKET`, and loads only libraries of Windows from the system directory.
+- tries again while the request pipe is busy, and ends when it has no request 10 seconds after its start, when the pipe doesn't exist, or when the GUI closes the connection. It never logs the request.
+
+The program is installed where only administrators can write, and the GUI starts it by its full path from its own directory.
 
 ## Conventions
 
@@ -72,11 +125,12 @@ For other callers it asks polkit whether the process may perform `io.github.mmac
 }
 ```
 
-- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported. On Windows it covers [only those from Home Assistant](protocol.md#windows).
   - `type`: `poweroff` or `reboot`. A missing or unknown type means `poweroff`.
 - `network`: the interface that the connection to Home Assistant uses, or without a connection the one with the default route. An interface without a 6-byte hardware address, such as a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
-  - `type`: `ethernet`, `wifi` or `other`.
-  - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings.
+  - `interface`: on Windows the name of the connection, e.g. `Ethernet`.
+  - `type`: `ethernet`, `wifi` or `other`. A virtual interface is `other`.
+  - `wake_on_lan`: `enabled`, `disabled` or `unknown`. Describes the network card only, not the firmware settings. On Windows `enabled` means that the card may wake the computer from sleep, which says little about [waking it after a shutdown](protocol.md#windows), and it may be `unknown` for any card.
 - `home_assistant`:
 
 | `state` | Meaning | `error` |
@@ -104,7 +158,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone.
+Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
 
 There is no endpoint that schedules a power-off or a restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service.
 
@@ -139,7 +193,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 
 `clear` goes to every stream of every user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
 
-`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it.
+`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it. It never comes on Windows.
 
 A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
 
@@ -164,12 +218,14 @@ Reports a click on a button.
 { "shutdown_delay_seconds": 15, "allow_unlock": false }
 ```
 
+`allow_unlock` is missing when the service can't unlock the screen, as on Windows. A GUI then doesn't offer it.
+
 ### `PATCH /v1/settings`
 
 Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value.
 
 - `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
-- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again.
+- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
 
 ### `POST /v1/pairing`
 
@@ -191,6 +247,20 @@ From a terminal:
 ```sh
 sudo curl --unix-socket /run/ha-computer-link/agent.sock http://localhost/v1/pairing \
   -d '{"url": "https://ha.example.com", "code": "1234-5678"}'
+```
+
+On Windows from Windows PowerShell 5.1, which is part of Windows, run as administrator. It sends nothing if the pipe isn't the service's:
+
+```powershell
+$body = '{"url": "https://ha.example.com", "code": "1234-5678"}'
+$head = "POST /v1/pairing HTTP/1.1`r`nHost: localhost`r`nConnection: close`r`nContent-Length: $($body.Length)`r`n`r`n"
+$request = [Text.Encoding]::ASCII.GetBytes($head + $body)
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut', 'None', 'Identification')
+$pipe.Connect(5000)
+$owner = $pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value
+if ($owner -ne 'S-1-5-18') { $pipe.Dispose(); throw "Not the service: the pipe belongs to $owner" }
+$pipe.Write($request, 0, $request.Length)
+[IO.StreamReader]::new($pipe).ReadToEnd()
 ```
 
 ### `DELETE /v1/pairing`
