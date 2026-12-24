@@ -1,5 +1,6 @@
 #include "agentclient.h"
 #include "fakes.h"
+#include "linux/notificationtext.h"
 #include "notifications.h"
 #include "pairingdialog.h"
 #include "settingswindow.h"
@@ -27,6 +28,7 @@
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSystemTrayIcon>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -1120,19 +1122,19 @@ private Q_SLOTS:
         QCOMPARE(m_notifications->visible.first().title, u"T "_s + text);
 
         // Others get it with markup.
-        const QString markup = Texts::escapedBody(text, true);
+        const QString markup = NotificationText::escapedBody(text, true);
         QVERIFY(!markup.contains(u'<'));
         QTextDocument document;
         document.setHtml(u"<div style='white-space: pre-wrap'>"_s + markup);
         QCOMPARE(document.toPlainText(), text);
 
         // What Plasma would take for HTML or a shortcut, and what Qt shows on a button.
-        const QString label = Texts::escapedLabel(text, false);
+        const QString label = NotificationText::escapedLabel(text, false);
         QVERIFY(!Qt::mightBeRichText(label));
         static const QRegularExpression shortcut(u"&\\w"_s);
         QVERIFY(!label.contains(shortcut));
         QCOMPARE(QString(label).remove(u'\u2060'), text);
-        QCOMPARE(QString(Texts::escapedLabel(text, true)).remove(u'\u2060').replace(u"&&"_s, u"&"_s), text);
+        QCOMPARE(QString(NotificationText::escapedLabel(text, true)).remove(u'\u2060').replace(u"&&"_s, u"&"_s), text);
     }
 
     // Quitting

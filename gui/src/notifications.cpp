@@ -1,32 +1,21 @@
 #include "notifications.h"
 
 #include "agentclient.h"
-#include "desktop.h"
+#include "desktopnotification.h"
+#include "links.h"
 #include "texts.h"
 
-#include <KNotification>
-
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QDesktopServices>
 #include <QJsonArray>
-#include <QTimer>
 
 using namespace Qt::StringLiterals;
-using namespace std::chrono_literals;
+using enum DesktopNotification::Kind;
 
 namespace
 {
-void open(const QUrl &link, const KNotification *clicked)
+void open(const QUrl &link, const DesktopNotification *clicked)
 {
-    if (link.isEmpty())
-        return;
-    // The browser inherits the token, without it Wayland doesn't let the page come to the front.
-    qputenv("XDG_ACTIVATION_TOKEN", clicked->xdgActivationToken().toUtf8());
-    QDesktopServices::openUrl(link);
-    qunsetenv("XDG_ACTIVATION_TOKEN");
+    if (!link.isEmpty())
+        clicked->openUrl(link);
 }
 }
 
@@ -37,10 +26,9 @@ Notifications::Notifications(AgentClient *client, QObject *parent)
     connect(client, &AgentClient::notificationReceived, this, &Notifications::show);
     connect(client, &AgentClient::notificationCleared, this, &Notifications::clear);
     connect(client, &AgentClient::unlocked, this, [this] {
-        auto *unlocked = new KNotification(u"screenUnlocked"_s, KNotification::CloseOnTimeout, this);
-        unlocked->setTitle(Texts::distinctTitle(tr("Screen unlocked")));
-        unlocked->setText(tr("Home Assistant has unlocked the screen."));
-        unlocked->sendEvent();
+        auto *unlocked = new DesktopNotification(ScreenUnlocked, tr("Screen unlocked"),
+                                                 tr("Home Assistant has unlocked the screen."), this);
+        unlocked->show();
     });
     client->followNotifications();
 }
@@ -48,74 +36,49 @@ Notifications::Notifications(AgentClient *client, QObject *parent)
 void Notifications::show(const QJsonObject &notification)
 {
     const QString id = notification[u"id"].toString();
-    const QString urgency = notification[u"urgency"].toString();
-    const bool critical = urgency == u"critical";
+    const QString title = notification[u"title"].toString();
     // As a child it disappears from the screen together with this object.
-    auto *shown = new KNotification(u"homeAssistant"_s,
-                                    critical ? KNotification::Persistent : KNotification::CloseOnTimeout, this);
-    if (critical)
-        shown->setUrgency(KNotification::CriticalUrgency);
+    auto *shown = new DesktopNotification(FromHomeAssistant, title.isEmpty() ? tr("Home Assistant") : title,
+                                          notification[u"message"].toString(), this);
+    const QString urgency = notification[u"urgency"].toString();
+    if (urgency == u"critical")
+        shown->setUrgency(DesktopNotification::Urgency::Critical);
     else if (urgency == u"low")
-        shown->setUrgency(KNotification::LowUrgency);
+        shown->setUrgency(DesktopNotification::Urgency::Low);
     m_shown[id] = shown;
-    connect(shown, &KNotification::closed, this, [this, id, shown] {
+    connect(shown, &DesktopNotification::closed, this, [this, id, shown] {
         if (m_shown.value(id) == shown)
             m_shown.remove(id);
     });
-    // Before 6.8, Plasma takes the buttons away from other notifications when they move to the history.
-    if (isDesktop("KDE"_L1))
-        shown->setHint(u"resident"_s, true);
 
     // Also without a link, because a click would then start this program in GNOME and do nothing in Plasma.
     const QUrl link = webUrl(notification[u"link"].toString());
-    connect(shown->addDefaultAction(link.isEmpty() ? tr("Close") : tr("Open link")), &KNotificationAction::activated,
-            this, [this, id, link, shown] {
-                if (m_shown.value(id) != shown) // a second click
-                    return;
-                open(link, shown);
-                clear(id);
-            });
-    const QJsonArray buttons = notification[u"buttons"].toArray();
-    // LXQt puts more than three actions, with the default one, into a list, which has no shortcuts.
-    const bool mnemonics = isDesktop("LXQt"_L1) && buttons.size() < 3;
-    for (const QJsonValue &button : buttons) {
-        const QString label = Texts::escapedLabel(button[u"title"].toString(), mnemonics);
-        connect(shown->addAction(label), &KNotificationAction::activated, this, [this, notification, button, shown] {
-            if (m_shown.value(notification[u"id"].toString()) != shown) // a second click
-                return;
-            open(webUrl(button[u"link"].toString()), shown);
-            answer(notification, button[u"action"].toString());
-        });
-    }
-
-    // KNotification removes markup itself when the server doesn't know it, so the text depends on that.
-    const QDBusMessage question =
-        QDBusMessage::createMethodCall(u"org.freedesktop.Notifications"_s, u"/org/freedesktop/Notifications"_s,
-                                       u"org.freedesktop.Notifications"_s, u"GetCapabilities"_s);
-    auto *capabilities = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(question), shown);
-    connect(capabilities, &QDBusPendingCallWatcher::finished, this, [this, id, notification, shown, capabilities] {
-        capabilities->deleteLater();
-        if (m_shown.value(id) != shown) { // cleared in the meantime
-            shown->deleteLater();
+    shown->setClickLabel(link.isEmpty() ? tr("Close") : tr("Open link"));
+    connect(shown, &DesktopNotification::clicked, this, [this, id, link, shown] {
+        if (m_shown.value(id) != shown) // a second click
             return;
-        }
-        // Servers don't look for markup in the title.
-        const QString title = notification[u"title"].toString();
-        shown->setTitle(Texts::distinctTitle(title.isEmpty() ? tr("Home Assistant") : title));
-        const bool markup = QDBusPendingReply<QStringList>(*capabilities).value().contains(u"body-markup");
-        shown->setText(Texts::escapedBody(notification[u"message"].toString(), markup));
-        shown->sendEvent();
+        open(link, shown);
+        clear(id);
     });
+    const QJsonArray buttons = notification[u"buttons"].toArray();
+    QStringList labels;
+    for (const QJsonValue &button : buttons)
+        labels << button[u"title"].toString();
+    shown->setButtons(labels);
+    connect(shown, &DesktopNotification::buttonClicked, this, [this, id, notification, buttons, shown](int index) {
+        if (m_shown.value(id) != shown) // a second click
+            return;
+        const QJsonValue button = buttons[index];
+        open(webUrl(button[u"link"].toString()), shown);
+        answer(notification, button[u"action"].toString());
+    });
+    shown->show();
 }
 
 void Notifications::clear(const QString &id)
 {
-    KNotification *shown = m_shown.take(id);
-    if (!shown)
-        return;
-    shown->close();
-    // KNotification can't close it before the server has confirmed that it is shown.
-    QTimer::singleShot(1s, shown, &KNotification::close);
+    if (DesktopNotification *shown = m_shown.take(id))
+        shown->close();
 }
 
 void Notifications::answer(const QJsonObject &notification, const QString &action)
@@ -130,9 +93,8 @@ void Notifications::answer(const QJsonObject &notification, const QString &actio
             return;
         if (reply.body[u"error"][u"code"].toString() == u"not_connected" && !cleared)
             show(notification); // it can still be answered
-        auto *failed = new KNotification(u"answerFailed"_s, KNotification::CloseOnTimeout, this);
-        failed->setTitle(tr("Home Assistant didn't get your answer"));
-        failed->setText(Texts::requestError(reply.status, reply.body).toHtmlEscaped());
-        failed->sendEvent();
+        auto *failed = new DesktopNotification(AnswerFailed, tr("Home Assistant didn't get your answer"),
+                                               Texts::requestError(reply.status, reply.body), this);
+        failed->show();
     });
 }

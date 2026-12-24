@@ -1,43 +1,38 @@
 #pragma once
 
-#include <QDBusError>
+// Each platform has its own, with at least inUse() and stopped(). Only Texts::service() may look at the rest.
+#include "serviceinfo.h"
+
 #include <QObject>
-#include <QTimer>
-#include <QVariant>
 
 #include <functional>
+#include <memory>
 
 class AgentClient;
 
-// Properties of ha-computer-linkd.service as systemd reports them. All empty when systemd can't be asked.
-struct ServiceInfo {
-    QString loadState;
-    QString activeState;
-    QString subState;
-    QString unitFileState;
-    QString result;
-    int exitStatus = 0;
+struct ServiceResult {
+    enum Outcome { Done, NotAuthorized, Failed };
 
-    // Neither enabled nor running means not in use. When systemd doesn't tell, assume that it is.
-    bool inUse() const;
-    bool stopped() const;
+    Outcome outcome = Done;
+    QString message; // for the user, unless it is done
 };
 
-// Reads and changes the state of the system service over the systemd D-Bus API.
+// Reads and changes the state of the system service. Implemented by each platform.
 class ServiceControl : public QObject
 {
     Q_OBJECT
 
 public:
-    // An invalid error means success.
-    using Callback = std::function<void(const QDBusError &)>;
+    using Callback = std::function<void(const ServiceResult &)>;
 
     explicit ServiceControl(AgentClient *client, QObject *parent = nullptr);
+    ~ServiceControl() override;
 
-    const ServiceInfo &info() const { return m_info; }
+    const ServiceInfo &info() const;
 
+    // These may ask the user for an administrator's authorization.
     void enable(const Callback &done);
-    // Cancels a pending shutdown first, because logind would carry it out without the service.
+    // Cancels a pending shutdown first, because the system would carry it out without the service.
     void disable(const Callback &done);
     void restart(const Callback &done);
 
@@ -45,19 +40,6 @@ Q_SIGNALS:
     void changed();
 
 private:
-    struct Call {
-        QString method;
-        QVariantList arguments;
-    };
-
-    void refresh();
-    void setInfo(const ServiceInfo &info);
-    // Runs the calls one after another, stops at the first error.
-    void run(const QList<Call> &calls, const Callback &done);
-    void cancelShutdown(const Callback &done);
-
-    AgentClient *const m_client;
-    QTimer m_refresh;
-    ServiceInfo m_info;
-    QString m_unitPath;
+    class Private;
+    const std::unique_ptr<Private> d;
 };

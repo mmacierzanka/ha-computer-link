@@ -5,7 +5,7 @@
 #include <QObject>
 
 class AgentClient;
-class KNotification;
+class DesktopNotification;
 
 // Shows the notifications from Home Assistant and reports the clicks on their buttons.
 class Notifications : public QObject
@@ -22,5 +22,5 @@ private:
 
     AgentClient *const m_client;
     // By the `id` from Home Assistant. Null while the service has not yet confirmed an answer.
-    QHash<QString, KNotification *> m_shown;
+    QHash<QString, DesktopNotification *> m_shown;
 };

@@ -4,11 +4,14 @@
 #include "texts.h"
 
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDateTime>
+#include <QTimer>
+#include <QVariant>
 
 #include <limits>
 
@@ -38,6 +41,36 @@ void call(QObject *context, const QString &path, const QString &interface, const
 }
 }
 
+class ServiceControl::Private : public QObject
+{
+public:
+    Private(AgentClient *client, ServiceControl *control);
+
+    const ServiceInfo &info() const { return m_info; }
+
+    void enable(const Callback &done);
+    void disable(const Callback &done);
+    void restart(const Callback &done);
+
+private:
+    struct Call {
+        QString method;
+        QVariantList arguments;
+    };
+
+    void refresh();
+    void setInfo(const ServiceInfo &info);
+    // Runs the calls one after another, stops at the first error.
+    void run(const QList<Call> &calls, const Callback &done);
+    void cancelShutdown(const Callback &done);
+
+    AgentClient *const m_client;
+    ServiceControl *const m_control;
+    QTimer m_refresh;
+    ServiceInfo m_info;
+    QString m_unitPath;
+};
+
 bool ServiceInfo::inUse() const
 {
     return unitFileState.startsWith(u"enabled") || !stopped();
@@ -48,13 +81,13 @@ bool ServiceInfo::stopped() const
     return activeState == u"inactive" || activeState == u"failed";
 }
 
-ServiceControl::ServiceControl(AgentClient *client, QObject *parent)
-    : QObject(parent)
-    , m_client(client)
+ServiceControl::Private::Private(AgentClient *client, ServiceControl *control)
+    : m_client(client)
+    , m_control(control)
 {
     m_refresh.setSingleShot(true);
     m_refresh.setInterval(50); // Signals come in bursts.
-    connect(&m_refresh, &QTimer::timeout, this, &ServiceControl::refresh);
+    connect(&m_refresh, &QTimer::timeout, this, &Private::refresh);
 
     QDBusConnection bus = QDBusConnection::systemBus();
     bus.connect(Systemd, ManagerPath, Manager, u"UnitFilesChanged"_s, &m_refresh, SLOT(start()));
@@ -63,7 +96,7 @@ ServiceControl::ServiceControl(AgentClient *client, QObject *parent)
     refresh();
 }
 
-void ServiceControl::refresh()
+void ServiceControl::Private::refresh()
 {
     call(this, ManagerPath, Manager, u"LoadUnit"_s, {Unit}, [this](const QDBusPendingCall &loaded) {
         const QDBusPendingReply<QDBusObjectPath> pathReply = loaded;
@@ -96,15 +129,15 @@ void ServiceControl::refresh()
     });
 }
 
-void ServiceControl::setInfo(const ServiceInfo &info)
+void ServiceControl::Private::setInfo(const ServiceInfo &info)
 {
     m_info = info;
     if (info.activeState == u"active")
         m_client->connectToAgent();
-    Q_EMIT changed();
+    Q_EMIT m_control->changed();
 }
 
-void ServiceControl::run(const QList<Call> &calls, const Callback &done)
+void ServiceControl::Private::run(const QList<Call> &calls, const Callback &done)
 {
     if (calls.isEmpty()) {
         m_refresh.start();
@@ -118,7 +151,8 @@ void ServiceControl::run(const QList<Call> &calls, const Callback &done)
             const QDBusError error = reply.error();
             const bool refused = error.type() == QDBusError::AccessDenied
                 || error.name() == u"org.freedesktop.DBus.Error.InteractiveAuthorizationRequired";
-            done(refused ? QDBusError(QDBusError::AccessDenied, Texts::serviceNotAuthorized()) : error);
+            done(refused ? ServiceResult{ServiceResult::NotAuthorized, Texts::serviceNotAuthorized()}
+                         : ServiceResult{ServiceResult::Failed, error.message()});
         } else {
             run(calls.sliced(1), done);
         }
@@ -126,7 +160,7 @@ void ServiceControl::run(const QList<Call> &calls, const Callback &done)
 }
 
 // polkit: the authorization for *UnitFiles implies the other calls, so it has to come first.
-void ServiceControl::enable(const Callback &done)
+void ServiceControl::Private::enable(const Callback &done)
 {
     run({{u"EnableUnitFiles"_s, {QStringList{Unit}, false, false}},
          {u"Reload"_s, {}},
@@ -134,23 +168,23 @@ void ServiceControl::enable(const Callback &done)
         done);
 }
 
-void ServiceControl::disable(const Callback &done)
+void ServiceControl::Private::disable(const Callback &done)
 {
-    cancelShutdown([this, done](const QDBusError &error) {
-        if (error.isValid()) {
-            done(error);
+    cancelShutdown([this, done](const ServiceResult &cancelled) {
+        if (cancelled.outcome != ServiceResult::Done) {
+            done(cancelled);
             return;
         }
         run({{u"DisableUnitFiles"_s, {QStringList{Unit}, false}}, {u"Reload"_s, {}}},
-            [this, done](const QDBusError &disableError) {
-                if (disableError.isValid()) {
-                    done(disableError);
+            [this, done](const ServiceResult &disabled) {
+                if (disabled.outcome != ServiceResult::Done) {
+                    done(disabled);
                     return;
                 }
                 // Again: Home Assistant may have scheduled one while the user was typing the password.
-                cancelShutdown([this, done](const QDBusError &cancelError) {
-                    if (cancelError.isValid())
-                        done(cancelError);
+                cancelShutdown([this, done](const ServiceResult &cancelledAgain) {
+                    if (cancelledAgain.outcome != ServiceResult::Done)
+                        done(cancelledAgain);
                     else
                         run({{u"StopUnit"_s, {Unit, u"replace"_s}}}, done);
                 });
@@ -158,19 +192,47 @@ void ServiceControl::disable(const Callback &done)
     });
 }
 
-void ServiceControl::restart(const Callback &done)
+void ServiceControl::Private::restart(const Callback &done)
 {
     // ResetFailedUnit lifts the limit on frequent starts.
     run({{u"ResetFailedUnit"_s, {Unit}}, {u"RestartUnit"_s, {Unit, u"replace"_s}}}, done);
 }
 
-void ServiceControl::cancelShutdown(const Callback &done)
+void ServiceControl::Private::cancelShutdown(const Callback &done)
 {
     m_client->cancelShutdown([this, done](const AgentClient::Reply &reply) {
         // A service that doesn't answer can still be disabled, unless we know that a shutdown is pending.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            done(QDBusError(QDBusError::Failed, Texts::cancelFailed(m_client->isRestart())));
+            done({ServiceResult::Failed, Texts::cancelFailed(m_client->isRestart())});
         else
             done({});
     });
+}
+
+ServiceControl::ServiceControl(AgentClient *client, QObject *parent)
+    : QObject(parent)
+    , d(std::make_unique<Private>(client, this))
+{
+}
+
+ServiceControl::~ServiceControl() = default;
+
+const ServiceInfo &ServiceControl::info() const
+{
+    return d->info();
+}
+
+void ServiceControl::enable(const Callback &done)
+{
+    d->enable(done);
+}
+
+void ServiceControl::disable(const Callback &done)
+{
+    d->disable(done);
+}
+
+void ServiceControl::restart(const Callback &done)
+{
+    d->restart(done);
 }

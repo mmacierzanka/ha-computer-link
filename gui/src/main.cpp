@@ -2,46 +2,21 @@
 #include "notifications.h"
 #include "servicecontrol.h"
 #include "settingswindow.h"
+#include "singleinstance.h"
 #include "tray.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QDBusConnection>
-#include <QDBusMessage>
 #include <QEventLoop>
+#include <QSystemTrayIcon>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
 
-namespace
-{
-const QString ObjectPath = u"/io/github/mmacierzanka/ha_computer_link"_s;
-const QString Interface = u"org.freedesktop.Application"_s;
-const QString TokenKey = u"activation-token"_s;
-}
-
-// Lets a second launch bring up the window of the running instance.
-class Activation : public QObject
-{
-    Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Application")
-
-public Q_SLOTS:
-    void Activate(const QVariantMap &platformData)
-    {
-        // Qt takes the token from here, without it Wayland doesn't let the window come to the front.
-        qputenv("XDG_ACTIVATION_TOKEN", platformData[TokenKey].toString().toUtf8());
-        Q_EMIT activated();
-    }
-
-Q_SIGNALS:
-    void activated();
-};
-
 int main(int argc, char *argv[])
 {
-    const QString activationToken = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+    const QString launchToken = SingleInstance::launchToken();
 
     QApplication app(argc, argv);
     QApplication::setApplicationName(u"ha-computer-link"_s); // also the name of the .notifyrc file
@@ -63,33 +38,23 @@ int main(int argc, char *argv[])
     parser.addOption(background);
     parser.process(app);
 
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    Activation activation;
-    bus.registerObject(ObjectPath, &activation, QDBusConnection::ExportAllSlots);
-    if (bus.isConnected() && !bus.registerService(QStringLiteral(APP_ID))) {
-        if (parser.isSet(background))
-            return 0;
-        QDBusMessage message =
-            QDBusMessage::createMethodCall(QStringLiteral(APP_ID), ObjectPath, Interface, u"Activate"_s);
-        message << QVariantMap{{TokenKey, activationToken}};
-        // An error may mean that the other instance was just quitting, so take over then.
-        if (bus.call(message).type() != QDBusMessage::ErrorMessage || !bus.registerService(QStringLiteral(APP_ID)))
-            return 0;
-    }
+    SingleInstance instance(launchToken);
+    if (!instance.acquire(!parser.isSet(background)))
+        return 0;
 
-    AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", u"/run/ha-computer-link/agent.sock"_s));
+    AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", QStringLiteral(DEFAULT_SOCKET)));
     ServiceControl service(&client);
     SettingsWindow window(&client, &service);
-    QObject::connect(&activation, &Activation::activated, &window, &SettingsWindow::present);
+    QObject::connect(&instance, &SingleInstance::activated, &window, &SettingsWindow::present);
 
     if (parser.isSet(background)) {
         QEventLoop decision;
         QObject::connect(&service, &ServiceControl::changed, &decision, &QEventLoop::quit);
-        QObject::connect(&activation, &Activation::activated, &decision, &QEventLoop::quit);
+        QObject::connect(&instance, &SingleInstance::activated, &decision, &QEventLoop::quit);
         QTimer::singleShot(5s, &decision, &QEventLoop::quit); // no answer comes without a system bus
         decision.exec();
         if (!window.isVisible() && !service.info().inUse()) {
-            bus.unregisterService(QStringLiteral(APP_ID)); // lets a launch at this very moment take over
+            instance.release();
             return 0;
         }
     }
@@ -107,5 +72,3 @@ int main(int argc, char *argv[])
     }
     return QApplication::exec();
 }
-
-#include "main.moc"

@@ -1,18 +1,19 @@
 #pragma once
 
-#include "desktop.h"
+#include "desktopnotification.h"
 
 #include <QDateTime>
 #include <QMenu>
 #include <QPointer>
-#include <QSystemTrayIcon>
 #include <QTimer>
+#include <QUrl>
+
+#include <memory>
 
 class AgentClient;
-class KNotification;
-class KStatusNotifierItem;
 class QMessageBox;
 class ServiceControl;
+class TrayIcon;
 
 // Tray icon with its menu, the notification about a pending shutdown or restart and the question before quitting.
 class Tray : public QObject
@@ -46,18 +47,12 @@ private:
     QMenu m_menu;
     QAction *m_cancel;
     QAction *m_openPage;
-    QSystemTrayIcon m_icon{this}; // not shown in Plasma
-    // Plasma hides an icon only if it says that it isn't relevant now, which QSystemTrayIcon can't. Null elsewhere,
-    // because other panels may hide such an icon completely, with its menu.
-    KStatusNotifierItem *m_plasmaIcon = nullptr;
+    std::unique_ptr<TrayIcon> m_icon;
     QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
-    QPointer<KNotification> m_notification;
-    QString m_notificationTitle;
-    QPointer<KNotification> m_cancelFailed;
-    const bool m_inPlasma = isDesktop(QLatin1StringView("KDE"));
-    // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,
-    // and lose a click on Cancel at that moment. Other desktops are unknown, so they get a text without a countdown.
-    const bool m_notificationCountsDown = m_inPlasma;
+    QPointer<DesktopNotification> m_notification;
+    QPointer<DesktopNotification> m_cancelFailed;
+    // Where an update would disturb, the notification gets a text without a countdown.
+    const bool m_notificationCountsDown = DesktopNotification::updatesQuietly();
     QDateTime m_notifiedAt;
     bool m_notifiedRestart = false;
     int m_countdown = 0; // tells the current one from earlier ones, even with the same time
