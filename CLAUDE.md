@@ -4,14 +4,14 @@ Connects this computer to Home Assistant so that it can be controlled from there
 
 ## Architecture
 
-- `ha-computer-linkd` (Go): system service running as the unprivileged `ha-computer-link` account. Connects to Home Assistant and serves the local API on a Unix socket.
+- `ha-computer-linkd` (Go): system service running as the unprivileged `ha-computer-link` account, on Windows as LocalSystem with a reduced list of privileges. Connects to Home Assistant and serves the local API on a Unix socket, on Windows on a named pipe.
 - `ha-computer-link-tray` (C++, Qt 6 Widgets, KNotifications, KStatusNotifierItem): tray icon, notification and settings window in the user session. Knows only the local API, so other GUIs can be added.
-- **`docs/protocol.md` is the contract** with Home Assistant, **`docs/api.md`** the one between the service and local programs. Change them first, then the code.
+- **`docs/protocol.md` is the contract** with Home Assistant, **`docs/api.md`** the one between the service and local programs. Change them first, then the code. Both have a section about Windows.
 - The service opens the connection to Home Assistant, which never connects to the computer. No open port.
 - Everything the service can do goes through the local socket, so it must work without a desktop, a logged-in user or the GUI.
-- Unlocking the screen is off until an administrator allows it on the computer (`allow_unlock`), and never works over `http://`. The daemon checks both right before unlocking and never relies on Home Assistant.
-- systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too.
-- Must work on any distribution with Linux 6.5, systemd 257 and polkit 124, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer.
+- Unlocking the screen is off until an administrator allows it on the computer (`allow_unlock`), and never works over `http://`. The daemon checks both right before unlocking and never relies on Home Assistant. Windows has no unlocking.
+- On Linux systemd-logind owns the countdown (`ScheduleShutdown`, `CancelScheduledShutdown`), not the daemon. A daemon crash doesn't stop it and `shutdown -c` cancels it too. On Windows the daemon holds it, so a crash or a stop ends it and the computer stays on.
+- Must work on any distribution with Linux 6.5, systemd 257 and polkit 124, and for the GUI Qt 6.8 and KDE Frameworks 6, or newer. On Windows: 11 and 10 22H2, x64.
 - Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (distribution, host and interface names, paths, addresses).
 
 ## Fixed names
@@ -28,12 +28,15 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Socket | `/run/ha-computer-link/agent.sock` |
 | Configuration | `/var/lib/ha-computer-link/config.json`, mode 0600, written by the daemon, holds the key |
 | Packages | `ha-computer-link` (daemon), `ha-computer-link-tray` (GUI, depends on the daemon) |
+| Windows service | `ha-computer-linkd` |
+| Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link` |
+| Windows configuration | `%ProgramData%\ha-computer-link\config.json`, only for SYSTEM and Administrators |
 
 ## Layout and build
 
 | Path | Contents | Build |
 |---|---|---|
-| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve |
+| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
@@ -50,6 +53,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
+- On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Until it exists there, run nothing on Windows.
 
 ## Conventions
 
