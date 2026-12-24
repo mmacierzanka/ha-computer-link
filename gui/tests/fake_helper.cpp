@@ -1,11 +1,17 @@
-// Stands in for "ha-computer-linkd.exe --admin-request <id> <sid>". Answers by the request, without a service.
+// Stands in for ha-computer-linkd.exe. With "--admin-request <id> <sid>" it answers by the request, without a service.
+// With "--control-service <operation>" it only writes the operation to a file next to it.
 
 #include <windows.h>
 
+#include <fstream>
 #include <string>
 
 int wmain(int argc, wchar_t *argv[])
 {
+    if (argc == 3 && std::wstring(argv[1]) == L"--control-service") {
+        std::wofstream(std::wstring(argv[0]) + L".operation") << argv[2];
+        return 0;
+    }
     if (argc != 4 || std::wstring(argv[1]) != L"--admin-request")
         return 1;
     const std::wstring name = LR"(\\.\pipe\ha-computer-link-request-)" + std::wstring(argv[2]);
