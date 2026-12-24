@@ -63,9 +63,10 @@ type pipeListener struct {
 	path     *uint16
 	security *windows.SecurityAttributes
 	closing  windows.Handle // an event
+	close    sync.Once
 
 	mu   sync.Mutex     // held while waiting for a client
-	next windows.Handle // the instance for the next client, 0 after closing
+	next windows.Handle // the instance for the next client, 0 after closing or a failure
 }
 
 // listenPipe fails when the pipe already exists.
@@ -168,16 +169,19 @@ func (l *pipeListener) wait() error {
 }
 
 func (l *pipeListener) Close() error {
-	windows.SetEvent(l.closing) // before the lock, which Accept holds
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.next == 0 {
-		return net.ErrClosed
-	}
-	windows.CloseHandle(l.next)
-	windows.CloseHandle(l.closing)
-	l.next = 0
-	return nil
+	err := net.ErrClosed
+	l.close.Do(func() {
+		windows.SetEvent(l.closing) // before the lock, which Accept holds
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.next != 0 {
+			windows.CloseHandle(l.next)
+			l.next = 0
+		}
+		windows.CloseHandle(l.closing)
+		err = nil
+	})
+	return err
 }
 
 // dialPipe connects to a pipe that belongs to owner. The other end can only identify the user.

@@ -75,6 +75,9 @@ func TestPipeIsTakenOnce(t *testing.T) {
 	case <-time.After(patience):
 		t.Fatal("closing doesn't end the wait")
 	}
+	if err := l.Close(); err != net.ErrClosed {
+		t.Errorf("closed twice: %v", err)
+	}
 }
 
 func TestPipeRights(t *testing.T) {
