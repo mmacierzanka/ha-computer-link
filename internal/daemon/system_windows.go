@@ -244,7 +244,7 @@ func (w *windowsSystem) wokeUnannounced() bool {
 	if boot-w.suspendedBoot-awake <= time.Second && awake < sleepLimit {
 		return false
 	}
-	log.Print("the computer is on, but Windows hasn't told about waking up")
+	log.Print("the computer is on again, connecting without waiting for the signal from Windows")
 	w.suspending = false
 	return true
 }
