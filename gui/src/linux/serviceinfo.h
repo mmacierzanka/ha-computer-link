@@ -6,6 +6,7 @@
 struct ServiceInfo {
     static constexpr bool HoldsCountdown = false; // systemd-logind does
     static constexpr bool CanUnlock = true;
+    static constexpr bool ReportsWakeOnLan = true;
 
     QString loadState;
     QString activeState;

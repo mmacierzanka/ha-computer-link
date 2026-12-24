@@ -56,9 +56,16 @@ QString Texts::wakeOnLan(const QJsonObject &status)
                    .arg(QString::fromLatin1(WakeOnLanUrl));
     else
         text = tr("Unknown, the network card doesn't report it.");
-    if (network[u"type"].toString() == u"wifi")
-        text += u"<br>"_s + tr("This is a Wi-Fi connection. Waking up usually needs a cable.");
+    if (const QString note = wifiNote(network); !note.isEmpty())
+        text += u"<br>"_s + note;
     return text;
+}
+
+QString Texts::wifiNote(const QJsonObject &network)
+{
+    if (network[u"type"].toString() != u"wifi")
+        return {};
+    return tr("This is a Wi-Fi connection. Waking up usually needs a cable.");
 }
 
 QString Texts::shutdownTime(const QDateTime &at)

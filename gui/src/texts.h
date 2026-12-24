@@ -26,6 +26,8 @@ public:
     static QString unlockWarning(bool unencrypted);
     // Rich text without any values from the daemon.
     static QString wakeOnLan(const QJsonObject &status);
+    // For `network` of the status. Empty unless it is a Wi-Fi connection.
+    static QString wifiNote(const QJsonObject &network);
     static QString shutdownTime(const QDateTime &at);
     static QString countdown(const QDateTime &at, const QDateTime &now, bool restart);
     static QString shutdownNotice(const QDateTime &at, bool restart);

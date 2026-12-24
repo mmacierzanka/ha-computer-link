@@ -106,6 +106,7 @@ private:
     QLabel *m_pending;
     QPushButton *m_cancel;
     QSpinBox *m_delay;
+    QFormLayout *m_wakeOnLanForm;
     QLabel *m_wakeOnLan;
     QLabel *m_interface;
     QLabel *m_mac;

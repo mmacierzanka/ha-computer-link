@@ -208,10 +208,13 @@ QWidget *SettingsWindow::createWakeOnLanSection()
     m_copyMac = new QPushButton(tr("C&opy"));
     m_copyMac->setAccessibleName(tr("Copy the MAC address"));
     connect(m_copyMac, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(m_mac->text()); });
-    auto *form = createForm(section);
-    form->addRow(tr("State:"), m_wakeOnLan);
-    form->addRow(tr("Interface:"), m_interface);
-    addRow(form, tr("MAC address:"), m_mac, m_copyMac);
+    m_wakeOnLanForm = createForm(section);
+    if constexpr (ServiceInfo::ReportsWakeOnLan)
+        m_wakeOnLanForm->addRow(tr("State:"), m_wakeOnLan);
+    m_wakeOnLanForm->addRow(tr("Interface:"), m_interface);
+    addRow(m_wakeOnLanForm, tr("MAC address:"), m_mac, m_copyMac);
+    if constexpr (!ServiceInfo::ReportsWakeOnLan)
+        m_wakeOnLanForm->addRow(m_wakeOnLan); // only the note about Wi-Fi
     return section;
 }
 
@@ -358,7 +361,12 @@ void SettingsWindow::updateState()
         m_unencrypted->showMessage(MessageArea::Warning, Texts::unencrypted());
     m_pair->setText(url.isEmpty() ? tr("Pai&r…") : tr("Pai&r again…"));
     m_disconnect->setVisible(!url.isEmpty());
-    m_wakeOnLan->setText(connected ? Texts::wakeOnLan(status) : unavailable);
+    if constexpr (ServiceInfo::ReportsWakeOnLan) {
+        m_wakeOnLan->setText(connected ? Texts::wakeOnLan(status) : unavailable);
+    } else {
+        m_wakeOnLan->setText(Texts::wifiNote(network));
+        m_wakeOnLanForm->setRowVisible(m_wakeOnLan, !m_wakeOnLan->text().isEmpty());
+    }
     m_interface->setText(network[u"interface"].toString(tr("–")));
     m_mac->setText(network[u"mac"].toString(tr("–")));
 

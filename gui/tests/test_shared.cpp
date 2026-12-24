@@ -261,6 +261,32 @@ private Q_SLOTS:
         QVERIFY(!app.window.isMinimized());
     }
 
+    void wakeOnLanSection()
+    {
+        const auto setNetwork = [this](const QString &type) {
+            m_daemon->setStatus({{u"network"_s, QJsonObject{{u"interface"_s, u"eth0"_s},
+                                                           {u"mac"_s, u"aa:bb:cc:dd:ee:ff"_s},
+                                                           {u"type"_s, type},
+                                                           {u"wake_on_lan"_s, u"unknown"_s}}}});
+        };
+        setNetwork(u"ethernet"_s);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
+        QVERIFY(shows(&app.window, u"aa:bb:cc:dd:ee:ff"_s));
+        QVERIFY(!shows(&app.window, u"needs a cable"_s));
+#ifdef Q_OS_WIN
+        QVERIFY(!shows(&app.window, u"State:"_s));
+        QVERIFY(!shows(&app.window, u"Unknown"_s));
+#else
+        QVERIFY(shows(&app.window, u"State:"_s));
+        QVERIFY(shows(&app.window, u"the network card doesn't report it"_s));
+#endif
+        setNetwork(u"wifi"_s);
+        QTRY_VERIFY(shows(&app.window, u"needs a cable"_s));
+    }
+
     void pairingDialogClosedWhileWaiting()
     {
         Fixture app;
