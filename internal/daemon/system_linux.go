@@ -81,13 +81,13 @@ func (b *systemBus) watch(d *daemon) error {
 	if err := b.conn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, logindName).Store(&logind); err != nil {
 		log.Printf("logind isn't running: %v", err)
 	}
-	d.syncLogind()
+	d.syncSystem()
 	for signal := range signals {
 		// Any local user can send this service a signal with any name, but not with any sender.
 		if signal.Name == "org.freedesktop.DBus.NameOwnerChanged" && signal.Sender == "org.freedesktop.DBus" &&
 			len(signal.Body) == 3 && signal.Body[0] == logindName {
 			if logind, _ = signal.Body[2].(string); logind != "" {
-				d.syncLogind()
+				d.syncSystem()
 			}
 		}
 		if signal.Sender == logind && len(signal.Body) == 1 {

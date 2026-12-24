@@ -16,7 +16,7 @@ func describeInterface(name string) *networkInfo {
 	if err != nil || len(iface.HardwareAddr) != 6 {
 		return nil
 	}
-	kind, wakeOnLAN := interfaceDetails(name)
+	kind, wakeOnLAN := interfaceDetails(iface)
 	return &networkInfo{Interface: name, MAC: iface.HardwareAddr.String(), Type: kind, WakeOnLAN: wakeOnLAN}
 }
 

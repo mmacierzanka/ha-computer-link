@@ -511,7 +511,7 @@ func (r report) equal(other report) bool {
 
 // canUnlock must be called with d.mu held.
 func (s *session) canUnlock() bool {
-	return s.d.config.AllowUnlock && strings.HasPrefix(s.run.to.URL, "https://")
+	return s.d.config.unlockAllowed() && strings.HasPrefix(s.run.to.URL, "https://")
 }
 
 func (s *session) checkUnlock() error {

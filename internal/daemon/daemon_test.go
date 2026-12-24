@@ -336,10 +336,7 @@ func TestSettings(t *testing.T) {
 			t.Errorf("delay %s: %d", delay, code)
 		}
 	}
-	if code, body := f.local("PATCH", "/v1/settings", `{"allow_unlock": true}`); code != 200 || body["allow_unlock"] != true || body["shutdown_delay_seconds"] != 600.0 {
-		t.Errorf("allow_unlock: %d %v", code, body)
-	}
-	want := settings{600, true}
+	want := settings{ShutdownDelaySeconds: 600}
 	saved, err := loadConfig(f.configPath)
 	if err != nil || saved.settings != want || f.config.settings != want {
 		t.Errorf("saved %+v (%v), in memory %+v, want %+v", saved, err, f.config, want)
