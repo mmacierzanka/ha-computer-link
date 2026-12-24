@@ -33,6 +33,8 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Windows request pipe | `\\.\pipe\ha-computer-link-request-<id>`, created by the GUI for the elevated helper |
 | Windows elevated helper | `ha-computer-linkd.exe --admin-request <id> <sid>` |
 | Windows notifications | `AppUserModelId\io.github.mmacierzanka.ha-computer-link` with the class `{3C18C890-24E6-41D3-825E-97F006AB2619}` as `CustomActivator`, registered by the installer |
+| Windows locking | `ha-computer-linkd.exe --lock-session`, started by the service as the user of the screen |
+| Windows event source | `ha-computer-linkd` in the Application log |
 | Windows configuration | `%ProgramData%\ha-computer-link\config.json`, only for SYSTEM and Administrators |
 
 ## Layout and build
@@ -58,7 +60,8 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
-- On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the service doesn't start on Windows yet.
+- On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the program only starts as a Windows service.
+- Only `serviceMain` lets the daemon reach `InitiateShutdown` and `LockWorkStation`. No test calls `initiateShutdown`, `startLocking` or `LockSession`, they replace `windowsCalls`. Only CI registers the service.
 
 ## Conventions
 

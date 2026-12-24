@@ -466,7 +466,15 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 
 Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is said here instead of logind. Names of functions and codes are those of the Windows API.
 
-**Service.** It runs as LocalSystem, starts with the computer and needs no logged-in user. Its required privileges are only `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` and `SeIncreaseQuotaPrivilege` (to start a process in the session of the user), `SeShutdownPrivilege`, and `SeImpersonatePrivilege` (to identify the callers of the local API). After a crash Windows starts it again. It logs to the Application event log.
+**Service.** It runs as LocalSystem, starts with the computer and needs no logged-in user. Its required privileges are only `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` and `SeIncreaseQuotaPrivilege` (to start a process in the session of the user), `SeShutdownPrivilege`, and `SeImpersonatePrivilege` (to identify the callers of the local API). After a crash Windows starts it again. It logs to the Application event log. Started any other way it needs `--dry-run`.
+
+**Registration** is up to the installer. The program can't register itself. The service needs:
+
+- the name `ha-computer-linkd`, the account LocalSystem, automatic start and the full path of the program in quotes.
+- the required privileges above. Without them set the service would have all privileges of LocalSystem.
+- as recovery, a restart after 5 seconds, from the third failure within a day after 60. It also has to apply when the service stops with an error (`SERVICE_CONFIG_FAILURE_ACTIONS_FLAG`). The default timeout for `SERVICE_CONTROL_PRESHUTDOWN` is enough.
+- the event source `ha-computer-linkd` of the Application log with the messages of `%SystemRoot%\System32\EventCreate.exe`. Every event has the ID 1.
+- a directory of the program where only administrators can write and that every user can read and run, because locking starts the program as the user.
 
 **Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are.
 
@@ -500,18 +508,18 @@ With `--dry-run` the countdown is the same, but at its end `shutdown` only becom
 
 So `locked` is `null` when only the login screen is shown and nobody is logged in, and also while the only user works through RDP. After they disconnect it is `true`.
 
-- `lock` is about the console session, because the disconnected ones count as locked already. The service starts a process in it as its user, which calls `LockWorkStation`. That function only starts the locking, so the result is `ok` only when the state of the session confirms it within the 5 seconds, otherwise `lock_unconfirmed`, e.g. when a policy has turned locking off.
+- `lock` is about the console session, because the disconnected ones count as locked already. The service starts its own program in it as its user with `--lock-session`, which calls `LockWorkStation`. That function only starts the locking, so the result is `ok` only when the state of the session confirms it within the 5 seconds, otherwise `lock_unconfirmed`, e.g. when a policy has turned locking off.
 - `unlock` always ends with `unlock_not_allowed`.
 - Notifications go to the user of the console session when it is `WTSActive`, also when it is locked. While the login screen is shown or the user works through RDP the result is `not_shown`.
 
-**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. Without these signals only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
+**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. In between it schedules nothing. If the second signal doesn't come, it opens a new connection as soon as the clocks show that the computer has slept, or after a minute without sleep. Without both signals only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
 
 **Clocks.** `QueryInterruptTime` stands for `CLOCK_BOOTTIME`, `QueryUnbiasedInterruptTime`, which stops during sleep, for `CLOCK_MONOTONIC`. When their difference has grown by more than a second since the countdown began, the countdown is dropped.
 
 **`bye` at shutdown.** The service accepts `SERVICE_CONTROL_PRESHUTDOWN`, which comes before other services are told about the shutdown, sends `bye`, closes the connection and stops. Windows has no reliable documented way to tell a service whether the computer powers off or restarts:
 
 - `restart` or `shutdown` according to the countdown, if the agent's own `InitiateShutdown` has succeeded in the last 2 minutes. An ordinary stop of the service sends it then too.
-- otherwise `shutdown`. So after a restart from the Start menu, by Windows Update or with `shutdown /r`, Home Assistant shows `off` instead of `restarting` until the computer is back.
+- otherwise `shutdown`, also after `ERROR_SHUTDOWN_IN_PROGRESS`, because the type of that shutdown isn't known. So after a restart from the Start menu, by Windows Update or with `shutdown /r`, Home Assistant shows `off` instead of `restarting` until the computer is back.
 - **Fast startup**, on by default, turns **Shut down** in the Start menu into a hibernation without the users. A service [gets the signal for sleep](https://learn.microsoft.com/en-us/windows-hardware/test/assessments/suspend-services-duration) then, so the agent sends `sleep` and Home Assistant shows `asleep`.
 
 **Wake-on-LAN.** Microsoft [supports it](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/wake-on-lan-feature) from sleep (S3) and hibernation (S4). After a shutdown with fast startup Windows turns it off. After a full shutdown (S5), like that of the agent, it depends on the network card and the firmware.

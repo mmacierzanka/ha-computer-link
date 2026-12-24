@@ -110,8 +110,8 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 }
 
 // serve is the part of Run that all systems share. watch tells the daemon what happens in sys
-// and returns only when it can't go on.
-func serve(ctx context.Context, opts Options, sys system, watch func(*daemon) error) error {
+// and returns only when it can't go on. finish runs before the connection is closed, whatever the reason.
+func serve(ctx context.Context, opts Options, sys system, watch func(*daemon) error, finish func(*daemon)) error {
 	d, err := newDaemon(opts, sys)
 	if err != nil {
 		return err
@@ -135,6 +135,7 @@ func serve(ctx context.Context, opts Options, sys system, watch func(*daemon) er
 	log.Printf("ha-computer-linkd %s started, socket %s, dry run: %t", d.version, opts.Socket, opts.DryRun)
 	d.relink("", 0, func() error { return nil })
 	defer d.stop()
+	defer finish(d)
 	go func() { failed <- watch(d) }()
 
 	select {

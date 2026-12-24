@@ -121,6 +121,7 @@ func TestStopDropsTheCountdown(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		w.watch(ctx, d)
+		w.finish(d)
 		d.stop()
 		close(stopped)
 	}()
