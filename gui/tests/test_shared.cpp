@@ -5,6 +5,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QImage>
 #include <QLayout>
 #include <QLibraryInfo>
 #include <QSignalSpy>
@@ -259,6 +260,100 @@ private Q_SLOTS:
         app.window.showMinimized();
         app.window.present();
         QVERIFY(!app.window.isMinimized());
+    }
+
+    // Changed elsewhere while the window was in the background.
+    void activationReadsSettings()
+    {
+        Fixture app;
+        app.window.present();
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        QTRY_VERIFY(app.window.isActiveWindow());
+        const auto change = [&](const QByteArray &settings) {
+            journal.clear();
+            m_daemon->responses[u"GET /v1/settings"_s].body = settings;
+            QEvent activated(QEvent::WindowActivate);
+            QApplication::sendEvent(&app.window, &activated);
+        };
+        change(R"({"shutdown_delay_seconds":20,"allow_unlock":false})");
+        QTRY_COMPARE(delay->value(), 20);
+        QCOMPARE(journal, QStringList{u"GET /v1/settings"_s});
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+
+        // What the user has changed stays, also a number that isn't complete.
+        auto *allow = app.window.findChild<QCheckBox *>();
+        delay->setValue(45);
+        change(R"({"shutdown_delay_seconds":30,"allow_unlock":true})");
+        QTRY_VERIFY(allow->isChecked());
+        QCOMPARE(delay->value(), 45);
+        delay->setValue(30);
+        delay->findChild<QLineEdit *>()->setText(u"4 s"_s);
+        change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
+        QTRY_VERIFY(!allow->isChecked());
+        QCOMPARE(delay->cleanText(), u"4"_s);
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        delay->interpretText(); // as when the field loses the focus
+        change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
+        QTRY_COMPARE(delay->value(), 25);
+    }
+
+    void addressIsAlignedWithLabels()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        // The first column with text in it.
+        const auto textStart = [&app](QWidget *value) {
+            QImage image(value->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            value->render(&image, {}, {}, QWidget::DrawChildren);
+            for (int x = 0; x < image.width(); ++x) {
+                for (int y = 0; y < image.height(); ++y) {
+                    if (qAlpha(image.pixel(x, y)))
+                        return value->mapTo(&app.window, QPoint(x, 0)).x();
+                }
+            }
+            return -1;
+        };
+        QLabel *state = nullptr;
+        const auto labels = app.window.findChildren<QLabel *>();
+        for (QLabel *label : labels) {
+            if (label->text().startsWith(u"Connected since"))
+                state = label;
+        }
+        auto *address = field(&app.window, u"Address:"_s);
+        address->clearFocus();
+        state->setText(address->text()); // the same first letter
+        QTest::qWait(100);
+        QVERIFY(textStart(state) > 0);
+        QCOMPARE(textStart(address), textStart(state));
+    }
+
+    void wakeOnLanSection()
+    {
+        const auto setNetwork = [this](const QString &type) {
+            m_daemon->setStatus({{u"network"_s, QJsonObject{{u"interface"_s, u"eth0"_s},
+                                                           {u"mac"_s, u"aa:bb:cc:dd:ee:ff"_s},
+                                                           {u"type"_s, type},
+                                                           {u"wake_on_lan"_s, u"unknown"_s}}}});
+        };
+        setNetwork(u"ethernet"_s);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
+        QVERIFY(shows(&app.window, u"aa:bb:cc:dd:ee:ff"_s));
+        QVERIFY(!shows(&app.window, u"needs a cable"_s));
+#ifdef Q_OS_WIN
+        QVERIFY(!shows(&app.window, u"State:"_s));
+        QVERIFY(!shows(&app.window, u"Unknown"_s));
+#else
+        QVERIFY(shows(&app.window, u"State:"_s));
+        QVERIFY(shows(&app.window, u"the network card doesn't report it"_s));
+#endif
+        setNetwork(u"wifi"_s);
+        QTRY_VERIFY(shows(&app.window, u"needs a cable"_s));
     }
 
     void pairingDialogClosedWhileWaiting()

@@ -80,6 +80,7 @@ private:
     QJsonObject m_settings;
     bool m_wasConnected = false;
     QDeadlineTimer m_tabChoice; // until then the window may still choose the tab by itself
+    bool m_loading = false; // the settings are being read
     bool m_waiting = false;
     int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
@@ -106,6 +107,7 @@ private:
     QLabel *m_pending;
     QPushButton *m_cancel;
     QSpinBox *m_delay;
+    QFormLayout *m_wakeOnLanForm;
     QLabel *m_wakeOnLan;
     QLabel *m_interface;
     QLabel *m_mac;

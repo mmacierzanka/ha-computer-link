@@ -19,6 +19,7 @@
 #include <QShortcut>
 #include <QShowEvent>
 #include <QSpinBox>
+#include <QStyleOptionFrame>
 #include <QTabBar>
 #include <QTabWidget>
 
@@ -48,6 +49,16 @@ QFormLayout *createForm(QWidget *parent)
     auto *form = new QFormLayout(parent);
     form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     return form;
+}
+
+// Moves the text of a field without a frame to where a label has it. How far it is from there depends on the style.
+void alignWithLabels(QLineEdit *field)
+{
+    constexpr int innerMargin = 2; // QLineEdit always adds it and doesn't tell
+    QStyleOptionFrame option;
+    option.initFrom(field);
+    const QRect contents = field->style()->subElementRect(QStyle::SE_LineEditContents, &option, field);
+    field->setTextMargins(-contents.left() - innerMargin, 0, 0, 0);
 }
 }
 
@@ -208,10 +219,13 @@ QWidget *SettingsWindow::createWakeOnLanSection()
     m_copyMac = new QPushButton(tr("C&opy"));
     m_copyMac->setAccessibleName(tr("Copy the MAC address"));
     connect(m_copyMac, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(m_mac->text()); });
-    auto *form = createForm(section);
-    form->addRow(tr("State:"), m_wakeOnLan);
-    form->addRow(tr("Interface:"), m_interface);
-    addRow(form, tr("MAC address:"), m_mac, m_copyMac);
+    m_wakeOnLanForm = createForm(section);
+    if constexpr (ServiceInfo::ReportsWakeOnLan)
+        m_wakeOnLanForm->addRow(tr("State:"), m_wakeOnLan);
+    m_wakeOnLanForm->addRow(tr("Interface:"), m_interface);
+    addRow(m_wakeOnLanForm, tr("MAC address:"), m_mac, m_copyMac);
+    if constexpr (!ServiceInfo::ReportsWakeOnLan)
+        m_wakeOnLanForm->addRow(m_wakeOnLan); // only the note about Wi-Fi
     return section;
 }
 
@@ -249,6 +263,7 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_clock.start();
     if (event->spontaneous())
         return;
+    alignWithLabels(m_address);
     m_tabs->setCurrentIndex(General);
     m_tabChoice.setRemainingTime(1000);
     // Unsaved changes from the last time are dropped.
@@ -273,6 +288,9 @@ bool SettingsWindow::event(QEvent *event)
     const bool result = QDialog::event(event);
     if (event->type() == QEvent::LayoutRequest)
         growToFit();
+    // The service doesn't tell when the settings change, so read them again when the user comes back to the window.
+    if (event->type() == QEvent::WindowActivate && m_client->isConnected() && !m_loading && !m_waiting)
+        loadSettings();
     return result;
 }
 
@@ -358,7 +376,12 @@ void SettingsWindow::updateState()
         m_unencrypted->showMessage(MessageArea::Warning, Texts::unencrypted());
     m_pair->setText(url.isEmpty() ? tr("Pai&r…") : tr("Pai&r again…"));
     m_disconnect->setVisible(!url.isEmpty());
-    m_wakeOnLan->setText(connected ? Texts::wakeOnLan(status) : unavailable);
+    if constexpr (ServiceInfo::ReportsWakeOnLan) {
+        m_wakeOnLan->setText(connected ? Texts::wakeOnLan(status) : unavailable);
+    } else {
+        m_wakeOnLan->setText(Texts::wifiNote(network));
+        m_wakeOnLanForm->setRowVisible(m_wakeOnLan, !m_wakeOnLan->text().isEmpty());
+    }
     m_interface->setText(network[u"interface"].toString(tr("–")));
     m_mac->setText(network[u"mac"].toString(tr("–")));
 
@@ -551,7 +574,9 @@ void SettingsWindow::disconnectFromHomeAssistant()
 
 void SettingsWindow::loadSettings()
 {
+    m_loading = true;
     m_client->loadSettings([this](const AgentClient::Reply &reply) {
+        m_loading = false;
         if (!reply.ok()) {
             showRequestError(reply);
             return;
@@ -565,7 +590,10 @@ void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
     updateScreenSection();
-    if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
+    // While a number is only half typed, the field still has the old value, which would look like a change to save.
+    if (keepEdits && !old.isEmpty() && !m_delay->hasAcceptableInput())
+        m_settings[u"shutdown_delay_seconds"] = old[u"shutdown_delay_seconds"];
+    else if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
         m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
     if (!keepEdits || old.isEmpty() || m_allowUnlock->isChecked() == old[u"allow_unlock"].toBool())
         m_allowUnlock->setChecked(std::as_const(m_settings)[u"allow_unlock"].toBool());

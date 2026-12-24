@@ -78,7 +78,7 @@ Restart-Service ha-computer-linkd
 
 ## Wake-on-LAN
 
-Home Assistant can turn the computer on only if both the network card and the firmware allow it. Use a wired connection. The window of HA Computer Link can't tell on Windows whether Wake-on-LAN is enabled and shows it as unknown.
+Home Assistant can turn the computer on only if both the network card and the firmware allow it. Use a wired connection. On Windows the window of HA Computer Link doesn't show whether Wake-on-LAN is enabled.
 
 1. In the Device Manager open the properties of the network card. Allow it to wake the computer on the **Power Management** tab, and turn on *Wake on Magic Packet* on the **Advanced** tab. The names depend on the driver.
 2. In the firmware (BIOS/UEFI) settings turn on *Wake on LAN*, also called *Power On By PCI-E*, and turn off *ErP* or *Deep Sleep*, which cut the power to the network card.

@@ -6,6 +6,7 @@
 struct ServiceInfo {
     static constexpr bool HoldsCountdown = true;
     static constexpr bool CanUnlock = false;
+    static constexpr bool ReportsWakeOnLan = false;
 
     enum class State { Unknown, NotInstalled, Stopped, Starting, Running, Stopping };
     enum class Start { Automatic, Manual, Disabled };
