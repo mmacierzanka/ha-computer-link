@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -17,8 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/godbus/dbus/v5"
 )
 
 type fakeSystem struct {
@@ -93,9 +90,9 @@ func (f *fakeSystem) unlockScreen(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeSystem) authorize(_ context.Context, uid uint32, pidfd int) (bool, error) {
-	if uid != uint32(os.Getuid()) || pidfd < 0 {
-		return false, errors.New("wrong peer")
+func (f *fakeSystem) authorize(_ context.Context, conn net.Conn) (bool, error) {
+	if err := checkPeer(conn); err != nil {
+		return false, err
 	}
 	f.asked++
 	return f.allow, f.authorizeErr
@@ -148,8 +145,8 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Otherwise the test process would count as the daemon's own uid.
-	d.ownUID++
+	// Otherwise the test process would count as the daemon's own user.
+	d.ownUser = "another"
 	t.Cleanup(d.stop)
 	return &fixture{daemon: d, t: t, system: sys}
 }
@@ -161,17 +158,11 @@ func (f *fixture) localClient() *http.Client {
 
 func (f *fixture) serveLocal(handler http.Handler) *http.Client {
 	f.t.Helper()
-	path := filepath.Join(f.t.TempDir(), "agent.sock")
-	l, err := listenLocal(path)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	l, dial := listenTest(f.t)
 	server := &http.Server{Handler: handler, ConnContext: withConn}
 	go server.Serve(l)
 	f.t.Cleanup(func() { server.Close() })
-	return &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
-		return net.Dial("unix", path)
-	}}}
+	return &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}}
 }
 
 func (f *fixture) local(method, path, body string) (int, map[string]any) {
@@ -250,9 +241,9 @@ func TestAdministrator(t *testing.T) {
 		}
 
 		f.system.asked = 0
-		f.ownUID = uint32(os.Getuid())
+		f.ownUser = ownUser()
 		if code, _ := f.local(endpoint[0], endpoint[1], `{}`); code == 403 || code >= 500 || f.system.asked != 0 {
-			t.Errorf("own uid: %d, polkit asked %d times", code, f.system.asked)
+			t.Errorf("own user: %d, polkit asked %d times", code, f.system.asked)
 		}
 	}
 }
@@ -314,64 +305,6 @@ func TestCancelShutdown(t *testing.T) {
 	}
 }
 
-func TestPendingShutdown(t *testing.T) {
-	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
-	for kind, want := range map[string]string{
-		"poweroff": typePowerOff, "reboot": typeReboot, "kexec": typeReboot, "soft-reboot": typeReboot,
-	} {
-		if got := pendingShutdown(kind, uint64(at.UnixMicro())); got == nil || !got.At.Equal(at) || got.Type != want {
-			t.Errorf("%s: %+v", kind, got)
-		}
-	}
-	for _, kind := range []string{"", "halt", "suspend"} {
-		if got := pendingShutdown(kind, uint64(at.UnixMicro())); got != nil {
-			t.Errorf("%q: %+v", kind, got)
-		}
-	}
-	for _, usec := range []uint64{5_000_000, math.MaxUint64} {
-		if got := pendingShutdown("poweroff", usec); time.Since(got.At).Abs() > time.Minute {
-			t.Errorf("powering off with time %d: %s", usec, got.At)
-		}
-	}
-}
-
-func TestByeReason(t *testing.T) {
-	for kind, want := range map[any]string{
-		"reboot": byeRestart, "kexec": byeRestart, "soft-reboot": byeRestart,
-		"poweroff": byeShutdown, "halt": byeShutdown, "": byeShutdown, nil: byeShutdown,
-	} {
-		if got := byeReason(kind); got != want {
-			t.Errorf("%v: %q", kind, got)
-		}
-	}
-}
-
-func TestIsScreen(t *testing.T) {
-	for name, tc := range map[string]struct {
-		change map[string]any
-		want   bool
-	}{
-		"wayland":             {nil, true},
-		"x11, in background":  {map[string]any{"Type": "x11", "State": "online"}, true},
-		"text terminal":       {map[string]any{"Type": "tty"}, false},
-		"login screen":        {map[string]any{"CanLock": false}, false},
-		"remote":              {map[string]any{"Remote": true}, false},
-		"after logging out":   {map[string]any{"State": "closing"}, false},
-		"unexpected property": {map[string]any{"CanLock": "yes"}, false},
-	} {
-		session := map[string]dbus.Variant{
-			"Type": dbus.MakeVariant("wayland"), "State": dbus.MakeVariant("active"),
-			"CanLock": dbus.MakeVariant(true), "Remote": dbus.MakeVariant(false),
-		}
-		for property, value := range tc.change {
-			session[property] = dbus.MakeVariant(value)
-		}
-		if got := isScreen(session); got != tc.want {
-			t.Errorf("%s: %t", name, got)
-		}
-	}
-}
-
 func TestSettings(t *testing.T) {
 	f := newFixture(t)
 	for body, want := range map[string]string{
@@ -411,9 +344,7 @@ func TestSettings(t *testing.T) {
 	if err != nil || saved.settings != want || f.config.settings != want {
 		t.Errorf("saved %+v (%v), in memory %+v, want %+v", saved, err, f.config, want)
 	}
-	if info, _ := os.Stat(f.configPath); info.Mode() != 0o600 {
-		t.Errorf("mode %s", info.Mode())
-	}
+	checkPrivate(t, f.configPath)
 
 	os.RemoveAll(filepath.Dir(f.configPath))
 	if code, _ := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 40}`); code != 500 || f.config.ShutdownDelaySeconds != 600 {

@@ -29,3 +29,16 @@ jobs:
       - run: go build -o build/ha-computer-linkd ./cmd/ha-computer-linkd
         env:
           CGO_ENABLED: 1
+
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -o build/ha-computer-linkd.exe ./cmd/ha-computer-linkd

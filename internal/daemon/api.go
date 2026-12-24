@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -19,7 +18,6 @@ const (
 	maxBodySize       = 64 << 10
 	keepaliveInterval = 15 * time.Second
 	keepalive         = ": keepalive\n\n"
-	soPeerPIDFD       = 0x4d // SO_PEERPIDFD, missing from package syscall
 )
 
 type access int
@@ -113,47 +111,21 @@ func withConn(ctx context.Context, conn net.Conn) context.Context {
 	return context.WithValue(ctx, connKey{}, conn)
 }
 
-// onSocket runs f with the socket of the caller.
-func onSocket(r *http.Request, f func(fd int) error) error {
-	raw, err := r.Context().Value(connKey{}).(*net.UnixConn).SyscallConn()
-	if err != nil {
-		return err
-	}
-	var failure error
-	err = raw.Control(func(fd uintptr) { failure = f(int(fd)) })
-	return errors.Join(err, failure)
-}
-
-func peerUID(r *http.Request) (uid uint32, err error) {
-	err = onSocket(r, func(fd int) error {
-		peer, err := syscall.GetsockoptUcred(fd, syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		if err == nil {
-			uid = peer.Uid
-		}
-		return err
-	})
-	return uid, err
+// callerConn returns the connection to the program that sent the request.
+func callerConn(r *http.Request) net.Conn {
+	return r.Context().Value(connKey{}).(net.Conn)
 }
 
 func (d *daemon) checkAdministrator(r *http.Request) error {
-	uid, err := peerUID(r)
+	conn := callerConn(r)
+	user, err := peerUser(conn)
 	if err != nil {
 		return err
 	}
-	if uid == 0 || uid == d.ownUID {
+	if user == superuser || user == d.ownUser {
 		return nil
 	}
-	pidfd := -1
-	err = onSocket(r, func(fd int) (err error) {
-		// Unlike a PID, a pidfd can't end up pointing at another process.
-		pidfd, err = syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, soPeerPIDFD)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("identify the calling process: %w", err)
-	}
-	defer syscall.Close(pidfd)
-	ok, err := d.system.authorize(r.Context(), uid, pidfd)
+	ok, err := d.system.authorize(r.Context(), conn)
 	if err != nil {
 		return err
 	}
