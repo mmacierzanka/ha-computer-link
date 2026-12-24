@@ -468,7 +468,7 @@ Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is s
 
 **Service.** It runs as LocalSystem, starts with the computer and needs no logged-in user. Its required privileges are only `SeTcbPrivilege`, `SeAssignPrimaryTokenPrivilege` and `SeIncreaseQuotaPrivilege` (to start a process in the session of the user), `SeShutdownPrivilege`, and `SeImpersonatePrivilege` (to identify the callers of the local API). After a crash Windows starts it again. It logs to the Application event log.
 
-**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start.
+**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, may also belong to the user that runs the service, and the service leaves its permissions as they are.
 
 **Countdown.** Windows has no documented way to read a pending shutdown, so the agent holds the countdown itself, in memory:
 
@@ -484,8 +484,9 @@ Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is s
 - Programs are closed by force and **unsaved work is lost**. `blocked` therefore never comes from Windows.
 - Without `SHUTDOWN_HYBRID` it is always a full shutdown, never fast startup.
 - `SHUTDOWN_GRACE_OVERRIDE` makes it replace a shutdown that someone has scheduled for later. Without it the call would fail with `ERROR_SHUTDOWN_IS_SCHEDULED`.
-- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type succeeds, the one for the other type and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null`.
-- After any other error, e.g. `ERROR_NOT_READY`, which Microsoft mentions for a computer where nobody is logged in, it becomes `null` at once, the computer stays on, and the error is logged. The command was already answered with `ok`, so Home Assistant learns it only from the status.
+- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type succeeds, the one for the other type and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null` and the agent forgets the call, also for the reason of a later `bye`.
+- `ERROR_NOT_READY` can be temporary, e.g. [while a user is logging in](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownexw#remarks). The agent repeats the call every 2 seconds for at most 30 seconds. Until then `shutdown` stays in the status and can still be cancelled.
+- After that, or after any other error, `shutdown` becomes `null`, the computer stays on, and the error is logged. The command was already answered with `ok`, so Home Assistant learns it only from the status.
 
 With `--dry-run` the countdown is the same, but at its end `shutdown` only becomes `null`. The agent never calls `InitiateShutdown` then, and only logs a lock.
 
@@ -503,19 +504,24 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - `unlock` always ends with `unlock_not_allowed`.
 - Notifications go to the user of the console session when it is `WTSActive`, also when it is locked. While the login screen is shown or the user works through RDP the result is `not_shown`.
 
-**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. Microsoft doesn't say whether these also come with Modern Standby. Without them only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
+**Sleep.** On `SERVICE_CONTROL_POWEREVENT` with `PBT_APMSUSPEND` the agent sends `bye` with `sleep` and closes the connection within the 2 seconds that Windows allows, and with `PBT_APMRESUMEAUTOMATIC` it opens a new one. Without these signals only the clocks help, and once the connection is lost the computer is shown as `off` instead of `asleep`.
 
 **Clocks.** `QueryInterruptTime` stands for `CLOCK_BOOTTIME`, `QueryUnbiasedInterruptTime`, which stops during sleep, for `CLOCK_MONOTONIC`. When their difference has grown by more than a second since the countdown began, the countdown is dropped.
 
 **`bye` at shutdown.** The service accepts `SERVICE_CONTROL_PRESHUTDOWN`, which comes before other services are told about the shutdown, sends `bye`, closes the connection and stops. Windows has no reliable documented way to tell a service whether the computer powers off or restarts:
 
-- `restart` or `shutdown` according to the countdown, if the agent's own `InitiateShutdown` has succeeded. An ordinary stop of the service sends it then too.
+- `restart` or `shutdown` according to the countdown, if the agent's own `InitiateShutdown` has succeeded in the last 2 minutes. An ordinary stop of the service sends it then too.
 - otherwise `shutdown`. So after a restart from the Start menu, by Windows Update or with `shutdown /r`, Home Assistant shows `off` instead of `restarting` until the computer is back.
-- **Fast startup**, on by default, turns **Shut down** in the Start menu into a hibernation without the users. For the service that is sleep, so the agent sends `sleep` and Home Assistant shows `asleep`.
+- **Fast startup**, on by default, turns **Shut down** in the Start menu into a hibernation without the users. A service [gets the signal for sleep](https://learn.microsoft.com/en-us/windows-hardware/test/assessments/suspend-services-duration) then, so the agent sends `sleep` and Home Assistant shows `asleep`.
 
 **Wake-on-LAN.** Microsoft [supports it](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/wake-on-lan-feature) from sleep (S3) and hibernation (S4). After a shutdown with fast startup Windows turns it off. After a full shutdown (S5), like that of the agent, it depends on the network card and the firmware.
 
 **Certificates.** The agent uses the certificate store of Windows. Because it is a service, a CA must be among the trusted root authorities of the *local computer*, not of the user.
+
+**Still to be tried** on a real computer when the agent exists, because Microsoft's documentation leaves it open:
+
+- whether `InitiateShutdown` works while nobody is logged in. The documentation mentions `ERROR_NOT_READY` for that case too, and then the retries wouldn't help.
+- whether the signals for sleep also come with Modern Standby.
 
 ## Security
 
@@ -526,7 +532,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
 - With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
-- On Windows the service has more rights than on Linux, where it is an unprivileged user: only LocalSystem can start a process in the session of a user. The list of privileges and the [rules for the pipe](api.md#windows) limit what a mistake in it could lead to.
+- On Linux the service is an unprivileged user. On Windows it is LocalSystem, because only that account can start a process in the session of a user. The reduced privileges don't contain a flaw in it: it keeps `SeTcbPrivilege` and the access of LocalSystem to files and the registry, so whoever takes over the service has the whole computer. They only leave out what it never needs, such as loading drivers. What protects it is how little it accepts: no network port, and the [rules for the pipe](api.md#windows).
 
 ## Error codes
 
