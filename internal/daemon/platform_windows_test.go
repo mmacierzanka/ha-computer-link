@@ -9,16 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // setUp stands in for what the daemon can't do on Windows yet.
 func setUp(string) {
-	machineID = func() ([]byte, error) { return []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, nil }
-	start := time.Now()
-	clocks = func() (boot, monotonic time.Duration) {
-		now := time.Since(start)
-		return now, now
-	}
+	machineGUID = func() (string, error) { return "00010203-0405-0607-0809-0a0b0c0d0e0f", nil }
 	ownUser = func() string { return "S-1-5-21-1" }
 	peerUser = func(net.Conn) (string, error) { return ownUser(), nil }
 
@@ -60,6 +57,48 @@ func TestRunRefusesToStart(t *testing.T) {
 	}
 	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the state directory: %v", err)
+	}
+}
+
+func TestMachineGUID(t *testing.T) {
+	defer func(old func() (string, error)) { machineGUID = old }(machineGUID)
+	for _, guid := range []string{"", "0001", "00010203-0405-0607-0809-0a0b0c0d0e0g"} {
+		machineGUID = func() (string, error) { return guid, nil }
+		if id, err := machineID(); err == nil {
+			t.Errorf("%q: %x", guid, id)
+		}
+	}
+}
+
+func TestClocks(t *testing.T) {
+	boot, monotonic := clocks()
+	if boot < time.Second || monotonic < time.Second || boot < monotonic-time.Second {
+		t.Fatalf("%s and %s", boot, monotonic)
+	}
+	time.Sleep(200 * time.Millisecond)
+	laterBoot, laterMonotonic := clocks()
+	for _, passed := range []time.Duration{laterBoot - boot, laterMonotonic - monotonic} {
+		if passed < 150*time.Millisecond || passed > 5*time.Second {
+			t.Errorf("%s passed", passed)
+		}
+	}
+}
+
+func TestInterfaceType(t *testing.T) {
+	for _, tc := range []struct {
+		kind  uint32
+		flags uint8
+		want  string
+	}{
+		{windows.IF_TYPE_ETHERNET_CSMACD, 1, "ethernet"},
+		{windows.IF_TYPE_ETHERNET_CSMACD, 5, "ethernet"},
+		{windows.IF_TYPE_ETHERNET_CSMACD, 4, "other"}, // virtual
+		{windows.IF_TYPE_IEEE80211, 1, "wifi"},
+		{windows.IF_TYPE_TUNNEL, 1, "other"},
+	} {
+		if got := interfaceType(tc.kind, tc.flags); got != tc.want {
+			t.Errorf("%d with flags %d: %s", tc.kind, tc.flags, got)
+		}
 	}
 }
 
