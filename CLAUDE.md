@@ -32,6 +32,8 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link` |
 | Windows request pipe | `\\.\pipe\ha-computer-link-request-<id>`, created by the GUI for the elevated helper |
 | Windows elevated helper | `ha-computer-linkd.exe --admin-request <id> <sid>` |
+| Windows locking | `ha-computer-linkd.exe --lock-session`, started by the service as the user of the screen |
+| Windows event source | `ha-computer-linkd` in the Application log |
 | Windows configuration | `%ProgramData%\ha-computer-link\config.json`, only for SYSTEM and Administrators |
 
 ## Layout and build
