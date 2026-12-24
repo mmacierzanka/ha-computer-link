@@ -28,17 +28,7 @@ func enableRestorePrivilege(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("needs an administrator")
 	}
-	var token windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
-		t.Fatal(err)
-	}
-	defer token.Close()
-	privileges := windows.Tokenprivileges{PrivilegeCount: 1}
-	privileges.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
-	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeRestorePrivilege"), &privileges.Privileges[0].Luid); err != nil {
-		t.Fatal(err)
-	}
-	if err := windows.AdjustTokenPrivileges(token, false, &privileges, 0, nil, nil); err != nil {
+	if err := enablePrivilege("SeRestorePrivilege"); err != nil {
 		t.Fatal(err)
 	}
 }

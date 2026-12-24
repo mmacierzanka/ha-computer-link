@@ -15,6 +15,7 @@ const defaultSocket = daemon.DefaultSocket
 var (
 	defaultStateDir = daemon.DefaultStateDir()
 	adminRequest    = flag.Bool("admin-request", false, "pass one request of the settings window, only for ha-computer-link-tray")
+	lockSession     = flag.Bool("lock-session", false, "lock the screen of the user who runs it, only for the service")
 )
 
 func run(opts daemon.Options, args []string) error {
@@ -24,8 +25,14 @@ func run(opts daemon.Options, args []string) error {
 		}
 		return daemon.AdminRequest(args[0], args[1])
 	}
-	if len(args) > 0 {
+	if len(args) > 0 || *lockSession && flag.NFlag() != 1 {
 		return errArguments
+	}
+	if *lockSession {
+		return daemon.LockSession()
+	}
+	if !opts.DryRun {
+		return daemon.RunService(opts)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
