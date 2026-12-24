@@ -64,6 +64,7 @@ jobs:
       # They start programs as administrator, which asks the user on a real computer.
       - run: ctest --test-dir build/gui -C Release --output-on-failure
         env:
+          QT_FORCE_STDERR_LOGGING: 1 # otherwise the messages go only to a debugger
           HA_COMPUTER_LINK_SYSTEM_TESTS: 1
           HA_COMPUTER_LINK_DAEMON: ${{ github.workspace }}/build/daemon/ha-computer-linkd.exe
       - run: cmake --install build/gui --config Release --prefix build/ha-computer-link
