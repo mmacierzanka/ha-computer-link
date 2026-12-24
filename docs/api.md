@@ -243,12 +243,18 @@ The other systems of this computer, and the [boot entries](protocol.md#boot-entr
 ```
 
 - `systems`: from Home Assistant, in its order. Empty when the computer has no other system there. `null` when the service doesn't know them: it isn't paired, hasn't been connected since its start, or the integration is older than 0.6.0. Names may repeat, `agent_id` never does.
-  - `suggested_boot_entry`: the `id` of an entry from the list below, or `null`. A GUI [only preselects it](protocol.md#suggesting-an-entry) while nothing is chosen for this system, and it has no effect until it is saved.
+  - `suggested_boot_entry`: the `id` of an entry from the list below, or `null`. A GUI [marks it in the list](protocol.md#suggesting-an-entry), but doesn't select it by itself, because saving another setting would then save it too.
 - `boot_entries`: in the order of the firmware. `null` when the service can't read them, e.g. because the computer doesn't start with UEFI. Nothing can be chosen then.
   - `number`: of `Boot####`, to tell entries with the same name apart, as `efibootmgr` shows it. It may change, so only `id` identifies the entry.
   - `name`: comes from the firmware and is at most 100 characters without control characters. A GUI shows it as plain text.
 
-Every request reads the entries again. There is no event for a change, so a GUI asks when it shows them, and again when `home_assistant.state` changes to `connected`. The systems are already known then. A service older than 0.6.0 answers `404`, and a GUI then doesn't offer this.
+The entries are at most 5 seconds old. There is no event for a change, so a GUI asks when it shows them, and again when `home_assistant.state` changes to `connected`. The systems are already known then.
+
+The settings window has a tab **Systems** for this, with a list of entries for each system:
+
+- A service older than 0.6.0 answers `404`, and then there is no tab.
+- When one of the two lists is `null` or `systems` is empty, the tab tells why instead. The window then doesn't send `boot_entries`, which would delete the stored choices.
+- "Not chosen" is in the list too, and a chosen entry that no longer exists is shown as such.
 
 ### `GET /v1/settings`
 

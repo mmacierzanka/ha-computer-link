@@ -206,7 +206,7 @@ Always the complete state, sent right after connecting and whenever a field othe
 - `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`, so never on Windows. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 - `boot_entry`: the [ID of the boot entry](#boot-entries) that this system was started from, or `null` when it isn't known. The agent finds it out once, when it starts. A missing field, from an agent older than 0.6.0, means `null`.
-- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent doesn't compare it with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. A missing field, from an agent older than 0.6.0, means an empty list.
+- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. A missing field, from an agent older than 0.6.0, means an empty list.
 - `restart_into_error`: why the last countdown to a restart into another system ended without that restart, otherwise `null`:
 
   ```json
@@ -217,7 +217,7 @@ Always the complete state, sent right after connecting and whenever a field othe
   }
   ```
 
-  `code` is one of the [command results](#command-results). It is `null` again as soon as Home Assistant schedules another power-off or restart, and after a start of the agent. A cancelled or replaced countdown is no error. A missing field means `null`.
+  `code` is one of the [command results](#command-results). It is `null` again as soon as Home Assistant schedules another power-off or restart, and after a start of the agent. A cancelled or replaced countdown is no error, one that ended while the computer was asleep is `internal`. A missing field means `null`.
 
 Home Assistant stores the last `mac` that wasn't `null` in the entry, whichever system sent it, and uses it for Wake-on-LAN. Without one, waking fails with `no_mac` and everything else works.
 
@@ -232,7 +232,7 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry, whichever 
 `id` is a positive integer, unique within the connection. Home Assistant sends no command before the first `status`.
 
 - `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
-- `restart`: the same for a restart. It replaces a pending power-off and a pending restart into another system.
+- `restart`: the same for a restart. It replaces a pending power-off and a pending restart into another system. On Linux an earlier restart that this process of the agent hasn't scheduled is scheduled again for the same time, because it may be [left by a crash](#restarting-into-another-system-on-linux) and do nothing.
 - `restart_into`: a restart into another system of the computer, whose `agent_id` is in the command next to `action`, a string. Everything is as for `restart`, but only a pending restart into the same system stays, any other countdown is replaced. When this system isn't in `systems`, or no existing boot entry is chosen for it, the answer is `no_boot_entry` and a pending countdown stays as it was. The rest is in [Restarting into another system](#restarting-into-another-system).
 - `cancel_shutdown`: cancels the pending power-off or restart, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled halt is left alone.
 - `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds.
@@ -511,23 +511,23 @@ The agent knows an entry only if all of this is true:
 - Its attributes have `LOAD_OPTION_ACTIVE` (`0x1`) and none of the bits `0x1f00`, which mark tools of the firmware instead of systems.
 - It is well-formed and has at most 16 KiB.
 
-**ID of an entry.** The lowercase hex SHA-256 of everything in `Boot####` after its first 4 bytes, the attributes. So it stays the same when the entry gets another number, and both systems of a computer work out the same one. An entry whose name, partition, file or arguments have changed is a new one, and an administrator has to choose it again. Entries with the same ID count as one, the first in `BootOrder`.
+**ID of an entry.** The lowercase hex SHA-256 of the content of `Boot####` without its first field, the 4 bytes `Attributes` of the entry itself. On Linux a file in efivarfs has 4 more bytes before the content, the attributes of the variable, so there it begins after 8 bytes. So the ID stays the same when the entry gets another number, and both systems of a computer work out the same one. An entry whose name, partition, file or arguments have changed is a new one, and an administrator has to choose it again. Entries with the same ID count as one, the first in `BootOrder`.
 
 **Name of an entry.** Its description, without control characters and cut to 100 characters. Invalid UTF-16 becomes U+FFFD. If nothing is left, it is `Boot####`.
 
-**Choice.** An administrator chooses an entry for each other system in the [settings](api.md#patch-v1settings) of the running one. The agent stores the ID of the entry with the `agent_id` of the system in `systems.json` next to `config.json`, with the same permissions and [on Windows](#windows) the same rules for the owner:
+**Choice.** An administrator chooses an entry for each other system in the [settings](api.md#patch-v1settings) of the running one. The agent stores the ID of the entry with the `agent_id` of the system in `systems.json` next to `config.json`, with the same permissions:
 
 ```json
 { "boot_entries": { "<agent_id>": "<ID of the entry>" } }
 ```
 
-It is a file of its own because an agent older than 0.6.0 doesn't start with a field in `config.json` that it doesn't know. If the file can't be read or is malformed, the agent logs an error and starts without choices. Pairing again doesn't change them. A reinstalled system has a new `agent_id`, so its entry has to be chosen again.
+It is a file of its own because an agent older than 0.6.0 doesn't start with a field in `config.json` that it doesn't know. If the file can't be read, is malformed or on Windows [belongs to anyone else](#windows) than `config.json` may, the agent logs an error and starts without choices. Pairing again doesn't change them. A reinstalled system has a new `agent_id`, so its entry has to be chosen again.
 
-**Reading.** The agent reads the variables when it starts, at every `hello`, for `GET /v1/systems`, when `boot_entries` is changed, before scheduling and at the end of the countdown. It doesn't check them periodically, because reading them calls the firmware, and Linux allows any user but root only 100 reads per second. So an entry deleted by another program is noticed at the next of these moments.
+**Reading.** The agent reads the variables when it starts, at every `hello`, for `GET /v1/systems`, when `boot_entries` is changed, before scheduling and at the end of the countdown. It doesn't check them periodically, because reading them calls the firmware, and Linux allows any user but root only 100 reads per second. So an entry deleted by another program is noticed at the next of these moments. For `GET /v1/systems`, which every user may call, a result up to 5 seconds old is enough, and requests at the same time share one reading.
 
 Without UEFI variables there are no entries, and only this feature doesn't work: a computer started in the BIOS mode, a container, a virtual machine without UEFI, or variables that the agent isn't allowed to read. `boot_entry` is then `null` and `restart_targets` empty. Variables that can only be read are noticed only when writing fails.
 
-With `--dry-run` the agent neither reads nor writes any UEFI variable. Two made-up entries stand for those of the computer, so that everything else can be tried, and its own `boot_entry` is `null`.
+With `--dry-run` the agent neither reads nor writes any UEFI variable. Two made-up entries stand for those of the computer, so that everything else can be tried, and its own `boot_entry` is `null`. It never restarts the computer either: when the countdown to a restart into another system ends, it only logs it, and `shutdown` becomes `null` without an error. On Linux it calls neither the helper nor `Reboot`.
 
 #### Suggesting an entry
 
@@ -535,7 +535,7 @@ Each system tells which entry it was started from, and Home Assistant passes it 
 
 Windows started from the menu of another boot loader isn't started by the entry of its own, which can make the TPM refuse the PIN of Windows Hello. So on Windows `boot_entry` is `null` unless the data of the entry contains `\EFI\Microsoft\Boot\bootmgfw.efi` in UTF-16LE, in any case of letters.
 
-A suggestion is only preselected in the settings window and never used until an administrator saves it:
+A suggestion is only marked in the settings window and never used until an administrator chooses and saves it:
 
 - One case can't be recognized: a Linux last started by the boot loader of another system, when that system has told a different entry or none.
 - The suggestion comes through Home Assistant, which must not decide what the computer starts.
@@ -546,11 +546,11 @@ The countdown, its length, the notification and cancelling are those of a restar
 
 **At the end of the countdown** the agent:
 
-1. Reads the choice and the entries again. The choice made by then counts. If the entry doesn't exist any more, the error is `no_boot_entry`.
+1. Reads the choice and the entries. The present choice counts. If the entry doesn't exist any more, the error is `no_boot_entry`.
 2. Remembers `BootNext`, writes the number of the entry into it and reads it back. If that fails or another value comes back, the error is `boot_next_failed`.
-3. Restarts the computer at once. If that is refused, the error is `blocked` or `internal`.
+3. Restarts the computer. If that is refused, the error is `blocked` or `internal`.
 
-After an error the agent puts the remembered `BootNext` back, or deletes it if there was none. The computer stays on, `shutdown` becomes `null`, and the reason is in `restart_into_error` and in the log. It never restarts without the right `BootNext` instead. So a countdown that was cancelled, or whose agent has crashed, leaves nothing behind, because nothing was written.
+After an error the agent puts the remembered `BootNext` back, or deletes it if there was none. The computer stays on, `shutdown` becomes `null`, and the reason is in `restart_into_error` and in the log. It never restarts without the right `BootNext` instead. `BootNext` isn't touched before the last seconds, and it is put back too when the countdown is cancelled or replaced during them, or when the agent crashes on Linux. So nothing is left behind.
 
 - **A value already in `BootNext`**, e.g. from `efibootmgr --bootnext` or from a firmware update prepared by fwupd, is overwritten: the last request counts, as with countdowns. It is lost after the restart, so such an update doesn't run then. A power-off and a restart without a target never touch `BootNext`, so they still do what the other program has prepared.
 - `BootOrder` and the entries are never changed.
@@ -564,8 +564,8 @@ After an error the agent puts the remembered `BootNext` back, or deletes it if t
 - whether Windows started from Linux in this way accepts the PIN of Windows Hello and doesn't ask for the BitLocker recovery key, and whether the TPM of Linux still unlocks its disk after the other direction.
 - whether both systems work out the same ID for an entry, also after another start: some firmware rewrites its entries.
 - whether `BootCurrent` is right, also after a start with `BootNext`.
-- on Linux, how long the last second before the restart really takes, and that `BootNext` is put back after `shutdown -c` in the seconds in which logind waits for other programs.
-- on Windows, writing `BootNext` from the service with its reduced privileges.
+- on Linux, whether 3 seconds are enough for steps 1 and 2, and that `BootNext` is put back after `shutdown -c` in the seconds in which logind waits for other programs.
+- on Windows, writing `BootNext` from the service with its reduced privileges, and whether a restart that installs updates tells the service to stop within the 2 minutes after which `BootNext` is [put back](#windows).
 
 ### Linux
 
@@ -583,22 +583,26 @@ After an error the agent puts the remembered `BootNext` back, or deletes it if t
 **The countdown.** The agent schedules `dry-reboot` instead of `reboot`. logind announces it, reports it in `ScheduledShutdown` and lets `shutdown -c` cancel it like a real one, but at its end does nothing. The agent does the restart itself. So if it isn't running then, the computer stays on instead of restarting into the wrong system.
 
 - The agent keeps the `agent_id` and the time that it has scheduled in memory. When `ScheduledShutdown` has another type or time, the countdown was cancelled or replaced, and the agent forgets the target.
-- One second before the end, if `ScheduledShutdown` is still its own, the agent begins with the steps [above](#restarting-into-another-system). It follows the clock of the computer, `CLOCK_REALTIME`, as logind does. If the end has already passed, e.g. because the computer was asleep, it does nothing and there is no error.
-- From then on `shutdown` stays in the status until the restart or an error, also when logind has dropped its own countdown meanwhile. Cancelling waits until step 3 has an answer, then does what it does with any restart that has begun.
+- The agent does steps 1 and 2 [above](#restarting-into-another-system) 3 seconds before the end, and step 3 one second before it, or later if step 2 took longer. It follows the clock of the computer, `CLOCK_REALTIME`, as logind does.
+- **Step 3** is `Reboot(false)` of logind. The agent reads `ScheduledShutdown` right before it and calls it only if that is still its own countdown. No command or cancelling of its own can come between the two. logind refuses when another program is blocking shutdown, as when scheduling. From there on everything is as in any restart, with `PrepareForShutdown` and `bye`.
+- Until step 3 the countdown can be cancelled or replaced as usual. The agent notices it in `ScheduledShutdown`, and `BootNext` is put back.
+- If the end passes without step 3, e.g. because the computer was asleep, its clock was changed or the firmware was slow, logind drops the countdown and the agent doesn't restart the computer: `BootNext` is put back and the error is `internal`.
 - When the service is stopped, e.g. for an update, it cancels this countdown, unless step 3 was successful. After a crash logind still shows the countdown until its end. The new agent can't tell it from a restart, so it reports one without a target, and the computer stays on.
-- A restarted logind reads its countdown from a file and forgets that it was a dry run. So when `org.freedesktop.login1` gets a new owner, the agent schedules it again.
+- A restarted logind reads its countdown from a file and forgets that it was a dry run. So when `org.freedesktop.login1` gets a new owner and still has the countdown, the agent schedules it again. Only if the agent isn't running then, or the end comes before that, does the computer restart into its default system.
 
-**Step 3** is `Reboot(false)` of logind. Right before it the agent reads `ScheduledShutdown` once more: if its countdown is gone before its end, it was cancelled in the last second, and the agent stops without an error. logind refuses when another program is blocking shutdown, as when scheduling. From there on everything is as in any restart, with `PrepareForShutdown` and `bye`.
-
-**The helper.** The service can read the UEFI variables in `/sys/firmware/efi/efivars`, but only root can write them, and the service stays without privileges. So for step 2 it connects to the socket `/run/ha-computer-link-boot-next.sock`. For each connection systemd starts `ha-computer-link-boot-next@.service`, which runs `ha-computer-linkd --boot-next` as root with the connection as its standard input and output.
+**The helper.** The service can read the UEFI variables in `/sys/firmware/efi/efivars`, but only root can write them, and the service stays without privileges. So for step 2 the agent connects to the socket `/run/ha-computer-link-boot-next.sock`. For each connection systemd starts `ha-computer-link-boot-next@.service`, which runs `ha-computer-linkd --boot-next` as root with the connection as its standard input and output.
 
 1. The agent sends one line with the ID of the entry.
 2. The helper accepts only 64 lowercase hexadecimal digits, finds the entry itself by the [same rules](#boot-entries), and carries out step 2 with its number. It answers with one line, `{ "ok": true }` or, after putting `BootNext` back, `{ "ok": false, "error": { "code": "boot_next_failed", "message": "…" } }`. The other code is `no_boot_entry`. After an error it ends.
-3. After `ok` it waits until the connection ends or it gets `SIGTERM`. It then reads `PreparingForShutdownWithMetadata` of logind. With the type `reboot` the restart has begun, and it leaves `BootNext` alone. Otherwise it puts the remembered value back, unless `BootNext` has been changed by someone else since.
+3. After `ok` it waits:
+   - The line `undo` from the agent: it puts the remembered value back.
+   - `SIGTERM`, or the end of the connection without that line: it reads `PreparingForShutdownWithMetadata` of logind. With the type `reboot` the restart has begun, and it leaves `BootNext` alone. Otherwise it puts the remembered value back.
 
-The agent keeps the connection open while the restart goes on. It closes it when step 3 is refused, or when `PreparingForShutdown` is `false` again, e.g. after `shutdown -c` in the last seconds. When the agent crashes, the connection ends too. The agent waits 5 seconds for the answer, the helper as long for the line, and any other failure is `internal`.
+   It puts nothing back if someone else has changed `BootNext` since.
 
-- Only the service account and root may connect: `SocketUser=ha-computer-link`, `SocketMode=0600`, `Accept=yes`, `MaxConnections=1`. There is no polkit rule for it: with a rule for the unit and the verb `start` systemd 257 would let the service also ask for `StartTransientUnit` with that name.
+The agent sends `undo` when the countdown was cancelled, replaced or missed, when step 3 is refused, also because another restart has just begun, and when `PreparingForShutdown` is `false` again after step 3, e.g. after `shutdown -c` in the last seconds. Otherwise it keeps the connection open while the restart goes on. When the agent crashes, the connection ends by itself. The agent waits 5 seconds for the answer, the helper as long for the line with the ID, and any other failure is `internal`.
+
+- Only the service account and root may connect: `SocketUser=ha-computer-link`, `SocketMode=0600`, `Accept=yes`, `MaxConnections=1`. So it needs no polkit rule that lets the service start units.
 - `ha-computer-linkd.service` has `Wants=` and `After=` for `ha-computer-link-boot-next.socket`, so nothing has to be enabled separately. The socket has `PartOf=` it, so it is stopped with it.
 - The helper has no capabilities and no network, talks only to logind, and can write only to `/sys/firmware/efi/efivars`. Its unit has `After=dbus.service systemd-logind.service`, so that logind still answers at shutdown, and `CollectMode=inactive-or-failed`.
 - A file in efivarfs has the name `BootNext-8be4df61-93ca-11d2-aa0d-00e098032b8c` and [begins with 4 bytes of attributes](https://docs.kernel.org/filesystems/efivarfs.html), which don't count as the content of the variable. `BootNext` has the attributes `0x7` and its number in 2 bytes, both little-endian, written with one `write`. Removing the file deletes the variable.
@@ -618,7 +622,7 @@ Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is s
 - the event source `ha-computer-linkd` of the Application log with the messages of `%SystemRoot%\System32\EventCreate.exe`. Every event has the ID 1.
 - a directory of the program where only administrators can write and that every user can read and run, because locking starts the program as the user.
 
-**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are.
+**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are. When the user lets the uninstaller delete the settings, it also deletes `systems.json`.
 
 **Countdown.** Windows has no documented way to read a pending shutdown, so the agent holds the countdown itself, in memory:
 
@@ -645,7 +649,7 @@ With `--dry-run` the countdown is the same, but at its end `shutdown` only becom
 - They need `SeSystemEnvironmentPrivilege`, which is off in the token of LocalSystem until the service turns it on. The GUID is written in braces. `BootNext` has the attributes `0x7` and 2 bytes, little-endian. Writing 0 bytes deletes it.
 - `ERROR_INVALID_FUNCTION` means a computer started in the BIOS mode, `ERROR_ENVVAR_NOT_FOUND` a variable that doesn't exist.
 - `BootNext` is written right before every call of `InitiateShutdown` and put back right after every call that fails, also between the repeated ones after `ERROR_NOT_READY`, and after `ERROR_SHUTDOWN_IN_PROGRESS`, because that shutdown is another one: the target is forgotten without an error. When the agent gives up after any other code, the error is `internal`.
-- If the service hasn't been told to stop within 2 minutes after a success, it puts `BootNext` back too, and the error is `internal`.
+- If the service hasn't been told to stop within 2 minutes after a success, it puts `BootNext` back too, and the error is `internal`. The same error tells about a countdown dropped because of sleep.
 - A cancel can't come between writing and the call. Only a crash of the service at that very moment, or in the 2 minutes after a success, leaves `BootNext` written for the next start.
 
 **Sessions.** The service reads them with the WTS functions and checks them again at once after every `SERVICE_CONTROL_SESSIONCHANGE`. The *console session* is the one from `WTSGetActiveConsoleSessionId`. Only sessions with a logged-in user count for `locked`:
