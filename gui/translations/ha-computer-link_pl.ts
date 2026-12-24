@@ -265,7 +265,7 @@
     </message>
     <message>
         <source>it exited with code %1.</source>
-        <translation>usługa zakończyła się z kodem %1.</translation>
+        <translation>usługa zakończyła działanie z kodem %1.</translation>
     </message>
     <message>
         <source>it crashed.</source>
@@ -277,7 +277,7 @@
     </message>
     <message>
         <source>it kept crashing right after the start.</source>
-        <translation>usługa wielokrotnie uległa awarii zaraz po uruchomieniu.</translation>
+        <translation>usługa raz za razem ulegała awarii zaraz po uruchomieniu.</translation>
     </message>
     <message>
         <source>%1.</source>
@@ -337,11 +337,11 @@
     </message>
     <message>
         <source>Warning: anyone who controls Home Assistant can then get into your session without the password.</source>
-        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistantem, dostanie się wtedy do Twojej sesji bez hasła.</translation>
+        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistantem, będzie mógł wtedy dostać się do Twojej sesji bez hasła.</translation>
     </message>
     <message>
         <source>This doesn&apos;t work with an http:// address, because others on the network could use it too. To turn it on, pair this computer with an https:// address.</source>
-        <translation>Nie działa z adresem http://, bo inni w sieci też mogliby z tego skorzystać. Aby to włączyć, sparuj ten komputer z adresem https://.</translation>
+        <translation>Ta opcja nie działa z adresem http://, bo inni w sieci też mogliby z tego skorzystać. Aby ją włączyć, sparuj ten komputer z adresem https://.</translation>
     </message>
     <message>
         <source>Unknown, there is no network connection.</source>
@@ -349,11 +349,11 @@
     </message>
     <message>
         <source>Enabled in the network card</source>
-        <translation>Włączone w karcie sieciowej</translation>
+        <translation>Włączony w karcie sieciowej</translation>
     </message>
     <message>
         <source>Warning: disabled. Home Assistant can&apos;t turn this computer on. &lt;a href=&quot;%1&quot;&gt;How to enable it&lt;/a&gt;</source>
-        <translation>Ostrzeżenie: wyłączone. Home Assistant nie może włączyć tego komputera. &lt;a href=&quot;%1&quot;&gt;Jak to włączyć&lt;/a&gt;</translation>
+        <translation>Ostrzeżenie: wyłączony. Home Assistant nie może włączyć tego komputera. &lt;a href=&quot;%1&quot;&gt;Jak to włączyć&lt;/a&gt;</translation>
     </message>
     <message>
         <source>Unknown, the network card doesn&apos;t report it.</source>
@@ -365,7 +365,7 @@
     </message>
     <message>
         <source>%1, %2</source>
-        <translation>%2 dnia %1</translation>
+        <translation>%2 (%1)</translation>
     </message>
     <message>
         <source>Restarting. At %1, in %2</source>
@@ -433,7 +433,7 @@
     </message>
     <message>
         <source>This code is wrong, already used or expired. Check its 8 digits or get a new one in Home Assistant.</source>
-        <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź jego 8 cyfr albo pobierz nowy w Home Assistancie.</translation>
+        <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź wszystkie 8 cyfr albo pobierz nowy w Home Assistancie.</translation>
     </message>
     <message>
         <source>This code is for another computer in Home Assistant, and this one is already there too. Get a code with Add integration or by reconfiguring this computer.</source>
@@ -441,7 +441,7 @@
     </message>
     <message>
         <source>The request wasn&apos;t understood. Update HA Computer Link on this computer and in Home Assistant.</source>
-        <translation>Żądanie nie zostało zrozumiane. Zaktualizuj HA Computer Link na tym komputerze i w Home Assistancie.</translation>
+        <translation>Nie zrozumiano żądania. Zaktualizuj HA Computer Link na tym komputerze i w Home Assistancie.</translation>
     </message>
     <message>
         <source>Home Assistant doesn&apos;t recognize this computer. It was removed there or paired again. Pair it once more.</source>
@@ -449,7 +449,7 @@
     </message>
     <message>
         <source>Home Assistant is still starting or finishing the pairing. If this doesn&apos;t go away, check that this computer isn&apos;t disabled there.</source>
-        <translation>Home Assistant jeszcze się uruchamia albo kończy parowanie. Jeśli to nie minie, sprawdź, czy ten komputer nie jest tam wyłączony.</translation>
+        <translation>Home Assistant jeszcze się uruchamia albo kończy parowanie. Jeśli to nie minie, sprawdź, czy wpis tego komputera nie jest tam wyłączony.</translation>
     </message>
     <message>
         <source>This program is too old for Home Assistant. Update HA Computer Link on this computer.</source>
@@ -497,7 +497,7 @@
     </message>
     <message>
         <source>There is no HA Computer Link integration at this address. Check the address and that the integration is installed and this computer is enabled in it. If Home Assistant is starting, wait a moment.</source>
-        <translation>Pod tym adresem nie ma integracji HA Computer Link. Sprawdź adres oraz czy integracja jest zainstalowana, a ten komputer jest w niej włączony. Jeśli Home Assistant się uruchamia, poczekaj chwilę.</translation>
+        <translation>Pod tym adresem nie ma integracji HA Computer Link. Sprawdź adres oraz czy integracja jest zainstalowana, a wpis tego komputera włączony. Jeśli Home Assistant się uruchamia, poczekaj chwilę.</translation>
     </message>
     <message>
         <source>Home Assistant or a proxy blocks this computer. Check the file ip_bans.yaml in Home Assistant and the settings of the proxy.</source>

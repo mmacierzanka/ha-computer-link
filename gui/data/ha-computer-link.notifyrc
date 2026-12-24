@@ -14,7 +14,7 @@ Action=Popup
 
 [Event/cancelFailed]
 Name=Shutdown or restart not cancelled
-Name[pl]=Nieanulowane wyłączenie lub restart
+Name[pl]=Nieudane anulowanie wyłączenia lub restartu
 Comment=The scheduled shutdown or restart couldn't be cancelled
 Comment[pl]=Nie udało się anulować zaplanowanego wyłączenia lub restartu
 Action=Popup
@@ -23,7 +23,7 @@ Action=Popup
 Name=Notification from Home Assistant
 Name[pl]=Powiadomienie z Home Assistanta
 Comment=An automation or a script has sent a notification to this computer
-Comment[pl]=Automatyzacja lub skrypt wysyła powiadomienie do tego komputera
+Comment[pl]=Powiadomienie dla tego komputera od automatyzacji lub skryptu
 Action=Popup
 
 [Event/screenUnlocked]
@@ -35,7 +35,7 @@ Action=Popup
 
 [Event/answerFailed]
 Name=Answer not sent
-Name[pl]=Odpowiedź niewysłana
+Name[pl]=Nie wysłano odpowiedzi
 Comment=Home Assistant didn't get the click on a button of its notification
 Comment[pl]=Home Assistant nie otrzymał informacji o kliknięciu przycisku w swoim powiadomieniu
 Action=Popup
