@@ -41,7 +41,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer conn.Close()
 	bus := &systemBus{conn: conn, dryRun: opts.DryRun}
-	return serve(ctx, opts, bus, bus.watch)
+	return serve(ctx, opts, bus, bus.watch, func(*daemon) {})
 }
 
 type systemBus struct {

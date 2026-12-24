@@ -345,6 +345,7 @@ func startService(t *testing.T, ha *homeAssistant) (*service, *pretender, *haCon
 	go func() {
 		defer close(stopped)
 		w.watch(s.ctx, d)
+		w.finish(d)
 		d.stop()
 	}()
 	t.Cleanup(func() {
@@ -437,6 +438,85 @@ func TestServiceStopsForShutdown(t *testing.T) {
 		if calls := p.shutdownCalls(); !slices.Equal(calls, []uint32{restartFlags}) {
 			t.Errorf("calls %#x", calls)
 		}
+	}
+}
+
+// breakPipe makes the local API fail at the next client, because it can't add an instance any more.
+func breakPipe(t *testing.T, name string) {
+	t.Helper()
+	path := windows.StringToUTF16Ptr(name)
+	open := func(rights uint32) windows.Handle {
+		t.Helper()
+		for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+			pipe, err := windows.CreateFile(path, rights, 0, nil, windows.OPEN_EXISTING, 0, 0)
+			if err == nil {
+				return pipe
+			}
+			if err != windows.ERROR_PIPE_BUSY || time.Since(start) > patience {
+				t.Fatal(err)
+			}
+		}
+	}
+	pipe := open(windows.GENERIC_READ | windows.GENERIC_WRITE | windows.WRITE_DAC)
+	defer windows.CloseHandle(pipe)
+	descriptor, err := windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;;%#x;;;WD)", uint32(clientRights)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetSecurityInfo(pipe, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, list, nil); err != nil {
+		t.Fatal(err)
+	}
+	windows.CloseHandle(open(windows.GENERIC_READ | windows.GENERIC_WRITE))
+}
+
+func TestFailureDropsTheCountdown(t *testing.T) {
+	ha := newHomeAssistant(t)
+	id, err := agentID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Version: "test", StateDir: t.TempDir(), Socket: testPipeName()}
+	paired := config{HomeAssistant: &pairing{ha.address(), testKey, id}}
+	paired.ShutdownDelaySeconds = 60
+	if err := paired.save(filepath.Join(opts.StateDir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	p := &pretender{}
+	w := newWindowsSystem()
+	w.calls = p.calls()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- w.serve(ctx, opts, func() {}) }()
+	c := ha.connection()
+	c.receive("status")
+	c.send(helloMessage)
+	c.send(`{"type": "command", "id": 1, "action": "shutdown"}`)
+	c.receive("status")
+	c.result(1, nil)
+
+	breakPipe(t, opts.Socket)
+	if status := c.receive("status"); status["shutdown"] != nil {
+		t.Errorf("%v", status)
+	}
+	c.waitClosed(1001)
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("ended without an error")
+		}
+	case <-time.After(patience):
+		t.Fatal("still running")
+	}
+	if err := w.schedule(ctx, shutdownStatus{time.Now(), typePowerOff}); err != errStopping {
+		t.Errorf("a new countdown: %v", err)
+	}
+	if calls := p.shutdownCalls(); len(calls) != 0 {
+		t.Errorf("calls %#x", calls)
 	}
 }
 

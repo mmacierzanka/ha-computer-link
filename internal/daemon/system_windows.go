@@ -52,11 +52,17 @@ func (w *windowsSystem) serve(ctx context.Context, opts Options, started func())
 	if err := prepareStateDir(opts.StateDir, opts.StateDir != DefaultStateDir()); err != nil {
 		return err
 	}
-	// watch ends serve, because Home Assistant is told about the end of the countdown first.
+	// watch ends serve, so that finish always comes before the end of the connection.
 	return serve(context.WithoutCancel(ctx), opts, w, func(d *daemon) error {
 		started()
 		return w.watch(ctx, d)
-	})
+	}, w.finish)
+}
+
+// finish drops the countdown for good and tells Home Assistant.
+func (w *windowsSystem) finish(d *daemon) {
+	w.stop()
+	d.reportStatus()
 }
 
 // countdown is a power-off or a restart, also for a while after it has begun.
@@ -70,7 +76,7 @@ type countdown struct {
 }
 
 // windowsCalls is what only the real service does to the computer or can read from it. Nothing
-// but service.main may fill it with the real functions.
+// but serviceMain may fill it with the real functions.
 type windowsCalls struct {
 	initiateShutdown func(flags uint32) error
 	lockSession      func(id uint32) error // only starts the locking
@@ -109,8 +115,6 @@ func (w *windowsSystem) watch(ctx context.Context, d *daemon) error {
 	for {
 		select {
 		case <-ctx.Done():
-			w.stop()
-			d.reportStatus()
 			return nil
 		case <-w.changed:
 			d.notify()
