@@ -1,6 +1,11 @@
 ; ISCC /DAppVersion=<version> ha-computer-link.iss
 ; Packs build\ha-computer-link, the finished directory with both programs, into build\ha-computer-link-<version>-setup.exe.
 
+; RedirectionGuard came with this version.
+#if Ver < EncodeVer(6, 7, 0)
+  #error Inno Setup 6.7 or newer is needed
+#endif
+
 #define AppName "HA Computer Link"
 #define AppId "io.github.mmacierzanka.ha-computer-link"
 #define Service "ha-computer-linkd"
@@ -24,6 +29,8 @@ ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.19045
 PrivilegesRequired=admin
+; Setup and Uninstall follow no links made by ordinary users, who may create directories in {commonappdata}.
+RedirectionGuard=yes
 ; The service runs as LocalSystem from this directory, so it can't be chosen. PrepareToInstall refuses /DIR.
 DefaultDirName={commonpf64}\{#AppName}
 UsePreviousAppDir=no
@@ -32,23 +39,14 @@ DisableProgramGroupPage=yes
 ; It would close only the programs of this session. PrepareToInstall ends those of all users.
 CloseApplications=no
 
-[Languages]
-Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
-
 [CustomMessages]
-en.OnlyDirectory=HA Computer Link can only be installed in %1.
-pl.OnlyDirectory=HA Computer Link można zainstalować tylko w katalogu %1.
-en.UnknownDirectory=%1 already exists, but it doesn't belong to an installed HA Computer Link. Check what it contains, delete it and run Setup again.
-pl.UnknownDirectory=%1 już istnieje, ale nie należy do zainstalowanego HA Computer Link. Sprawdź jego zawartość, usuń go i uruchom instalator ponownie.
-en.ServiceSetupFailed=The service couldn't be set up, so it was removed and no files were installed.%n%nsc.exe %1%n%2
-pl.ServiceSetupFailed=Nie udało się skonfigurować usługi, więc została usunięta, a pliki nie zostały zainstalowane.%n%nsc.exe %1%n%2
-en.ServiceStartFailed=HA Computer Link is installed, but its service didn't start. The reason is in the Event Viewer, in the Application log, under the source {#Service}.
-pl.ServiceStartFailed=HA Computer Link jest zainstalowany, ale jego usługa się nie uruchomiła. Przyczynę znajdziesz w Podglądzie zdarzeń, w dzienniku Aplikacja, pod źródłem {#Service}.
-en.ServiceDeleteFailed=The service couldn't be removed, so nothing was uninstalled.%n%n%1
-pl.ServiceDeleteFailed=Nie udało się usunąć usługi, więc nic nie zostało odinstalowane.%n%n%1
-en.DeleteConfiguration=Delete the pairing with Home Assistant and the settings too?%n%nIf you keep them, HA Computer Link will be paired again as soon as you reinstall it.
-pl.DeleteConfiguration=Czy usunąć też parowanie z Home Assistant i ustawienia?%n%nJeśli je zachowasz, po ponownej instalacji HA Computer Link będzie od razu sparowany.
+OnlyDirectory=HA Computer Link can only be installed in %1.
+UnknownDirectory=%1 already exists, but it doesn't belong to an installed HA Computer Link. Check what it contains, delete it and run Setup again.
+ServiceStopFailed=The service of HA Computer Link didn't stop, so nothing was installed or removed. Restart Windows and try again.
+ServiceSetupFailed=The service couldn't be set up, so no files were installed. If HA Computer Link was installed before, it stays installed.%n%nsc.exe %1%n%2
+ServiceStartFailed=HA Computer Link is installed, but its service didn't start. The reason is in the Event Viewer, in the Application log, under the source {#Service}.
+ServiceDeleteFailed=The service couldn't be removed, so nothing was uninstalled.%n%n%1
+DeleteConfiguration=Delete the pairing with Home Assistant and the settings too?%n%nIf you keep them, HA Computer Link will be paired again as soon as you reinstall it.
 
 [Files]
 Source: "..\..\build\ha-computer-link\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -74,9 +72,12 @@ Filename: "{win}\explorer.exe"; Parameters: """{app}\{#Tray}"""; Description: "{
 const
   ServiceKey = 'SYSTEM\CurrentControlSet\Services\{#Service}';
   StartDisabled = 4;
+  ERROR_SERVICE_CANNOT_ACCEPT_CTRL = 1061; { still starting or stopping }
+  ERROR_SERVICE_DOES_NOT_EXIST = 1060;
+  ERROR_SERVICE_NOT_ACTIVE = 1062;
 
 var
-  ServiceCreated, ServiceReady, Installed, StartFailed: Boolean;
+  ServiceCreated, ServiceStopped, Installed, StartFailed: Boolean;
 
 { Returns the exit code, for sc.exe an error code of Windows. }
 function RunTool(const Name, Params: String): Integer;
@@ -101,11 +102,23 @@ begin
   Result := RegQueryDWordValue(HKLM, ServiceKey, 'Start', Start) and (Start = StartDisabled);
 end;
 
-{ If the service doesn't stop, its program can't be replaced or deleted, and that is reported. }
-procedure EndPrograms;
+{ Stops the service and waits up to 30 seconds until it has ended. True also when it isn't installed or doesn't run. }
+function StopService: Boolean;
+var
+  Attempt, Error: Integer;
+begin
+  for Attempt := 1 to 60 do begin
+    Error := RunTool('sc.exe', 'stop {#Service}');
+    Result := (Error = ERROR_SERVICE_NOT_ACTIVE) or (Error = ERROR_SERVICE_DOES_NOT_EXIST);
+    if Result or ((Error <> 0) and (Error <> ERROR_SERVICE_CANNOT_ACCEPT_CTRL)) then
+      exit;
+    Sleep(500);
+  end;
+end;
+
+procedure EndTray;
 begin
   RunTool('taskkill.exe', '/F /IM {#Tray}');
-  RunTool('net.exe', 'stop {#Service}');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -124,18 +137,20 @@ begin
     exit;
   end;
 
-  EndPrograms;
-  ServiceCreated := not RegKeyExists(HKLM, ServiceKey);
-  if ServiceCreated then
-    Verb := 'create'
-  else
-    Verb := 'config';
-  try
+  ServiceStopped := StopService;
+  if not ServiceStopped then begin
+    Result := CustomMessage('ServiceStopFailed');
+    exit;
+  end;
+  EndTray;
+  if RegKeyExists(HKLM, ServiceKey) then
+    Verb := 'config {#Service}'
+  else begin
+    ServiceCreated := True;
     { It becomes automatic last, so that Windows never starts it with all privileges. }
-    if not ServiceDisabled then
-      Verb := Verb + ' {#Service} start= demand'
-    else
-      Verb := Verb + ' {#Service}';
+    Verb := 'create {#Service} start= demand';
+  end;
+  try
     ConfigureService(Verb + ' type= own obj= LocalSystem DisplayName= "{#AppName}" binPath= "\"' +
       Directory + '\{#Service}.exe\""');
     ConfigureService('privs {#Service} SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege');
@@ -143,10 +158,8 @@ begin
     ConfigureService('failureflag {#Service} 1');
     if not ServiceDisabled then
       ConfigureService('config {#Service} start= auto');
-    ServiceReady := True;
   except
     Result := GetExceptionMessage;
-    RunTool('sc.exe', 'delete {#Service}');
   end;
 end;
 
@@ -168,15 +181,34 @@ begin
     Result := 100;
 end;
 
-{ When copying the files has failed or was cancelled. }
+{ After a failure or a cancelled installation: removes a new service, and one that would run with all privileges.
+  Any other one is still the service of the installed version. }
 procedure DeinitializeSetup;
 begin
-  if not ServiceReady or Installed then
+  if not ServiceStopped or Installed then
     exit;
-  if ServiceCreated then
+  if ServiceCreated or not RegValueExists(HKLM, ServiceKey, 'RequiredPrivileges') then
     RunTool('sc.exe', 'delete {#Service}')
   else if not ServiceDisabled then
     RunTool('net.exe', 'start {#Service}');
+end;
+
+{ Nothing has been removed yet, and Uninstall ends with the code 1. }
+procedure AbortUninstall(const Message: String);
+begin
+  SuppressibleMsgBox(Message, mbError, MB_OK, IDOK);
+  Abort;
+end;
+
+function IsLink(const Path: String): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := FindFirst(Path, Found);
+  if Result then begin
+    Result := Found.Attributes and FILE_ATTRIBUTE_REPARSE_POINT <> 0;
+    FindClose(Found);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -185,15 +217,17 @@ var
   Configuration: String;
 begin
   if CurUninstallStep = usUninstall then begin
-    EndPrograms;
+    if not StopService then
+      AbortUninstall(CustomMessage('ServiceStopFailed'));
+    EndTray;
     if RegKeyExists(HKLM, ServiceKey) then begin
       Error := RunTool('sc.exe', 'delete {#Service}');
       if Error <> 0 then
-        RaiseException(FmtMessage(CustomMessage('ServiceDeleteFailed'), [SysErrorMessage(Error)]));
+        AbortUninstall(FmtMessage(CustomMessage('ServiceDeleteFailed'), [SysErrorMessage(Error)]));
     end;
   end else if CurUninstallStep = usPostUninstall then begin
     Configuration := ExpandConstant('{commonappdata}\ha-computer-link');
-    if not UninstallSilent and FileExists(Configuration + '\config.json') and
+    if not UninstallSilent and not IsLink(Configuration) and FileExists(Configuration + '\config.json') and
        (MsgBox(CustomMessage('DeleteConfiguration'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then begin
       DeleteFile(Configuration + '\config.json');
       DeleteFile(Configuration + '\config.json.tmp');

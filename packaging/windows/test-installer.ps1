@@ -30,6 +30,17 @@ function run-setup([string]$program, [int]$expected, [string]$arguments = '') {
   if ($process.ExitCode -ne $expected) { Get-Content $log; throw "$program ended with $($process.ExitCode) instead of $expected" }
 }
 
+function service-pid { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId }
+
+# Takes a right to the service away from everyone while the block runs.
+function without-right([string]$right, [scriptblock]$block) {
+  $access = "$(sc.exe sdshow $service)".Trim()
+  sc.exe sdset $service $access.Replace('D:', "D:(D;;$right;;;WD)")
+  assert (-not $LASTEXITCODE) 'The access to the service was not changed'
+  & $block
+  if (Test-Path $serviceKey) { sc.exe sdset $service $access }
+}
+
 function check-status {
   $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ProtectedPrefix\Administrators\ha-computer-link', 'InOut', 'None', 'Identification')
   $pipe.Connect(5000)
@@ -118,14 +129,9 @@ New-Item $directory -ItemType Directory | Out-Null
 run-setup $Setup 7
 assert (-not (Get-ChildItem $directory)) 'Installed in a directory that was there before'
 Remove-Item $directory
-# sc.exe config fails, because a service that is being deleted stays until its last handle is closed.
-New-Service $service -BinaryPathName 'C:\none.exe' -StartupType Disabled | Out-Null
-$handle = (Get-Service $service).ServiceHandle
-sc.exe delete $service
-run-setup $Setup 7
-Select-String "couldn't be set up" $log
-assert (-not (Test-Path $directory)) 'Installed without the service'
-$handle.Close()
+# Registered by hand, so with all privileges.
+New-Service $service -BinaryPathName 'C:\none.exe' | Out-Null
+without-right DC { run-setup $Setup 7 }
 check-removed
 
 Write-Host '== Install'
@@ -141,19 +147,41 @@ Start-Service $service
 $program = Start-Process $tray --background -PassThru
 Start-Sleep 5
 assert (-not $program.HasExited) 'The tray program ended, although the service runs'
-$servicePid = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+$servicePid = service-pid
 Remove-Item "$directory\licenses\README.txt"
 run-setup $Setup 0
 assert $program.HasExited 'The update left the tray program running'
-assert ((Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId -ne $servicePid) 'The update left the service running'
+assert ((service-pid) -ne $servicePid) 'The update left the service running'
 check-files
 check-registration 2
 check-status
 same (Get-Content -Raw $configuration).Trim() '{}' 'The configuration'
 
+Write-Host '== A service that does not stop is left alone'
+$servicePid = service-pid
+without-right WP {
+  run-setup $Setup 7
+  run-setup "$directory\unins000.exe" 1
+}
+same (service-pid) $servicePid 'The process of the service'
+check-files
+check-registration 2
+check-status
+
+Write-Host '== The old service runs again after a failed copy'
+$file = [IO.File]::Open("$directory\licenses\README.txt", 'Open', 'Read', 'Read')
+run-setup $Setup 5
+$file.Close()
+assert ((service-pid) -ne $servicePid) 'The service was not stopped'
+check-files
+check-registration 2
+check-status
+
 Write-Host '== Update with the service disabled'
 sc.exe config $service start= disabled
 Stop-Service $service
+without-right DC { run-setup $Setup 7 }
+check-registration 4
 run-setup $Setup 0
 check-files
 check-registration 4
