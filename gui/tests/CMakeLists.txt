@@ -4,6 +4,13 @@ qt_add_executable(test_shared test_shared.cpp fakedaemon.h testhelpers.h)
 target_link_libraries(test_shared PRIVATE core Qt6::Test)
 add_test(NAME shared COMMAND test_shared)
 
+add_test(NAME translations COMMAND ${CMAKE_COMMAND}
+    -DLUPDATE=$<TARGET_FILE:Qt6::lupdate>
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src
+    -DTS_FILE=${PROJECT_SOURCE_DIR}/translations/ha-computer-link_pl.ts
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/check_translations.cmake
+)
+
 if(WIN32)
     # Its name and place are those that the program expects of the real one.
     add_executable(fake_helper fake_helper.cpp)

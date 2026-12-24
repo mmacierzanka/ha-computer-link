@@ -29,7 +29,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates cmake dbus-daemon desktop-file-utils g++ make \
-            libkf6notifications-dev libkf6statusnotifieritem-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins
+            libkf6notifications-dev libkf6statusnotifieritem-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins \
+            qt6-tools-dev qt6-translations-l10n
       - uses: actions/checkout@v7
       - run: cmake -S gui -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --parallel
@@ -61,6 +62,8 @@ jobs:
           done <<'EOF'
           7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e qtbase
           a45551f4e5876ad1b2cd8d969967f78f5040f3c31cf9991892a3da130b8ee739 qtsvg
+          38870d9905d612d6801d2b2e0d2a1e48dc84a641f0674ee7106df3a80f820215 qttools
+          716a4c98a0a9db9f1ef043be44eac7a711e165f19e7b882625ba311617298a3e qttranslations
           EOF
           cygpath -w "$PWD/bin" >> "$GITHUB_PATH"
           echo "CMAKE_PREFIX_PATH=$(cygpath -m "$PWD")" >> "$GITHUB_ENV"
@@ -112,9 +115,10 @@ jobs:
           cat > ha-computer-link/licenses/README.txt <<'EOF'
           HA Computer Link is under the MIT license, see ha-computer-link.txt.
 
-          It uses the libraries Qt Base and Qt SVG 6.12.1, unchanged, under the GNU Lesser General Public License
-          version 3, see qtbase/LICENSES/LGPL-3.0-only.txt and GPL-3.0-only.txt there. You may replace them: they are the
-          files Qt6*.dll and the plugins. Their source is at https://download.qt.io/official_releases/qt/6.12/6.12.1/.
+          It uses the libraries Qt Base and Qt SVG 6.12.1, unchanged, and texts from Qt Translations 6.12.1, under the GNU
+          Lesser General Public License version 3, see qtbase/LICENSES/LGPL-3.0-only.txt and GPL-3.0-only.txt there. You
+          may replace them: they are the files Qt6*.dll, the plugins and translations\qt_pl.qm. Their source is at
+          https://download.qt.io/official_releases/qt/6.12/6.12.1/.
           The licenses of what Qt contains are in the directories qtbase and qtsvg.
 
           The service contains parts of Go, golang.org/x/sys and github.com/coder/websocket, see go.txt, go-sys.txt and
@@ -124,7 +128,7 @@ jobs:
         shell: powershell
         run: |
           Get-ChildItem -Recurse -File build\ha-computer-link -Exclude *.txt, *.json | Resolve-Path -Relative
-          foreach ($file in 'Qt6Svg.dll', 'vcruntime140.dll', 'plugins\imageformats\qsvg.dll', 'plugins\platforms\qwindows.dll') {
+          foreach ($file in 'Qt6Svg.dll', 'vcruntime140.dll', 'plugins\imageformats\qsvg.dll', 'plugins\platforms\qwindows.dll', 'translations\qt_pl.qm') {
             if (-not (Test-Path "build\ha-computer-link\$file")) { throw "$file is missing" }
           }
           $env:PATH = "$env:SystemRoot\System32"

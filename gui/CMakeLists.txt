@@ -19,7 +19,7 @@ include(GNUInstallDirs)
 include(CTest)
 
 # Svg isn't called directly: its image plugin renders the icons.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network Svg Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core LinguistTools Network Svg Widgets)
 qt_standard_project_setup(REQUIRES 6.8)
 
 if(NOT MSVC)
@@ -44,12 +44,24 @@ add_library(core OBJECT
     src/settingswindow.cpp src/settingswindow.h
     src/singleinstance.h
     src/texts.cpp src/texts.h
+    src/translations.cpp src/translations.h
     src/tray.cpp src/tray.h
     src/trayicon.h
 )
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
 qt_add_resources(core icons PREFIX /icons BASE data FILES data/${APP_ID}.svg)
+
+# From the sources of both systems, because an update would otherwise remove the texts of the other one.
+file(GLOB_RECURSE translated_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
+qt_add_translations(TARGETS core
+    TS_FILES translations/ha-computer-link_pl.ts
+    RESOURCE_PREFIX /translations
+    SOURCE_TARGETS core
+    SOURCES ${translated_sources}
+    INCLUDE_DIRECTORIES src
+    LUPDATE_OPTIONS -locations none -no-obsolete
+)
 
 qt_add_executable(ha-computer-link-tray src/main.cpp)
 target_link_libraries(ha-computer-link-tray PRIVATE core)
@@ -118,8 +130,7 @@ if(WIN32)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
     include(InstallRequiredSystemLibraries)
     qt_generate_deploy_app_script(TARGET ha-computer-link-tray OUTPUT_SCRIPT deploy_script
-        NO_TRANSLATIONS
-        DEPLOY_TOOL_OPTIONS --svg --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler
+        DEPLOY_TOOL_OPTIONS --translations pl --svg --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler
     )
     install(SCRIPT ${deploy_script})
     # The installer registers it as the icon of the notifications.
