@@ -123,14 +123,14 @@ func checkOwner(path string, trusted []string, access string) error {
 // createPrivate creates a file that no other user can read. An existing one could belong to someone
 // else or be open, so it is replaced.
 func createPrivate(path string) (*os.File, error) {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	attributes, err := securityAttributes(fmt.Sprintf("%s(A;;FA;;;%s)", stateFileAccess, ownUser()))
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	name, err := windows.UTF16PtrFromString(path)
+	if err := windows.DeleteFile(name); err != nil && err != windows.ERROR_FILE_NOT_FOUND {
+		return nil, &fs.PathError{Op: "delete", Path: path, Err: err}
+	}
+	attributes, err := securityAttributes(fmt.Sprintf("%s(A;;FA;;;%s)", stateFileAccess, ownUser()))
 	if err != nil {
 		return nil, err
 	}
