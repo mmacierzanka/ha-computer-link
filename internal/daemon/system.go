@@ -25,7 +25,8 @@ type screen struct {
 
 // system is what the daemon needs from the operating system.
 type system interface {
-	// scheduled returns the pending power-off or restart, nil when there is none.
+	// scheduled returns the pending power-off or restart, nil when there is none. A restart into
+	// another system is returned as it was given to schedule.
 	scheduled(ctx context.Context) (*shutdownStatus, error)
 	// schedule replaces what is pending. It returns errBlocked when an inhibitor blocks shutdown.
 	schedule(ctx context.Context, next shutdownStatus) error

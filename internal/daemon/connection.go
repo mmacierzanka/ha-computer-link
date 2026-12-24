@@ -249,6 +249,7 @@ type command struct {
 	received     time.Time
 	notification *notification // of notify
 	tag          string        // of clear_notification
+	agentID      string        // of restart_into
 }
 
 // session is one open WebSocket.
@@ -463,6 +464,8 @@ func (s *session) receive(data []byte, greeting *time.Timer) error {
 		case "clear_notification":
 			queue = s.notifications
 			c.tag, err = field[string](message, "tag")
+		case "restart_into":
+			c.agentID, err = field[string](message, "agent_id")
 		}
 		if err != nil {
 			return err
@@ -523,15 +526,21 @@ func (s *session) pingLoop() {
 
 // report is the status sent to Home Assistant, without the fields that are always sent.
 type report struct {
-	Version        string          `json:"version"`
-	Hostname       string          `json:"hostname"`
-	OS             string          `json:"os"`
-	Shutdown       *shutdownStatus `json:"shutdown"`
-	Locked         *bool           `json:"locked"`
-	CanUnlock      bool            `json:"can_unlock"`
-	MAC            *string         `json:"mac"`
-	BootEntry      *string         `json:"boot_entry"`
-	RestartTargets []string        `json:"restart_targets"`
+	Version          string          `json:"version"`
+	Hostname         string          `json:"hostname"`
+	OS               string          `json:"os"`
+	Shutdown         *shutdownStatus `json:"shutdown"`
+	Locked           *bool           `json:"locked"`
+	CanUnlock        bool            `json:"can_unlock"`
+	MAC              *string         `json:"mac"`
+	BootEntry        *string         `json:"boot_entry"`
+	RestartTargets   []string        `json:"restart_targets"`
+	RestartIntoError *targetProblem  `json:"restart_into_error"`
+}
+
+type targetProblem struct {
+	AgentID string `json:"agent_id"`
+	problem
 }
 
 func (r report) equal(other report) bool {
@@ -571,7 +580,13 @@ func (s *session) sendStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens), BootEntry: s.d.bootEntry}
+	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Locked: allLocked(screens), BootEntry: s.d.bootEntry}
+	if c.shutdown != nil { // the name of the system is only for the local API
+		r.Shutdown = &shutdownStatus{At: c.shutdown.At, Type: c.shutdown.Type}
+	}
+	if f := c.restartFailure; f != nil {
+		r.RestartIntoError = &targetProblem{f.agentID, f.problem}
+	}
 	s.d.mu.Lock()
 	r.CanUnlock = s.canUnlock()
 	r.RestartTargets = s.d.restartTargets()
@@ -650,9 +665,15 @@ func (s *session) carryOut(ctx context.Context, c command) error {
 	case "clear_notification":
 		return s.clearNotification(c.tag)
 	case "shutdown":
-		return s.d.scheduleShutdown(ctx, typePowerOff, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, s.checkFresh)
 	case "restart":
-		return s.d.scheduleShutdown(ctx, typeReboot, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typeReboot}, s.checkFresh)
+	case "restart_into":
+		next, err := s.d.restartTarget(ctx, c.agentID)
+		if err != nil {
+			return err
+		}
+		return s.d.scheduleShutdown(ctx, next, s.checkFresh)
 	case "cancel_shutdown":
 		return s.d.cancelShutdown(ctx, s.checkFresh)
 	case "lock":
@@ -681,9 +702,10 @@ func (s *session) reply(c command, err error) {
 
 // computer is what both Home Assistant and the local programs are told about this computer.
 type computer struct {
-	hostname string
-	shutdown *shutdownStatus
-	network  *networkInfo
+	hostname       string
+	shutdown       *shutdownStatus
+	restartFailure *restartFailure
+	network        *networkInfo
 }
 
 // observe describes the interface that local belongs to, or the one with the default route.
@@ -696,8 +718,11 @@ func (d *daemon) observe(ctx context.Context, local net.Addr) (c computer, err e
 		return c, err
 	}
 	if pending != nil {
-		c.shutdown = &shutdownStatus{timestamp(pending.At), pending.Type}
+		c.shutdown = &shutdownStatus{At: timestamp(pending.At), Type: pending.Type, System: pending.System}
 	}
+	d.mu.Lock()
+	c.restartFailure = d.restartFailure
+	d.mu.Unlock()
 	if address, ok := local.(*net.TCPAddr); ok {
 		c.network = describeInterface(interfaceOf(address.IP, address.Zone))
 	}

@@ -21,7 +21,8 @@ import (
 type fakeSystem struct {
 	mu           sync.Mutex
 	at           time.Time
-	kind         string // of what is scheduled, a power-off when empty
+	kind         string         // of what is scheduled, a power-off when empty
+	into         shutdownStatus // the rest of what is scheduled
 	variables    bootVariables
 	blocked      bool
 	allow        bool
@@ -51,7 +52,9 @@ func (f *fakeSystem) scheduled(ctx context.Context) (*shutdownStatus, error) {
 	if f.at.IsZero() {
 		return nil, f.scheduledErr
 	}
-	return &shutdownStatus{f.at, cmp.Or(f.kind, typePowerOff)}, f.scheduledErr
+	pending := f.into
+	pending.At, pending.Type = f.at, cmp.Or(f.kind, typePowerOff)
+	return &pending, f.scheduledErr
 }
 
 func (f *fakeSystem) schedule(_ context.Context, next shutdownStatus) error {
@@ -60,7 +63,7 @@ func (f *fakeSystem) schedule(_ context.Context, next shutdownStatus) error {
 	if f.blocked {
 		return errBlocked
 	}
-	f.at, f.kind = next.At, next.Type
+	f.at, f.kind, f.into = next.At, next.Type, next
 	return nil
 }
 
@@ -258,7 +261,7 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	ctx, fresh := context.Background(), func() error { return nil }
 
 	before := time.Now()
-	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil {
 		t.Fatal(err)
 	}
 	first := f.system.at
@@ -267,15 +270,15 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	}
 	earlier := first.Add(-5 * time.Second)
 	f.system.at = earlier
-	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil || !f.system.at.Equal(earlier) {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil || !f.system.at.Equal(earlier) {
 		t.Errorf("earlier one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = first.Add(time.Hour)
-	if err := f.scheduleShutdown(ctx, typePowerOff, fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
 		t.Errorf("later one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = time.Time{}
-	if err := f.scheduleShutdown(ctx, typePowerOff, func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
 		t.Errorf("frozen while asking logind: %v, scheduled %s", err, f.system.at)
 	}
 }
@@ -287,11 +290,11 @@ func TestOtherTypeIsReplaced(t *testing.T) {
 		earlier := time.Now().Add(3 * time.Second)
 		f.system.at, f.system.kind = earlier, kinds[0]
 		f.system.blocked = true
-		if err := f.scheduleShutdown(ctx, kinds[1], fresh); err != errBlocked || f.system.kind != kinds[0] {
+		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, fresh); err != errBlocked || f.system.kind != kinds[0] {
 			t.Errorf("blocked: %v, %s is scheduled", err, f.system.kind)
 		}
 		f.system.blocked = false
-		if err := f.scheduleShutdown(ctx, kinds[1], fresh); err != nil || f.system.kind != kinds[1] {
+		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, fresh); err != nil || f.system.kind != kinds[1] {
 			t.Errorf("%v: %v, %s is scheduled", kinds, err, f.system.kind)
 		}
 		if delay := time.Until(f.system.at); delay < (defaultDelay-1)*time.Second {
@@ -412,7 +415,7 @@ func TestEvents(t *testing.T) {
 	}
 	f.notify() // nothing changed, so no event
 	at := time.Date(2026, 12, 22, 20, 15, 30, 0, time.UTC)
-	f.system.schedule(context.Background(), shutdownStatus{at, typeReboot})
+	f.system.schedule(context.Background(), shutdownStatus{At: at, Type: typeReboot})
 	f.notify()
 	if s := next(); s.Shutdown == nil || !s.Shutdown.At.Equal(at) || s.Shutdown.Type != typeReboot {
 		t.Errorf("after scheduling: %+v", s)

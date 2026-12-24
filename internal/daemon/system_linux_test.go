@@ -65,3 +65,25 @@ func TestIsScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartIntoKeepsItsSystem(t *testing.T) {
+	at := time.Now().Add(time.Minute).Truncate(time.Second)
+	next := shutdownStatus{At: at, Type: typeReboot, System: "Windows", agentID: windowsID}
+	for name, tc := range map[string]struct {
+		pending *shutdownStatus
+		same    bool
+	}{
+		"the same":     {&shutdownStatus{At: at.UTC(), Type: typeReboot}, true},
+		"another time": {&shutdownStatus{At: at.Add(time.Second), Type: typeReboot}, false},
+		"another type": {&shutdownStatus{At: at, Type: typePowerOff}, false},
+		"cancelled":    {nil, false},
+	} {
+		b := &systemBus{restart: next}
+		if got := b.withSystem(tc.pending); tc.same && (got == nil || *got != next) || !tc.same && got != tc.pending {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if forgotten := b.restart == (shutdownStatus{}); forgotten == tc.same {
+			t.Errorf("%s: still known %+v", name, b.restart)
+		}
+	}
+}

@@ -153,7 +153,7 @@ func (w *windowsSystem) advance() time.Duration {
 		return 0
 	}
 	if w.calls == nil {
-		log.Printf("dry run: %s would begin now", p.Type)
+		log.Printf("dry run: %s would begin now", p.describe())
 		w.replace(nil)
 		return 0
 	}
@@ -205,7 +205,7 @@ func (w *windowsSystem) stop() {
 // dropCountdown must be called with w.mu held.
 func (w *windowsSystem) dropCountdown(reason string) {
 	if w.pending != nil && !w.pending.down {
-		log.Printf("%s dropped, because %s", w.pending.Type, reason)
+		log.Printf("%s dropped, because %s", w.pending.describe(), reason)
 		w.replace(nil)
 	}
 }

@@ -270,13 +270,15 @@ func TestBadSystemsFile(t *testing.T) {
 	}
 }
 
-func TestStatusHasRestartTargets(t *testing.T) {
+// chosenFixture is connected and has chosen the second made-up entry for Windows.
+func chosenFixture(t *testing.T) (*fixture, *haConnection, *fakeVariables) {
+	t.Helper()
 	ha := newHomeAssistant(t)
 	f := pairedFixture(t, ha)
-	f.withBootEntries()
+	v := f.withBootEntries()
 	f.start()
 	c := ha.connection()
-	if s := c.receive("status"); !reflect.DeepEqual(s["restart_targets"], []any{}) {
+	if s := c.receive("status"); !reflect.DeepEqual(s["restart_targets"], []any{}) || s["restart_into_error"] != nil {
 		t.Errorf("status %v", s)
 	}
 	c.send(helloWith("[" + systemJSON(windowsID, "Windows", "null") + "," + systemJSON(linuxID, "Linux", "null") + "]"))
@@ -287,6 +289,7 @@ func TestStatusHasRestartTargets(t *testing.T) {
 	if s := c.receive("status"); !reflect.DeepEqual(s["restart_targets"], []any{windowsID}) {
 		t.Errorf("chosen: %v", s)
 	}
+	return f, c, v
 }
 
 func TestReplacedByAnotherSystem(t *testing.T) {

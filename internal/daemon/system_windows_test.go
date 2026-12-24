@@ -32,7 +32,7 @@ func (c *clockwork) pass(d time.Duration) {
 }
 
 func (c *clockwork) start(kind string, delay time.Duration) {
-	c.schedule(context.Background(), shutdownStatus{timestamp(c.wall.Add(delay + time.Second - 1)), kind})
+	c.schedule(context.Background(), shutdownStatus{At: timestamp(c.wall.Add(delay + time.Second - 1)), Type: kind})
 }
 
 // expect wants "" when nothing is pending.
@@ -71,6 +71,18 @@ func TestCountdown(t *testing.T) {
 	c.expect("replaced", typeReboot)
 	c.cancel(context.Background())
 	c.expect("cancelled", "")
+}
+
+func TestCountdownKeepsItsSystem(t *testing.T) {
+	c := newClockwork(t)
+	c.schedule(context.Background(), shutdownStatus{At: c.wall.Add(15 * time.Second), Type: typeReboot, System: "Linux", agentID: linuxID})
+	c.wall = c.wall.Add(time.Hour) // the reported time follows
+	if got, err := c.scheduled(context.Background()); err != nil || got.System != "Linux" || got.agentID != linuxID {
+		t.Errorf("%+v, %v", got, err)
+	}
+	c.pass(15 * time.Second)
+	c.advance()
+	c.expect("over in a dry run", "")
 }
 
 func TestCountdownIgnoresTheTimeOfTheComputer(t *testing.T) {

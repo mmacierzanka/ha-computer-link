@@ -146,8 +146,21 @@ const (
 )
 
 type shutdownStatus struct {
-	At   time.Time `json:"at"`
-	Type string    `json:"type"`
+	At     time.Time `json:"at"`
+	Type   string    `json:"type"`
+	System string    `json:"system,omitempty"` // the name of the one that a restart goes into
+
+	agentID string // of that system, "" for any other countdown
+	// orphan is a restart that may do nothing at its end, because this process hasn't scheduled it.
+	orphan bool
+}
+
+// describe is for the log.
+func (s shutdownStatus) describe() string {
+	if s.agentID == "" {
+		return s.Type
+	}
+	return "restart into " + foreignText(s.System, "")
 }
 
 // systemProblem is a problem that may be about another system of this computer.
@@ -165,11 +178,12 @@ type linkStatus struct {
 }
 
 type status struct {
-	Version       string          `json:"version"`
-	Hostname      string          `json:"hostname"`
-	Shutdown      *shutdownStatus `json:"shutdown"`
-	Network       *networkInfo    `json:"network"`
-	HomeAssistant linkStatus      `json:"home_assistant"`
+	Version          string          `json:"version"`
+	Hostname         string          `json:"hostname"`
+	Shutdown         *shutdownStatus `json:"shutdown"`
+	RestartIntoError *systemProblem  `json:"restart_into_error"`
+	Network          *networkInfo    `json:"network"`
+	HomeAssistant    linkStatus      `json:"home_assistant"`
 }
 
 func (d *daemon) status(ctx context.Context) (status, error) {
@@ -184,7 +198,11 @@ func (d *daemon) status(ctx context.Context) (status, error) {
 	if err != nil {
 		return status{}, err
 	}
-	return status{d.version, c.hostname, c.shutdown, c.network, link}, nil
+	s := status{Version: d.version, Hostname: c.hostname, Shutdown: c.shutdown, Network: c.network, HomeAssistant: link}
+	if f := c.restartFailure; f != nil {
+		s.RestartIntoError = &systemProblem{f.problem, &f.system}
+	}
+	return s, nil
 }
 
 func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) error {
