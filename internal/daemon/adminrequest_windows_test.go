@@ -57,13 +57,14 @@ func (w *settingsWindow) helper(service, owner string) <-chan error {
 	return done
 }
 
-// received returns what the next client sends until it closes the connection.
+// received returns what the next client sends until it closes the connection. One that was gone
+// before anyone accepted it is left out, so close the listener before waiting for the result.
 func (w *settingsWindow) received() <-chan string {
 	got := make(chan string, 1)
 	go func() {
 		conn, err := w.Accept()
 		if err != nil {
-			got <- err.Error()
+			got <- ""
 			return
 		}
 		defer conn.Close()
@@ -127,6 +128,7 @@ func TestAdminRequestWithoutTheRealService(t *testing.T) {
 		t.Errorf("not the real one: %q", answer)
 	}
 	<-done
+	fake.Close()
 	if data := <-got; data != "" {
 		t.Errorf("the fake service got %q", data)
 	}
@@ -140,21 +142,24 @@ func TestAdminRequestEnds(t *testing.T) {
 	}
 
 	w := newSettingsWindow(t, testPipeName())
-	name := w.Addr().String()
 	got := w.received()
-	if err := passRequest(name, superuser, service, own, patience); err != errForeignPipe {
+	if err := passRequest(w.Addr().String(), superuser, service, own, patience); err != errForeignPipe {
 		t.Errorf("the pipe of someone else: %v", err)
 	}
+	w.Close()
 	if data := <-got; data != "" {
 		t.Errorf("someone else got %q", data)
 	}
 
+	w = newSettingsWindow(t, testPipeName())
 	got = w.received()
 	start := time.Now()
-	if err := passRequest(name, own, service, own, short); err == nil || time.Since(start) < short/2 {
+	if err := passRequest(w.Addr().String(), own, service, own, short); err == nil || time.Since(start) < short/2 {
 		t.Errorf("no request: %v after %s", err, time.Since(start))
 	}
-	<-got
+	if data := <-got; data != `{"ready":true}`+"\n" {
+		t.Errorf("before giving up: %q", data)
+	}
 
 	done := w.helper(service, own)
 	conn, err := w.Accept()
