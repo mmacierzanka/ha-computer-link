@@ -3,7 +3,16 @@ name: GUI
 on:
   push:
     branches: [main]
-    paths: &paths ["gui/**", ".github/workflows/gui.yml"]
+    paths: &paths
+      - gui/**
+      - packaging/windows/**
+      # The installer contains the service and has the version from the Makefile.
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
+      - Makefile
+      - .github/workflows/gui.yml
   pull_request:
     paths: *paths
 
@@ -38,6 +47,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - run: sed -n 's/^VERSION ?= /VERSION=/p' Makefile >> "$GITHUB_ENV"
       - name: Download Qt
         run: |
           mkdir "$RUNNER_TEMP/qt" && cd "$RUNNER_TEMP/qt"
@@ -56,9 +66,9 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$(cygpath -m "$PWD")" >> "$GITHUB_ENV"
         env:
           QT_URL: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64
-      - run: cmake -S gui -B build/gui -A x64 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake -S gui -B build/gui -A x64 -DAPP_VERSION="$VERSION" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --config Release --parallel
-      - run: go build -o build/daemon/ha-computer-linkd.exe ./cmd/ha-computer-linkd
+      - run: go build -trimpath -buildvcs=false -ldflags "-X main.version=$VERSION" -o build/daemon/ha-computer-linkd.exe ./cmd/ha-computer-linkd
         env:
           CGO_ENABLED: 0
       # They start programs as administrator, which asks the user on a real computer.
@@ -68,6 +78,7 @@ jobs:
           HA_COMPUTER_LINK_SYSTEM_TESTS: 1
           HA_COMPUTER_LINK_DAEMON: ${{ github.workspace }}/build/daemon/ha-computer-linkd.exe
       - run: cmake --install build/gui --config Release --prefix build/ha-computer-link
+      - run: cp build/daemon/ha-computer-linkd.exe build/ha-computer-link/
       # The license texts and copyright notices of Qt and of what it contains, at the commit of its version.
       - uses: actions/checkout@v7
         with:
@@ -95,6 +106,9 @@ jobs:
           mkdir ha-computer-link/licenses
           cp ../LICENSE ha-computer-link/licenses/ha-computer-link.txt
           mv qtbase qtsvg ha-computer-link/licenses/
+          cp "$(go env GOROOT)/LICENSE" ha-computer-link/licenses/go.txt
+          cp "$(go list -m -f '{{.Dir}}' github.com/coder/websocket)/LICENSE.txt" ha-computer-link/licenses/websocket.txt
+          cp "$(go list -m -f '{{.Dir}}' golang.org/x/sys)/LICENSE" ha-computer-link/licenses/go-sys.txt
           cat > ha-computer-link/licenses/README.txt <<'EOF'
           HA Computer Link is under the MIT license, see ha-computer-link.txt.
 
@@ -102,6 +116,9 @@ jobs:
           version 3, see qtbase/LICENSES/LGPL-3.0-only.txt and GPL-3.0-only.txt there. You may replace them: they are the
           files Qt6*.dll and the plugins. Their source is at https://download.qt.io/official_releases/qt/6.12/6.12.1/.
           The licenses of what Qt contains are in the directories qtbase and qtsvg.
+
+          The service contains parts of Go, golang.org/x/sys and github.com/coder/websocket, see go.txt, go-sys.txt and
+          websocket.txt.
           EOF
       - name: Start the finished directory without the build environment
         shell: powershell
@@ -117,6 +134,31 @@ jobs:
           if ($tray.ExitCode -ne 0) { throw "It ended with code $($tray.ExitCode)" }
       - uses: actions/upload-artifact@v7
         with:
-          name: ha-computer-link-tray-windows
+          name: ha-computer-link-windows
           path: build/ha-computer-link
+          retention-days: 5
+
+  installer:
+    name: Installer (Windows)
+    needs: windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ha-computer-link-windows
+          path: build/ha-computer-link
+      - run: sed -n 's/^VERSION ?= /VERSION=/p' Makefile >> "$GITHUB_ENV"
+        shell: bash
+      # Inno Setup is part of the image of the runner.
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:VERSION" packaging\windows\ha-computer-link.iss'
+      - name: Install, update and uninstall
+        run: packaging\windows\test-installer.ps1 "build\ha-computer-link-$env:VERSION-setup.exe" $env:VERSION
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ha-computer-link-windows-installer
+          path: build/ha-computer-link-*-setup.exe
           retention-days: 5
