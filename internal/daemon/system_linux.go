@@ -50,6 +50,9 @@ type systemBus struct {
 	polkitCalls atomic.Uint64
 }
 
+// bootVariables returns nil, because nothing here can restart into another system yet.
+func (b *systemBus) bootVariables() bootVariables { return nil }
+
 // watch tells the daemon what happens in logind, and returns when the bus connection is lost.
 func (b *systemBus) watch(d *daemon) error {
 	signals := make(chan *dbus.Signal, 64)

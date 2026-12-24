@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,19 +45,24 @@ func (l lock) acquire(ctx context.Context) error {
 func (l lock) release() { <-l }
 
 type daemon struct {
-	version    string
-	configPath string
-	ownUser    string
-	agentID    string
-	os         string
-	dryRun     bool
-	system     system
-	timing     timing
-	clocks     func() (boot, monotonic time.Duration)
+	version     string
+	configPath  string
+	systemsPath string
+	ownUser     string
+	agentID     string
+	os          string
+	bootEntry   *string // that this system was started from, nil when not known
+	dryRun      bool
+	system      system
+	variables   bootVariables // nil when there are none
+	timing      timing
+	clocks      func() (boot, monotonic time.Duration)
 
-	scheduling lock       // makes "read the pending time, then schedule" atomic
-	pairing    lock       // one request to pair or to unpair at a time
-	linkMu     sync.Mutex // one relink at a time
+	scheduling  lock          // makes "read the pending time, then schedule" atomic
+	reading     lock          // one reading of the boot entries at a time
+	entriesRead time.Duration // when they were read, by the clock that runs during sleep. Guarded by reading
+	pairing     lock          // one request to pair or to unpair at a time
+	linkMu      sync.Mutex    // one relink at a time
 
 	mu           sync.Mutex // guards the fields below
 	config       config
@@ -68,6 +74,10 @@ type daemon struct {
 	shuttingDown bool
 	stopped      bool
 
+	systems     []otherSystem // nil when not known
+	choices     choices
+	bootEntries []bootEntry // as last read, nil when they can't be read
+
 	notifications []*notification // the last ones, the oldest first
 	streams       map[*stream]struct{}
 
@@ -78,18 +88,20 @@ type daemon struct {
 
 func newDaemon(opts Options, sys system) (*daemon, error) {
 	d := &daemon{
-		version:    opts.Version,
-		configPath: filepath.Join(opts.StateDir, "config.json"),
-		ownUser:    ownUser(),
-		os:         osName(),
-		dryRun:     opts.DryRun,
-		system:     sys,
-		timing:     defaultTiming,
-		clocks:     clocks,
-		scheduling: newLock(),
-		pairing:    newLock(),
-		changed:    make(chan struct{}),
-		streams:    make(map[*stream]struct{}),
+		version:     opts.Version,
+		configPath:  filepath.Join(opts.StateDir, "config.json"),
+		systemsPath: filepath.Join(opts.StateDir, systemsFileName),
+		ownUser:     ownUser(),
+		os:          osName(),
+		dryRun:      opts.DryRun,
+		system:      sys,
+		timing:      defaultTiming,
+		clocks:      clocks,
+		scheduling:  newLock(),
+		reading:     newLock(),
+		pairing:     newLock(),
+		changed:     make(chan struct{}),
+		streams:     make(map[*stream]struct{}),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
@@ -104,6 +116,19 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		if err := d.config.save(d.configPath); err != nil {
 			return nil, err
 		}
+	}
+	d.choices = loadChoices(d.systemsPath)
+	if opts.DryRun {
+		d.variables = newMadeUpVariables()
+	} else {
+		d.variables = sys.bootVariables()
+	}
+	entries, err := d.refreshBootEntries(context.Background(), 0)
+	if err != nil {
+		return nil, err
+	}
+	if entries != nil {
+		d.bootEntry = startedFrom(d.variables, entries, runtime.GOOS == "windows")
 	}
 	d.resetLink()
 	return d, nil
@@ -226,7 +251,7 @@ func (d *daemon) resetLink() {
 }
 
 // setState does nothing and returns false when r has been stopped. A nil page keeps the last one.
-func (d *daemon) setState(r *run, state string, failure *problem, page *string) bool {
+func (d *daemon) setState(r *run, state string, failure *systemProblem, page *string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.run != r {
@@ -314,6 +339,7 @@ func (d *daemon) setPairing(ha *pairing) error {
 		}
 		d.config = next
 		d.link.PageURL = nil
+		d.systems = nil
 		d.forget(func(*notification) bool { return true })
 		return nil
 	})

@@ -22,6 +22,7 @@ type fakeSystem struct {
 	mu           sync.Mutex
 	at           time.Time
 	kind         string // of what is scheduled, a power-off when empty
+	variables    bootVariables
 	blocked      bool
 	allow        bool
 	authorizeErr error
@@ -110,6 +111,8 @@ func (f *fakeSystem) delaySleep(context.Context) (io.Closer, error) {
 	f.sleepLocks++
 	return f, nil
 }
+
+func (f *fakeSystem) bootVariables() bootVariables { return f.variables }
 
 // Close releases the lock returned by delaySleep.
 func (f *fakeSystem) Close() error {
@@ -210,6 +213,8 @@ func TestEndpoints(t *testing.T) {
 		{"GET", "/v1/ping", "", 200},
 		{"GET", "/v1/status", "", 200},
 		{"DELETE", "/v1/shutdown", "", 204},
+		{"GET", "/v1/systems", "", 200},
+		{"POST", "/v1/systems", "", 405},
 		{"GET", "/v1/settings", "", 200},
 		{"PATCH", "/v1/settings", "{}", 200},
 		{"DELETE", "/v1/pairing", "", 204},
@@ -367,7 +372,7 @@ func TestCorruptConfig(t *testing.T) {
 		}
 	}
 	os.WriteFile(path, []byte(`{}`), 0o600)
-	if d, err := newDaemon(Options{StateDir: filepath.Dir(path)}, nil); err != nil || d.config.settings != (settings{ShutdownDelaySeconds: defaultDelay}) {
+	if d, err := newDaemon(Options{StateDir: filepath.Dir(path)}, &fakeSystem{}); err != nil || d.config.settings != (settings{ShutdownDelaySeconds: defaultDelay}) {
 		t.Errorf("partial configuration: %v", err)
 	}
 }

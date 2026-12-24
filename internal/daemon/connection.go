@@ -154,7 +154,14 @@ func (r *run) loop() {
 			failures = 0
 			continue
 		}
-		failure := explain(err, r.to.Key)
+		failure := &systemProblem{problem: *explain(err, r.to.Key)}
+		var replaced *replacedError
+		if errors.As(err, &replaced) {
+			r.d.mu.Lock()
+			system, _ := r.d.findSystem(replaced.agentID)
+			r.d.mu.Unlock()
+			failure.System = &system.name
+		}
 		r.d.setState(r, stateConnecting, failure, nil)
 		failures++
 		slow := failure.slow() || errors.Is(err, errUnauthorized)
@@ -363,7 +370,15 @@ func (s *session) readLoop() {
 	}
 }
 
-func closeReason(err error) *problem {
+// replacedError tells which other system of this computer has connected.
+type replacedError struct {
+	*problem
+	agentID string
+}
+
+func (e *replacedError) Unwrap() error { return e.problem }
+
+func closeReason(err error) error {
 	var closed websocket.CloseError
 	if !errors.As(err, &closed) {
 		return &problem{"connection_lost", "The connection was lost: " + err.Error()}
@@ -371,7 +386,11 @@ func closeReason(err error) *problem {
 	text := fmt.Sprintf("Home Assistant closed the connection with code %d %s", closed.Code, closed.Reason)
 	switch closed.Code {
 	case closeReplaced:
-		return &problem{"replaced", text}
+		replaced := &problem{"replaced", text}
+		if id, ok := strings.CutPrefix(closed.Reason, "replaced "); ok && idPattern.MatchString(id) {
+			return &replacedError{replaced, id}
+		}
+		return replaced
 	case closeProtocolError:
 		return &problem{"protocol_error", text}
 	}
@@ -407,14 +426,24 @@ func (s *session) receive(data []byte, greeting *time.Timer) error {
 		if err != nil {
 			return err
 		}
-		greeting.Stop()
+		systems, err := parseSystems(message, s.d.agentID)
+		if err != nil {
+			return err
+		}
+		first := greeting.Stop()
+		s.d.mu.Lock()
+		if s.d.run == s.run {
+			s.d.systems = systems
+		}
+		s.d.mu.Unlock()
 		page := s.run.to.URL
 		if path != nil && len(*path) <= maxDevicePathSize && devicePathPattern.MatchString(*path) {
 			page += *path
 		}
-		if s.d.setState(s.run, stateConnected, nil, &page) {
+		if s.d.setState(s.run, stateConnected, nil, &page) && first {
 			log.Printf("connected to %s, integration %s", s.run.to.URL, foreignText(version, s.run.to.Key))
 		}
+		s.d.refreshBootEntries(s.ctx, 0) // fails only when the connection has been closed
 	case "command":
 		c := command{received: time.Now()}
 		if c.id, err = field[uint64](message, "id"); err != nil {
@@ -494,13 +523,15 @@ func (s *session) pingLoop() {
 
 // report is the status sent to Home Assistant, without the fields that are always sent.
 type report struct {
-	Version   string          `json:"version"`
-	Hostname  string          `json:"hostname"`
-	OS        string          `json:"os"`
-	Shutdown  *shutdownStatus `json:"shutdown"`
-	Locked    *bool           `json:"locked"`
-	CanUnlock bool            `json:"can_unlock"`
-	MAC       *string         `json:"mac"`
+	Version        string          `json:"version"`
+	Hostname       string          `json:"hostname"`
+	OS             string          `json:"os"`
+	Shutdown       *shutdownStatus `json:"shutdown"`
+	Locked         *bool           `json:"locked"`
+	CanUnlock      bool            `json:"can_unlock"`
+	MAC            *string         `json:"mac"`
+	BootEntry      *string         `json:"boot_entry"`
+	RestartTargets []string        `json:"restart_targets"`
 }
 
 func (r report) equal(other report) bool {
@@ -540,9 +571,10 @@ func (s *session) sendStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens)}
+	r := report{Version: s.d.version, Hostname: c.hostname, OS: s.d.os, Shutdown: c.shutdown, Locked: allLocked(screens), BootEntry: s.d.bootEntry}
 	s.d.mu.Lock()
 	r.CanUnlock = s.canUnlock()
+	r.RestartTargets = s.d.restartTargets()
 	s.d.mu.Unlock()
 	if c.network != nil {
 		r.MAC = &c.network.MAC

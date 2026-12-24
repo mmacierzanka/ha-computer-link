@@ -716,6 +716,7 @@ func TestInvalidMessages(t *testing.T) {
 		`{"type": "hello", "version": "1"}`,
 		`{"type": "hello", "version": null, "device_path": null}`,
 		`{"type": "hello", "version": "1", "device_path": 1}`,
+		helloWith(`null`), helloWith(`[null]`), helloWith(`[{"agent_id": "x"}]`),
 		`{"type": "command", "action": "shutdown"}`,
 		`{"type": "command", "id": 0, "action": "shutdown"}`,
 		`{"type": "command", "id": -1, "action": "shutdown"}`,

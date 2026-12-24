@@ -43,4 +43,6 @@ type system interface {
 	preparing(ctx context.Context) (sleep bool, shutdown string, err error)
 	// delaySleep makes sleep wait until the returned lock is closed.
 	delaySleep(ctx context.Context) (io.Closer, error)
+	// bootVariables returns nil when the system can't restart into another one. A dry run never calls it.
+	bootVariables() bootVariables
 }

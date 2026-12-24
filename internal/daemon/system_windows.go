@@ -106,6 +106,9 @@ type windowsSystem struct {
 	suspendedBoot, suspendedMonotonic time.Duration
 }
 
+// bootVariables returns nil, because nothing here can restart into another system yet.
+func (w *windowsSystem) bootVariables() bootVariables { return nil }
+
 func newWindowsSystem() *windowsSystem {
 	return &windowsSystem{clocks: clocks, now: time.Now, changed: make(chan struct{}, 1), signals: make(chan sleepSignal)}
 }

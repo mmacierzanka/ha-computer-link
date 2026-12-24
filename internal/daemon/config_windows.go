@@ -40,9 +40,8 @@ func prepareStateDir(dir string, custom bool) error {
 	if dir == "" {
 		return errors.New("there is no directory for the configuration")
 	}
-	trusted := []string{superuser, administratorsSID}
+	trusted := trustedOwners(custom)
 	if custom {
-		trusted = append(trusted, ownUser())
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
@@ -65,15 +64,32 @@ func prepareStateDir(dir string, custom bool) error {
 			return err
 		}
 	}
-	access := stateFileAccess
-	if custom {
-		access = ""
-	}
-	err := checkOwner(filepath.Join(dir, "config.json"), trusted, access)
+	err := checkStateFile(filepath.Join(dir, "config.json"), custom)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	return err
+}
+
+func trustedOwners(custom bool) []string {
+	trusted := []string{superuser, administratorsSID}
+	if custom {
+		trusted = append(trusted, ownUser())
+	}
+	return trusted
+}
+
+func checkStateFile(path string, custom bool) error {
+	access := stateFileAccess
+	if custom {
+		access = ""
+	}
+	return checkOwner(path, trustedOwners(custom), access)
+}
+
+// checkSystemsFile applies the rules for config.json to systems.json.
+func checkSystemsFile(path string) error {
+	return checkStateFile(path, filepath.Dir(path) != DefaultStateDir())
 }
 
 // checkOwner returns an error when path doesn't belong to one of trusted, otherwise it sets the
