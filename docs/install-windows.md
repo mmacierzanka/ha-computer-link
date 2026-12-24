@@ -50,7 +50,7 @@ For a computer with Windows and another system, e.g. Linux, see [Dual boot](http
 
 ## UAC prompts
 
-Changing something in the window, e.g. pairing or disabling the service, needs an administrator, so Windows asks with a UAC prompt. The prompt names only the program, not what it will do, and any program you run can show the same one. So **approve it only right after your own action in the window**.
+Changing something in the window, e.g. pairing or disabling the service, needs an administrator, so Windows asks with a UAC prompt. The prompt names only the program, **HA Computer Link**, with an unknown publisher. It doesn't say what the program will do, and any program you run can show the same one. So **approve it only right after your own action in the window**.
 
 ## Differences from Linux
 
