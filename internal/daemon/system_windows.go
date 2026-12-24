@@ -12,6 +12,8 @@ import (
 
 var errOnlyDryRun = errors.New("ha-computer-linkd can't shut down or lock a computer with Windows yet, so it only starts with --dry-run")
 
+var errStopping = errors.New("the service is stopping")
+
 func osName() string { return "Windows" }
 
 // Run keeps the connection to Home Assistant and serves the local API until ctx is done.
@@ -41,8 +43,9 @@ type windowsSystem struct {
 	now     func() time.Time
 	changed chan struct{} // gets a value after every change of pending
 
-	mu      sync.Mutex
-	pending *countdown
+	mu       sync.Mutex
+	pending  *countdown
+	stopping bool // nothing would carry out a new countdown
 }
 
 func newWindowsSystem() *windowsSystem {
@@ -54,7 +57,7 @@ func (w *windowsSystem) watch(ctx context.Context, d *daemon) error {
 	for {
 		select {
 		case <-ctx.Done():
-			w.set(nil)
+			w.stop()
 			d.reportStatus()
 			return nil
 		case <-w.changed:
@@ -91,10 +94,12 @@ func (w *windowsSystem) dropAfterSleep() (boot time.Duration) {
 	return boot
 }
 
-func (w *windowsSystem) set(next *countdown) {
+// stop drops the countdown and refuses new ones.
+func (w *windowsSystem) stop() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.replace(next)
+	w.stopping = true
+	w.replace(nil)
 }
 
 // replace must be called with w.mu held.
@@ -123,13 +128,20 @@ func (w *windowsSystem) scheduled(context.Context) (*shutdownStatus, error) {
 }
 
 func (w *windowsSystem) schedule(_ context.Context, next shutdownStatus) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopping {
+		return errStopping
+	}
 	boot, monotonic := w.clocks()
-	w.set(&countdown{next, boot + next.At.Sub(w.now()), boot - monotonic})
+	w.replace(&countdown{next, boot + next.At.Sub(w.now()), boot - monotonic})
 	return nil
 }
 
 func (w *windowsSystem) cancel(context.Context) error {
-	w.set(nil)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.replace(nil)
 	return nil
 }
 

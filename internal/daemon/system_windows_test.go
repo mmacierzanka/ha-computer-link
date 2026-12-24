@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -142,6 +143,29 @@ func TestStopDropsTheCountdown(t *testing.T) {
 	}
 	c.waitClosed(1001)
 	<-stopped
+}
+
+func TestNoCountdownWhileStopping(t *testing.T) {
+	ha := newHomeAssistant(t)
+	w := newWindowsSystem()
+	d, err := newDaemon(Options{Version: "test", StateDir: t.TempDir(), DryRun: true}, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.stop)
+	d.config.HomeAssistant = &pairing{ha.address(), testKey, d.agentID}
+	d.relink("", 0, func() error { return nil })
+	c := ha.connection()
+	c.receive("status")
+	c.send(helloMessage)
+	w.stop() // the connection stays open until the status has been sent
+	for i, action := range []string{"shutdown", "restart"} {
+		c.send(fmt.Sprintf(`{"type": "command", "id": %d, "action": %q}`, i+1, action))
+		c.result(i+1, "internal") // no status with a countdown comes before it
+	}
+	if pending, err := w.scheduled(context.Background()); pending != nil || err != nil {
+		t.Errorf("pending: %+v, %v", pending, err)
+	}
 }
 
 func TestRunRefusesToStart(t *testing.T) {
