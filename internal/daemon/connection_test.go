@@ -785,8 +785,14 @@ func TestNoHello(t *testing.T) {
 	f.timing.hello = 50 * time.Millisecond
 	f.timing.retry, f.timing.retryMax = time.Hour, time.Hour
 	f.start()
-	// Reading the network for the status may take longer than the wait for the hello.
-	ha.connection().waitCloseCode(closeProtocolError)
+	c := ha.connection()
+	c.waitCloseCode(closeProtocolError)
+	// The status may be missing, because reading the network can take longer than the wait for the hello.
+	for len(c.messages) > 0 {
+		if message := <-c.messages; message["type"] != "status" {
+			t.Errorf("unexpected message %v", message)
+		}
+	}
 	f.waitState(stateConnecting, "protocol_error")
 }
 
