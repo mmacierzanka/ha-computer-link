@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -19,9 +20,19 @@ import (
 // Tests with it change the computer or need the usual name of the pipe, so only CI sets it.
 const systemTests = "HA_COMPUTER_LINK_SYSTEM_TESTS"
 
+// localSystemTest names a directory for the output of TestAsLocalSystem.
+const localSystemTest = "HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST"
+
 // setUp replaces what the daemon reads from the system. The returned function undoes what outlives the tests.
 func setUp(string) (cleanUp func()) {
 	machineGUID = func() (string, error) { return "00010203-0405-0607-0809-0a0b0c0d0e0f", nil }
+	if dir := os.Getenv(localSystemTest); dir != "" { // a service has no output of its own
+		output, err := os.Create(filepath.Join(dir, "local-system.txt"))
+		if err != nil {
+			panic(err)
+		}
+		os.Stdout, os.Stderr = output, output
+	}
 	if os.Getenv(systemTests) != "" {
 		if os.Getenv("GITHUB_ACTIONS") != "true" {
 			panic(systemTests + " changes the computer, so it is only for CI")
