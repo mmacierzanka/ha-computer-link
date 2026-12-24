@@ -92,8 +92,6 @@ jobs:
           sc-exe privs $name SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
           sc-exe failure $name reset= 86400 actions= restart/5000/restart/5000/restart/60000
           sc-exe failureflag $name 1
-          sc-exe qc $name
-          query.exe user
           $start = Get-Date
 
           Start-Service $name
@@ -114,6 +112,22 @@ jobs:
           $messages = @($events.Message)
           if (@($messages -like 'ha-computer-linkd * started, *dry run: false').Count -ne 2 -or $messages[-1] -ne 'stopped') { throw 'Unexpected events' }
           sc-exe delete $name
+      # As a service, because only that way it gets the account and the privileges of the real one.
+      # It doesn't answer the service control manager, so starting it reports an error.
+      - name: Test as LocalSystem with the privileges of the service
+        shell: powershell
+        run: |
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a runner that is thrown away' }
+          go test -c -o build\daemon.test.exe ./internal/daemon
+          $name = 'ha-computer-link-test'
+          $output = "$env:RUNNER_TEMP\local-system.txt"
+          New-Service $name -BinaryPathName "$env:SystemRoot\System32\cmd.exe /c set HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST=$env:RUNNER_TEMP&& $PWD\build\daemon.test.exe -test.v -test.run=TestAsLocalSystem > $output 2>&1" | Out-Null
+          sc.exe privs $name SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
+          sc.exe start $name
+          sc.exe delete $name
+          Get-Content $output
+          if (-not (Select-String '^--- PASS: TestAsLocalSystem' $output)) { throw 'Failed' }
+          exit 0
       - uses: actions/upload-artifact@v7
         with:
           name: ha-computer-linkd-windows

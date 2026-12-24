@@ -3,11 +3,15 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -479,4 +483,73 @@ func TestServiceWakesWithoutSignal(t *testing.T) {
 	s.system.suspendedBoot -= time.Hour // as if the computer had slept
 	s.system.mu.Unlock()
 	ha.connection().receive("status")
+}
+
+// privileges returns those of this process and whether they are on.
+func privileges(t *testing.T) map[string]bool {
+	t.Helper()
+	token := windows.GetCurrentProcessToken()
+	var size uint32
+	windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &size)
+	buffer := make([]uint64, size/8+1) // aligned
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, (*byte)(unsafe.Pointer(&buffer[0])), size, &size); err != nil {
+		t.Fatal(err)
+	}
+	lookup := windows.NewLazySystemDLL("advapi32.dll").NewProc("LookupPrivilegeNameW")
+	found := make(map[string]bool)
+	for _, p := range (*windows.Tokenprivileges)(unsafe.Pointer(&buffer[0])).AllPrivileges() {
+		var name [64]uint16
+		length := uint32(len(name))
+		if ok, _, err := lookup.Call(0, uintptr(unsafe.Pointer(&p.Luid)), uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&length))); ok == 0 {
+			t.Fatal(err)
+		}
+		found[windows.UTF16ToString(name[:])] = p.Attributes&windows.SE_PRIVILEGE_ENABLED != 0
+	}
+	return found
+}
+
+// CI runs it as LocalSystem with only the required privileges of the service, while a user is
+// logged in at the console. It starts a harmless program instead of locking.
+func TestAsLocalSystem(t *testing.T) {
+	dir := os.Getenv("HA_COMPUTER_LINK_LOCAL_SYSTEM_TEST") // the user can write there
+	if dir == "" {
+		t.Skip("only for CI")
+	}
+	if ownUser() != superuser {
+		t.Fatalf("running as %s", ownUser())
+	}
+	if err := enablePrivilege("SeShutdownPrivilege"); err != nil {
+		t.Error(err)
+	}
+	have := privileges(t)
+	t.Logf("privileges: %v", have)
+	delete(have, "SeChangeNotifyPrivilege") // Windows always leaves it
+	if len(have) != 5 || !have["SeShutdownPrivilege"] {
+		t.Error("not the five of the service, or no right to shut down")
+	}
+
+	sessions, err := readSessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(sessions, func(s windowsSession) bool { return s.console && s.loggedIn })
+	if i < 0 {
+		t.Fatalf("no user at the console: %+v", sessions)
+	}
+	if used, ok := sessions[i].screen(); !ok || !used.active || used.locked || used.user == "" || used.user == superuser {
+		t.Fatalf("%+v", used)
+	}
+	output := filepath.Join(dir, "user.txt")
+	if err := startInSession(sessions[i].id, filepath.Join(os.Getenv("SystemRoot"), `System32\cmd.exe`), "/c", "whoami", "/user", ">", output); err != nil {
+		t.Fatal(err)
+	}
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		text, _ := os.ReadFile(output)
+		if strings.Contains(string(text), sessions[i].user) {
+			break
+		}
+		if time.Since(start) > patience {
+			t.Fatalf("the program of the user wrote %q", text)
+		}
+	}
 }
