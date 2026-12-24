@@ -1,0 +1,19 @@
+// The name in the UAC prompt. After a change, make the file that go build links:
+// x86_64-w64-mingw32-windres -O coff resource.rc resource_windows_amd64.syso
+1 VERSIONINFO
+FILEOS 0x40004
+FILETYPE 1
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "FileDescription", "HA Computer Link"
+            VALUE "ProductName", "HA Computer Link"
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x409, 1200
+    }
+}

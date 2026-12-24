@@ -80,6 +80,22 @@ The helper:
 
 The program is installed where only administrators can write, and the GUI starts it by its full path from its own directory.
 
+### Controlling the service on Windows
+
+To enable, disable or restart the service, a GUI starts the same program, also with `runas`, as `ha-computer-linkd.exe --control-service <operation>`:
+
+| Operation | Steps |
+|---|---|
+| `enable` | Makes the start automatic, then starts the service. |
+| `disable` | Turns the start off, then stops the service. |
+| `restart` | Starts a service that has ended. |
+
+- Any program of the user can start it, so it accepts nothing but one of these words: no name of a service, no path and no other option. The service is always `ha-computer-linkd`.
+- It only talks to the service control manager, not to the service, and doesn't read or change the configuration. Like the helper it takes nothing from the environment and loads only libraries of Windows from the system directory.
+- It does the second step even if the first one fails, and doesn't wait until the service has started or stopped. The state of the service decides whether it worked. When the GUI doesn't see the expected one, it shows the text for the exit code too.
+- The exit code is the Windows error code of the first step that failed, otherwise `0`. A service that is already running or stopped is no failure. Wrong arguments give `1`.
+- Stopping the service ends a countdown. A GUI cancels it itself before the UAC prompt and again after it, and doesn't disable the service when the first attempt fails while a shutdown is pending.
+
 ## Conventions
 
 - Bodies are JSON in UTF-8. Timestamps are RFC 3339 in UTC, e.g. `2026-12-22T20:15:30Z`.

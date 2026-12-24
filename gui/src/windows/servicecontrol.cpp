@@ -70,16 +70,6 @@ ServiceInfo readInfo()
                                                                                : status.dwWin32ExitCode;
     return info;
 }
-
-// Several commands of sc.exe for one UAC prompt. Everything by its full path, because a user can change the environment
-// that an elevated program gets.
-QString commandLine(const QStringList &commands)
-{
-    QStringList calls;
-    for (const QString &command : commands)
-        calls << uR"("%1\sc.exe" %2)"_s.arg(systemDirectory(), command);
-    return uR"(/d /s /c "%1")"_s.arg(calls.join(u" & "));
-}
 }
 
 bool ServiceInfo::inUse() const
@@ -107,10 +97,12 @@ private:
     using Check = std::function<bool(const ServiceInfo &)>;
 
     void refresh();
-    // Runs the commands as administrator and waits until the service is as `reached` wants it.
-    void run(const QStringList &commands, const std::function<void()> &authorized, const Check &reached,
+    // Starts the helper as administrator, see "Controlling the service on Windows" in docs/api.md, and waits until the
+    // service is as `reached` wants it.
+    void run(const QString &operation, const std::function<void()> &authorized, const Check &reached,
              const Callback &done);
-    void waitFor(const Check &reached, QDeadlineTimer deadline, const Callback &done);
+    // `code` is the exit code of the helper, an error of Windows.
+    void waitFor(const Check &reached, DWORD code, QDeadlineTimer deadline, const Callback &done);
     void cancelShutdown(const Callback &done);
 
     AgentClient *const m_client;
@@ -141,7 +133,7 @@ void ServiceControl::Private::refresh()
     Q_EMIT m_control->changed();
 }
 
-void ServiceControl::Private::run(const QStringList &commands, const std::function<void()> &authorized,
+void ServiceControl::Private::run(const QString &operation, const std::function<void()> &authorized,
                                   const Check &reached, const Callback &done)
 {
     QPromise<DWORD> launched;
@@ -149,49 +141,57 @@ void ServiceControl::Private::run(const QStringList &commands, const std::functi
         if (error == ERROR_SUCCESS)
             authorized();
     });
-    QPromise<DWORD> ended;
-    ended.future().then(this, [this, reached, done](DWORD error) {
+    QPromise<std::pair<DWORD, DWORD>> ended;
+    ended.future().then(this, [this, reached, done](const std::pair<DWORD, DWORD> &result) {
+        const auto [error, code] = result;
         if (error == ERROR_SUCCESS)
-            waitFor(reached, QDeadlineTimer(30s), done);
+            waitFor(reached, code, QDeadlineTimer(30s), done);
         else if (error == ERROR_CANCELLED)
             done({ServiceResult::NotAuthorized, Texts::serviceNotAuthorized()});
         else
             done({ServiceResult::Failed, qt_error_string(int(error))});
     });
     std::thread([launched = std::move(launched), ended = std::move(ended), window = promptParent(),
-                 arguments = commandLine(commands)]() mutable {
+                 helper = helperProgram(), arguments = u"--control-service "_s + operation]() mutable {
         launched.start();
         ended.start();
         winrt::handle process;
-        const DWORD error = runElevated(systemDirectory() + u"\\cmd.exe"_s, arguments, window, process.put());
+        const DWORD error = runElevated(helper, arguments, window, process.put());
         launched.addResult(error);
         launched.finish();
-        if (process)
+        DWORD code = ERROR_SUCCESS;
+        if (process) {
             WaitForSingleObject(process.get(), INFINITE);
-        ended.addResult(error);
+            GetExitCodeProcess(process.get(), &code);
+        }
+        ended.addResult(std::pair(error, code));
         ended.finish();
     }).detach();
 }
 
-// By its state, because sc.exe doesn't wait for the service.
-void ServiceControl::Private::waitFor(const Check &reached, QDeadlineTimer deadline, const Callback &done)
+// By its state, because the helper doesn't wait for the service.
+void ServiceControl::Private::waitFor(const Check &reached, DWORD code, QDeadlineTimer deadline,
+                                      const Callback &done)
 {
     refresh();
     if (reached(m_info)) {
         done({});
     } else if (deadline.hasExpired() || (m_info.state != State::Starting && m_info.state != State::Stopping)) {
-        done({ServiceResult::Failed, m_client->shutdownAt().isValid()
-                                         ? Texts::cancelFailed(m_client->isRestart())
-                                         : ServiceControl::tr("The change didn't work. State of the service: %1")
-                                               .arg(Texts::service(m_info, m_client->isConnected()).text)});
+        QString message = m_client->shutdownAt().isValid()
+            ? Texts::cancelFailed(m_client->isRestart())
+            : ServiceControl::tr("The change didn't work. State of the service: %1")
+                  .arg(Texts::service(m_info, m_client->isConnected()).text);
+        if (code != ERROR_SUCCESS)
+            message += u'\n' + qt_error_string(int(code));
+        done({ServiceResult::Failed, message});
     } else {
-        QTimer::singleShot(250ms, this, [this, reached, deadline, done] { waitFor(reached, deadline, done); });
+        QTimer::singleShot(250ms, this, [this, reached, code, deadline, done] { waitFor(reached, code, deadline, done); });
     }
 }
 
 void ServiceControl::Private::enable(const Callback &done)
 {
-    run({u"config ha-computer-linkd start= auto"_s, u"start ha-computer-linkd"_s}, [] {},
+    run(u"enable"_s, [] {},
         [](const ServiceInfo &info) { return info.state == State::Running && info.start == Start::Automatic; }, done);
 }
 
@@ -204,7 +204,7 @@ void ServiceControl::Private::disable(const Callback &done)
         }
         // Again after the prompt: Home Assistant may have scheduled one in the meantime. No matter how that ends, the
         // countdown ends with the service.
-        run({u"config ha-computer-linkd start= disabled"_s, u"stop ha-computer-linkd"_s},
+        run(u"disable"_s,
             [this] { m_client->cancelShutdown([](const AgentClient::Reply &) {}); },
             [](const ServiceInfo &info) { return info.stopped() && !info.inUse(); }, done);
     });
@@ -213,7 +213,7 @@ void ServiceControl::Private::disable(const Callback &done)
 void ServiceControl::Private::restart(const Callback &done)
 {
     // Only a service that has ended can be restarted, see Texts::service().
-    run({u"start ha-computer-linkd"_s}, [] {},
+    run(u"restart"_s, [] {},
         [](const ServiceInfo &info) { return info.state == State::Running; }, done);
 }
 

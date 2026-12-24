@@ -4,7 +4,6 @@
 #include "elevation.h"
 #include "security.h"
 
-#include <QCoreApplication>
 #include <QFuture>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -198,9 +197,8 @@ void PipeReply::askAdministrator()
         }
         finish();
     });
-    const QString helper = QCoreApplication::applicationDirPath() + u"/ha-computer-linkd.exe"_s;
     std::thread([promise = std::move(promise), method = m_method, path = url().path(), body = m_body, cancel = m_cancel,
-                 helper, window = promptParent()]() mutable {
+                 helper = helperProgram(), window = promptParent()]() mutable {
         promise.start();
         const auto launch = [helper, window](const QString &id, const QString &sid) {
             return runElevated(helper, u"--admin-request %1 %2"_s.arg(id, sid), window);

@@ -133,6 +133,10 @@ jobs:
           foreach ($file in 'Qt6Svg.dll', 'vcruntime140.dll', 'plugins\imageformats\qsvg.dll', 'plugins\platforms\qwindows.dll', 'translations\qt_pl.qm') {
             if (-not (Test-Path "build\ha-computer-link\$file")) { throw "$file is missing" }
           }
+          # The UAC prompt shows it. VersionInfo of .NET stays empty for a file without a version.
+          $folder = (New-Object -ComObject Shell.Application).Namespace("$PWD\build\ha-computer-link")
+          $description = $folder.ParseName('ha-computer-linkd.exe').ExtendedProperty('System.FileDescription')
+          if ($description -ne 'HA Computer Link') { throw "The description of the service is '$description'" }
           $env:PATH = "$env:SystemRoot\System32"
           $tray = Start-Process build\ha-computer-link\ha-computer-link-tray.exe --background -PassThru
           $null = $tray.Handle # without it the exit code gets lost

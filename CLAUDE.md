@@ -32,6 +32,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link` |
 | Windows request pipe | `\\.\pipe\ha-computer-link-request-<id>`, created by the GUI for the elevated helper |
 | Windows elevated helper | `ha-computer-linkd.exe --admin-request <id> <sid>` |
+| Windows service control | `ha-computer-linkd.exe --control-service enable\|disable\|restart`, started elevated by the GUI |
 | Windows notifications | `AppUserModelId\io.github.mmacierzanka.ha-computer-link` with the class `{3C18C890-24E6-41D3-825E-97F006AB2619}` as `CustomActivator`, registered by the installer |
 | Windows locking | `ha-computer-linkd.exe --lock-session`, started by the service as the user of the screen |
 | Windows event source | `ha-computer-linkd` in the Application log |
@@ -41,7 +42,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 
 | Path | Contents | Build |
 |---|---|---|
-| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux. For Windows `CGO_ENABLED=0`, the output `build/ha-computer-linkd.exe` and Go 1.25 or newer, whose `os.File` does the overlapped I/O of the pipe |
+| `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux. For Windows `CGO_ENABLED=0`, the output `build/ha-computer-linkd.exe` and Go 1.25 or newer, whose `os.File` does the overlapped I/O of the pipe. It links `resource_windows_amd64.syso`, made from `resource.rc`, by itself |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `gui/src/linux`, `gui/src/windows` | what the GUI implements per platform: connection to the service, tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no header of D-Bus, KDE or Windows | – |
 | `gui/translations` | Polish texts of the GUI, compiled into the program | – |
@@ -63,7 +64,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 - On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the program only starts as a Windows service.
-- Only `serviceMain` lets the daemon reach `InitiateShutdown` and `LockWorkStation`. No test calls `initiateShutdown`, `startLocking` or `LockSession`, they replace `windowsCalls`. Only CI registers the service.
+- Only `serviceMain` lets the daemon reach `InitiateShutdown` and `LockWorkStation`. No test calls `initiateShutdown`, `startLocking` or `LockSession`, they replace `windowsCalls`, nor `ControlService`, they replace `serviceCalls`. Only CI registers the service.
 
 ## Conventions
 

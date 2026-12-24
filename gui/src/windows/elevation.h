@@ -11,5 +11,5 @@ DWORD runElevated(const QString &program, const QString &arguments, HWND window,
 // The window that the UAC prompt belongs to. Without one, Windows may show the prompt only in the taskbar.
 HWND promptParent();
 
-// The directory of the programs of Windows, asked from Windows itself and not from the environment.
-QString systemDirectory();
+// The program of the service, which is also the one that runs elevated.
+QString helperProgram();
