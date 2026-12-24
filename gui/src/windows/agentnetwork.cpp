@@ -5,6 +5,7 @@
 #include "security.h"
 
 #include <QCoreApplication>
+#include <QFuture>
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QNetworkAccessManager>

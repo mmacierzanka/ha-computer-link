@@ -2,6 +2,8 @@
 
 #include <QWinEventNotifier>
 
+#include <windows.h>
+
 #include <winrt/base.h>
 
 struct SingleInstance::Private {

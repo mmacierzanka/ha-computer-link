@@ -6,6 +6,7 @@
 
 #include <QDateTime>
 #include <QDeadlineTimer>
+#include <QFuture>
 #include <QPromise>
 #include <QTimer>
 

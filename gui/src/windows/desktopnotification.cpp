@@ -118,8 +118,11 @@ ToastNotifier createNotifier()
 
 ToastNotifier &notifier()
 {
-    static auto &instance = *new ToastNotifier(createNotifier()); // Qt ends COM before static objects are destroyed
-    return instance;
+    struct Holder {
+        ToastNotifier notifier;
+    };
+    static Holder &holder = *new Holder{createNotifier()}; // Qt ends COM before static objects are destroyed
+    return holder.notifier;
 }
 }
 
@@ -191,8 +194,8 @@ void DesktopNotification::Private::remove()
 bool DesktopNotification::Private::isInHistory() const
 {
     try {
-        for (const ToastNotification &toast : ToastNotificationManager::History().GetHistory(AppId)) {
-            if (fromHstring(toast.Tag()) == tag)
+        for (const ToastNotification &shownToast : ToastNotificationManager::History().GetHistory(AppId)) {
+            if (fromHstring(shownToast.Tag()) == tag)
                 return true;
         }
     } catch (const winrt::hresult_error &error) {
