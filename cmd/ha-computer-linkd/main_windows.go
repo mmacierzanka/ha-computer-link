@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/mmacierzanka/ha-computer-link/internal/daemon"
 )
 
-// Not decided here yet, because daemon.Run refuses to start.
-const (
-	defaultStateDir = ""
-	defaultSocket   = ""
-)
+const defaultSocket = daemon.DefaultSocket
 
-func run(opts daemon.Options) error { return daemon.Run(context.Background(), opts) }
+var defaultStateDir = daemon.DefaultStateDir()
+
+func run(opts daemon.Options) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return daemon.Run(ctx, opts)
+}
