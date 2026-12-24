@@ -2,6 +2,8 @@
 
 Supported: Windows 11 and Windows 10 22H2, x64. You need administrator rights. For Linux see [Installation](install.md).
 
+Setup and the program follow the language of Windows: Polish, or English everywhere else. This page uses the English names.
+
 ## Installing
 
 1. Download `ha-computer-link-<version>-setup.exe` from the [releases](https://github.com/mmacierzanka/ha-computer-link/releases). A release without this file doesn't support Windows yet.
