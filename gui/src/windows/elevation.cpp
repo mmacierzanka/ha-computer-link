@@ -34,8 +34,7 @@ HWND promptParent()
     return window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
 }
 
-QString systemDirectory()
+QString helperProgram()
 {
-    wchar_t path[MAX_PATH];
-    return QString::fromWCharArray(path, int(GetSystemDirectoryW(path, MAX_PATH)));
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/ha-computer-linkd.exe");
 }
