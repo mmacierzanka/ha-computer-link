@@ -36,10 +36,21 @@ int main(int argc, char *argv[])
                                         QApplication::translate("main", "Start only the tray icon, without a window. "
                                                                         "Quit if the service is disabled."));
     parser.addOption(background);
+#ifdef Q_OS_WIN
+    // COM adds this when a click on a notification left by a crash starts the program.
+    QCommandLineOption embedding(u"Embedding"_s);
+    embedding.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(embedding);
+    parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
     parser.process(app);
+    const bool inBackground = parser.isSet(background) || parser.isSet(embedding);
+#else
+    parser.process(app);
+    const bool inBackground = parser.isSet(background);
+#endif
 
     SingleInstance instance(launchToken);
-    if (!instance.acquire(!parser.isSet(background)))
+    if (!instance.acquire(!inBackground))
         return 0;
 
     AgentClient client(qEnvironmentVariable("HA_COMPUTER_LINK_SOCKET", QStringLiteral(DEFAULT_SOCKET)));
@@ -47,7 +58,7 @@ int main(int argc, char *argv[])
     SettingsWindow window(&client, &service);
     QObject::connect(&instance, &SingleInstance::activated, &window, &SettingsWindow::present);
 
-    if (parser.isSet(background)) {
+    if (inBackground) {
         QEventLoop decision;
         QObject::connect(&service, &ServiceControl::changed, &decision, &QEventLoop::quit);
         QObject::connect(&instance, &SingleInstance::activated, &decision, &QEventLoop::quit);
