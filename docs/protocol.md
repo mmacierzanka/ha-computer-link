@@ -533,6 +533,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
 - On Linux the service is an unprivileged user. On Windows it is LocalSystem, because only that account can start a process in the session of a user. The reduced privileges don't contain a flaw in it: it keeps `SeTcbPrivilege` and the access of LocalSystem to files and the registry, so whoever takes over the service has the whole computer. They only leave out what it never needs, such as loading drivers. What protects it is how little it accepts: no network port, and the [rules for the pipe](api.md#windows).
+- On Windows the UAC prompt names only the program, not the request. Any program of the user can start the [elevated helper](api.md#elevated-helper-on-windows) with a request of its own, e.g. to pair the computer with another Home Assistant, and the prompt looks the same. So approve it only right after your own action in the settings window.
 
 ## Error codes
 

@@ -45,20 +45,38 @@ The service:
 
 ### Elevated helper on Windows
 
-A GUI never runs elevated itself: even after UAC it could load plugins from places that the environment of the user names, e.g. in `QT_PLUGIN_PATH`. Instead it starts `ha-computer-linkd.exe --admin-request <id>` with the verb `runas`, which shows the UAC prompt. This mode of the service's program sends one request and ends. When the user dismisses UAC, nothing is sent.
+A GUI never runs elevated itself: even after UAC it could load plugins from places that the environment of the user names, e.g. in `QT_PLUGIN_PATH`. Instead it starts `ha-computer-linkd.exe --admin-request <id> <sid>` with the verb `runas`, which shows the UAC prompt. This mode of the service's program sends one request and ends. When the user dismisses UAC, nothing is sent. The prompt [doesn't say what it approves](protocol.md#security).
 
 The request goes through a pipe, because other programs can read a command line:
 
-1. The GUI creates `\\.\pipe\ha-computer-link-request-<id>`, where `id` is 32 random hexadecimal digits, with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a single instance. Only its own user and Administrators have access, because the user may enter another account in UAC.
-2. The helper connects, and the GUI sends one line: `{ "method": "POST", "path": "/v1/pairing", "body": { … } }`, without a body `null`.
-3. The helper sends the request to the service and returns one line: `{ "status": 204, "body": null }`. `status` is `null` when the service isn't running or isn't the real one.
+1. The GUI creates `\\.\pipe\ha-computer-link-request-<id>`, where `id` is 32 random hexadecimal digits, with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a single instance. It makes its own user the owner. Only this user and Administrators have access, because the user may enter another account in UAC. If the pipe can't be created, the GUI doesn't start the helper.
+2. Only then it starts the helper. `sid` is the SID of its own user.
+3. The helper connects, checks the owner of the pipe and sends the line `{ "ready": true }`.
+4. The GUI [checks the client](#checking-the-client) and sends one line: `{ "method": "POST", "path": "/v1/pairing", "body": { … } }`, without a body `null`.
+5. The helper sends the request to the service and returns one line: `{ "status": 204, "body": null }`. `status` is `null` when the service isn't running or isn't the real one.
+
+The GUI keeps the pipe until it has the answer, the helper has closed the connection after step 4, or UAC was dismissed. It also gives up when no right client has come within 15 seconds after `ShellExecuteEx` succeeded.
+
+#### Checking the client
+
+Any program of the user can see the name of the pipe and connect before the helper, also while the UAC prompt is open. So the GUI sends nothing until it knows that the client is an administrator, by the same rule as the service: it reads the first line, impersonates the client and checks that the group Administrators is enabled in its token. The user's own programs don't have it enabled unless they run elevated.
+
+- The line comes first because Windows [impersonates the sender of the last message read](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient). A GUI without `SeImpersonatePrivilege` may do that too, because the helper allows only `SECURITY_IDENTIFICATION`.
+- The GUI disconnects a client that isn't an administrator, can't be checked, or hasn't sent the line within 2 seconds, and waits for the next one on the same pipe.
+- It accepts clients from before the start of the helper, which may connect before `ShellExecuteEx` returns.
+- The process ID isn't used for this check, because it [can be faked](https://projectzero.google/2019/09/windows-exploitation-tricks-spoofing.html).
+
+A program of the same user can still keep the pipe busy until the helper gives up. Then nothing is sent and the GUI shows an error.
+
+#### Rules for the helper
 
 The helper:
 
-- accepts only an `id` of this form and only the endpoints for administrators from the table above.
+- accepts only an `id` and a `sid` of this form and only the endpoints for administrators from the table above.
+- sends nothing and ends when the owner of the request pipe isn't `sid`. It doesn't compare the owner with its own user, which is another one when the user entered another account in UAC. The check keeps other users from taking over the name if the GUI ends during the prompt.
 - opens both pipes with `SECURITY_IDENTIFICATION`, so that neither side can use its token, and checks the owner of the service's pipe.
 - takes no paths or settings from the environment, not even `HA_COMPUTER_LINK_SOCKET`, and loads only libraries of Windows from the system directory.
-- ends when no request comes within 10 seconds or the GUI closes the pipe, and never logs the request.
+- tries again while the request pipe is busy, and ends when it has no request 10 seconds after its start, when the pipe doesn't exist, or when the GUI closes the connection. It never logs the request.
 
 The program is installed where only administrators can write, and the GUI starts it by its full path from its own directory.
 
