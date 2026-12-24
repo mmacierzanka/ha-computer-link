@@ -223,6 +223,15 @@ func (c *haConnection) receive(kind string) map[string]any {
 
 func (c *haConnection) waitClosed(code websocket.StatusCode) {
 	c.t.Helper()
+	c.waitCloseCode(code)
+	if len(c.messages) > 0 {
+		c.t.Errorf("unexpected message %v", <-c.messages)
+	}
+}
+
+// waitCloseCode ignores messages that nobody has received.
+func (c *haConnection) waitCloseCode(code websocket.StatusCode) {
+	c.t.Helper()
 	select {
 	case <-c.closed:
 	case <-time.After(patience):
@@ -230,9 +239,6 @@ func (c *haConnection) waitClosed(code websocket.StatusCode) {
 	}
 	if c.code != code {
 		c.t.Errorf("close code %d, want %d", c.code, code)
-	}
-	if len(c.messages) > 0 {
-		c.t.Errorf("unexpected message %v", <-c.messages)
 	}
 }
 
@@ -780,8 +786,13 @@ func TestNoHello(t *testing.T) {
 	f.timing.retry, f.timing.retryMax = time.Hour, time.Hour
 	f.start()
 	c := ha.connection()
-	c.receive("status")
-	c.waitClosed(closeProtocolError)
+	c.waitCloseCode(closeProtocolError)
+	// The status may be missing, because reading the network can take longer than the wait for the hello.
+	for len(c.messages) > 0 {
+		if message := <-c.messages; message["type"] != "status" {
+			t.Errorf("unexpected message %v", message)
+		}
+	}
 	f.waitState(stateConnecting, "protocol_error")
 }
 

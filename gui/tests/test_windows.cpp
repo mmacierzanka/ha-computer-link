@@ -643,11 +643,15 @@ private Q_SLOTS:
 
     void secondLaunchEnds()
     {
+        // The program would only bring up the window of the other instance and end.
+        if (winrt::handle(OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\" APP_ID)))
+            QSKIP("HA Computer Link is already running in this session");
         qputenv("HA_COMPUTER_LINK_SOCKET", socketPath().toUtf8());
         QProcess first;
         first.setProcessChannelMode(QProcess::ForwardedChannels);
         first.start(QStringLiteral(TRAY_BINARY), QStringList());
-        QTRY_COMPARE(m_daemon->streams(), 1);
+        QTRY_VERIFY(m_daemon->streams() == 1 || first.state() == QProcess::NotRunning);
+        QCOMPARE(first.state(), QProcess::Running);
         for (const QStringList &arguments : {QStringList(), QStringList{u"--background"_s}}) {
             QProcess second;
             second.start(QStringLiteral(TRAY_BINARY), arguments);

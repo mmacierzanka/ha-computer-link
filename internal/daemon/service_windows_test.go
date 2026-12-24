@@ -445,19 +445,18 @@ func TestServiceStopsForShutdown(t *testing.T) {
 func breakPipe(t *testing.T, name string) {
 	t.Helper()
 	path := windows.StringToUTF16Ptr(name)
-	open := func(rights uint32) windows.Handle {
-		t.Helper()
+	open := func(rights uint32) (windows.Handle, error) {
 		for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
 			pipe, err := windows.CreateFile(path, rights, 0, nil, windows.OPEN_EXISTING, 0, 0)
-			if err == nil {
-				return pipe
-			}
 			if err != windows.ERROR_PIPE_BUSY || time.Since(start) > patience {
-				t.Fatal(err)
+				return pipe, err
 			}
 		}
 	}
-	pipe := open(windows.GENERIC_READ | windows.GENERIC_WRITE | windows.WRITE_DAC)
+	pipe, err := open(windows.GENERIC_READ | windows.GENERIC_WRITE | windows.WRITE_DAC)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer windows.CloseHandle(pipe)
 	descriptor, err := windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;;%#x;;;WD)", uint32(clientRights)))
 	if err != nil {
@@ -470,7 +469,14 @@ func breakPipe(t *testing.T, name string) {
 	if err := windows.SetSecurityInfo(pipe, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, list, nil); err != nil {
 		t.Fatal(err)
 	}
-	windows.CloseHandle(open(windows.GENERIC_READ | windows.GENERIC_WRITE))
+	next, err := open(windows.GENERIC_READ | windows.GENERIC_WRITE)
+	if err == windows.ERROR_FILE_NOT_FOUND {
+		return // the pipe was changed before the API added an instance for this client, so it has already failed
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows.CloseHandle(next)
 }
 
 func TestFailureDropsTheCountdown(t *testing.T) {
