@@ -261,6 +261,38 @@ private Q_SLOTS:
         QVERIFY(!app.window.isMinimized());
     }
 
+    // Changed elsewhere while the window was in the background.
+    void activationReadsSettings()
+    {
+        Fixture app;
+        app.window.present();
+        auto *delay = app.window.findChild<QSpinBox *>();
+        QTRY_VERIFY(delay->isEnabled());
+        QTRY_VERIFY(app.window.isActiveWindow());
+        const auto change = [&](const QByteArray &settings) {
+            journal.clear();
+            m_daemon->responses[u"GET /v1/settings"_s].body = settings;
+            QEvent activated(QEvent::WindowActivate);
+            QApplication::sendEvent(&app.window, &activated);
+        };
+        change(R"({"shutdown_delay_seconds":20,"allow_unlock":false})");
+        QTRY_COMPARE(delay->value(), 20);
+        QCOMPARE(journal, QStringList{u"GET /v1/settings"_s});
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+
+        // What the user has changed stays, also a number that isn't complete.
+        auto *allow = app.window.findChild<QCheckBox *>();
+        delay->setValue(45);
+        change(R"({"shutdown_delay_seconds":30,"allow_unlock":true})");
+        QTRY_VERIFY(allow->isChecked());
+        QCOMPARE(delay->value(), 45);
+        delay->setValue(30);
+        delay->findChild<QLineEdit *>()->setText(u"4 s"_s);
+        change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
+        QTRY_VERIFY(!allow->isChecked());
+        QCOMPARE(delay->cleanText(), u"4"_s);
+    }
+
     void wakeOnLanSection()
     {
         const auto setNetwork = [this](const QString &type) {
