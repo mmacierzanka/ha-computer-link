@@ -101,8 +101,8 @@ function check-registration([int]$start) {
 }
 
 function check-removed {
-  # The uninstaller deletes itself last, after its first process has ended.
-  for ($i = 0; (Test-Path $directory) -and $i -lt 30; $i++) { Start-Sleep 1 }
+  # Windows deletes the service, and the uninstaller itself, a moment after the first process has ended.
+  for ($i = 0; ((Test-Path $directory) -or (Test-Path $serviceKey)) -and $i -lt 30; $i++) { Start-Sleep 1 }
   foreach ($path in $directory, $serviceKey, $eventKey, $notificationKey, $activatorKey, $uninstallKey, $shortcut) {
     assert (-not (Test-Path $path)) "$path is left"
   }
@@ -120,13 +120,12 @@ assert (-not (Get-ChildItem $directory)) 'Installed in a directory that was ther
 Remove-Item $directory
 # sc.exe config fails, because a service that is being deleted stays until its last handle is closed.
 New-Service $service -BinaryPathName 'C:\none.exe' -StartupType Disabled | Out-Null
-$held = Get-Service $service
-$null = $held.ServiceHandle
+$handle = (Get-Service $service).ServiceHandle
 sc.exe delete $service
 run-setup $Setup 7
 Select-String "couldn't be set up" $log
 assert (-not (Test-Path $directory)) 'Installed without the service'
-$held.Close()
+$handle.Close()
 check-removed
 
 Write-Host '== Install'
