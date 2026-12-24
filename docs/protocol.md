@@ -582,12 +582,12 @@ After an error the agent puts the remembered `BootNext` back, or deletes it if t
 
 **The countdown.** The agent schedules `dry-reboot` instead of `reboot`. logind announces it, reports it in `ScheduledShutdown` and lets `shutdown -c` cancel it like a real one, but at its end does nothing. The agent does the restart itself. So if it isn't running then, the computer stays on instead of restarting into the wrong system.
 
-- The agent keeps the `agent_id` and the time that it has scheduled in memory. When `ScheduledShutdown` has another type or time, the countdown was cancelled or replaced, and the agent forgets the target.
+- The agent keeps the `agent_id` and the time that it has scheduled in memory. When `ScheduledShutdown` has another type or time before the end and before step 3, the countdown was cancelled or replaced, and the agent forgets the target.
 - The agent does steps 1 and 2 [above](#restarting-into-another-system) 3 seconds before the end, and step 3 one second before it, or later if step 2 took longer. It follows the clock of the computer, `CLOCK_REALTIME`, as logind does.
 - **Step 3** is `Reboot(false)` of logind. The agent reads `ScheduledShutdown` right before it and calls it only if that is still its own countdown. No command or cancelling of its own can come between the two. logind refuses when another program is blocking shutdown, as when scheduling. From there on everything is as in any restart, with `PrepareForShutdown` and `bye`.
 - Until step 3 the countdown can be cancelled or replaced as usual. The agent notices it in `ScheduledShutdown`, and `BootNext` is put back.
 - If the end passes without step 3, e.g. because the computer was asleep, its clock was changed or the firmware was slow, logind drops the countdown and the agent doesn't restart the computer: `BootNext` is put back and the error is `internal`.
-- When the service is stopped, e.g. for an update, it cancels this countdown, unless step 3 was successful. After a crash logind still shows the countdown until its end. The new agent can't tell it from a restart, so it reports one without a target, and the computer stays on.
+- When the service is stopped, e.g. for an update, it cancels this countdown, unless step 3 was successful. If `Reboot` has been called, it waits for the answer first, because the restart itself may be what stops it. After a crash logind still shows the countdown until its end. The new agent can't tell it from a restart, so it reports one without a target, and the computer stays on.
 - A restarted logind reads its countdown from a file and forgets that it was a dry run. So when `org.freedesktop.login1` gets a new owner and still has the countdown, the agent schedules it again. Only if the agent isn't running then, or the end comes before that, does the computer restart into its default system.
 
 **The helper.** The service can read the UEFI variables in `/sys/firmware/efi/efivars`, but only root can write them, and the service stays without privileges. So for step 2 the agent connects to the socket `/run/ha-computer-link-boot-next.sock`. For each connection systemd starts `ha-computer-link-boot-next@.service`, which runs `ha-computer-linkd --boot-next` as root with the connection as its standard input and output.
@@ -595,12 +595,12 @@ After an error the agent puts the remembered `BootNext` back, or deletes it if t
 1. The agent sends one line with the ID of the entry.
 2. The helper accepts only 64 lowercase hexadecimal digits, finds the entry itself by the [same rules](#boot-entries), and carries out step 2 with its number. It answers with one line, `{ "ok": true }` or, after putting `BootNext` back, `{ "ok": false, "error": { "code": "boot_next_failed", "message": "…" } }`. The other code is `no_boot_entry`. After an error it ends.
 3. After `ok` it waits:
-   - The line `undo` from the agent: it puts the remembered value back.
-   - `SIGTERM`, or the end of the connection without that line: it reads `PreparingForShutdownWithMetadata` of logind. With the type `reboot` the restart has begun, and it leaves `BootNext` alone. Otherwise it puts the remembered value back.
+   - The line `undo` from the agent: it puts the remembered value back and ends.
+   - The end of the connection without that line: it reads `PreparingForShutdownWithMetadata` of logind. With the type `reboot` the restart has begun, and it leaves `BootNext` alone. Otherwise it puts the remembered value back. Then it ends.
 
-   It puts nothing back if someone else has changed `BootNext` since.
+   It puts nothing back if someone else has changed `BootNext` since. It ignores `SIGTERM`, because at that moment it can't know whose restart has begun. The agent is stopped at the same time, which ends the connection.
 
-The agent sends `undo` when the countdown was cancelled, replaced or missed, when step 3 is refused, also because another restart has just begun, and when `PreparingForShutdown` is `false` again after step 3, e.g. after `shutdown -c` in the last seconds. Otherwise it keeps the connection open while the restart goes on. When the agent crashes, the connection ends by itself. The agent waits 5 seconds for the answer, the helper as long for the line with the ID, and any other failure is `internal`.
+The agent sends `undo` when the countdown was cancelled, replaced or missed, when step 3 is refused, when it is stopped before a successful step 3, e.g. by somebody else's restart, and when `PreparingForShutdown` is `false` again after step 3, e.g. after `shutdown -c` in the last seconds. Otherwise it keeps the connection open while the restart goes on. When the agent crashes, the connection ends by itself. The agent waits 5 seconds for the answer, the helper as long for the line with the ID, and any other failure is `internal`.
 
 - Only the service account and root may connect: `SocketUser=ha-computer-link`, `SocketMode=0600`, `Accept=yes`, `MaxConnections=1`. So it needs no polkit rule that lets the service start units.
 - `ha-computer-linkd.service` has `Wants=` and `After=` for `ha-computer-link-boot-next.socket`, so nothing has to be enabled separately. The socket has `PartOf=` it, so it is stopped with it.
@@ -638,7 +638,7 @@ Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is s
 - Programs are closed by force and **unsaved work is lost**. `blocked` therefore never comes from Windows.
 - Without `SHUTDOWN_HYBRID` it is always a full shutdown, never fast startup.
 - `SHUTDOWN_GRACE_OVERRIDE` makes it replace a shutdown that someone has scheduled for later. Without it the call would fail with `ERROR_SHUTDOWN_IS_SCHEDULED`.
-- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type succeeds, the one for the other type and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null` and the agent forgets the call, also for the reason of a later `bye`.
+- After a success, or `ERROR_SHUTDOWN_IN_PROGRESS`, the computer is going down: `shutdown` stays in the status with the time that has passed. The command for the same type and the same system succeeds, any other that schedules and cancelling end with `internal`. Windows may still give up without telling, so if the service hasn't been told to stop within 2 minutes, `shutdown` becomes `null` and the agent forgets the call, also for the reason of a later `bye`.
 - `ERROR_NOT_READY` can be temporary, e.g. [while a user is logging in](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownexw#remarks). The agent repeats the call every 2 seconds for at most 30 seconds. Until then `shutdown` stays in the status and can still be cancelled.
 - After that, or after any other error, `shutdown` becomes `null`, the computer stays on, and the error is logged. The command was already answered with `ok`, so Home Assistant learns it only from the status.
 
