@@ -32,6 +32,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link` |
 | Windows request pipe | `\\.\pipe\ha-computer-link-request-<id>`, created by the GUI for the elevated helper |
 | Windows elevated helper | `ha-computer-linkd.exe --admin-request <id> <sid>` |
+| Windows notifications | `AppUserModelId\io.github.mmacierzanka.ha-computer-link` with the class `{3C18C890-24E6-41D3-825E-97F006AB2619}` as `CustomActivator`, registered by the installer |
 | Windows configuration | `%ProgramData%\ha-computer-link\config.json`, only for SYSTEM and Administrators |
 
 ## Layout and build
@@ -40,7 +41,8 @@ Connects this computer to Home Assistant so that it can be controlled from there
 |---|---|---|
 | `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux. For Windows `CGO_ENABLED=0`, the output `build/ha-computer-linkd.exe` and Go 1.25 or newer, whose `os.File` does the overlapped I/O of the pipe |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
-| `gui/src/linux` | what the GUI implements per platform: tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no D-Bus or KDE header | – |
+| `gui/src/linux`, `gui/src/windows` | what the GUI implements per platform: connection to the service, tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no header of D-Bus, KDE or Windows | – |
+| `gui/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
 | `docs/` | API and user documentation | – |
