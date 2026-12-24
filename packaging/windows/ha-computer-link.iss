@@ -31,6 +31,9 @@ MinVersion=10.0.19045
 PrivilegesRequired=admin
 ; Setup and Uninstall follow no links made by ordinary users, who may create directories in {commonappdata}.
 RedirectionGuard=yes
+; Always the language of Windows, English if there is no other.
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 ; The service runs as LocalSystem from this directory, so it can't be chosen. PrepareToInstall refuses /DIR.
 DefaultDirName={commonpf64}\{#AppName}
 UsePreviousAppDir=no
@@ -38,6 +41,10 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 ; It would close only the programs of this session. PrepareToInstall ends those of all users.
 CloseApplications=no
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [CustomMessages]
 OnlyDirectory=HA Computer Link can only be installed in %1.
@@ -47,6 +54,13 @@ ServiceSetupFailed=The service couldn't be set up, so no files were installed. I
 ServiceStartFailed=HA Computer Link is installed, but its service didn't start. The reason is in the Event Viewer, in the Application log, under the source {#Service}.
 ServiceDeleteFailed=The service couldn't be removed, so nothing was uninstalled.%n%n%1
 DeleteConfiguration=Delete the pairing with Home Assistant and the settings too?%n%nIf you keep them, HA Computer Link will be paired again as soon as you reinstall it.
+pl.OnlyDirectory=HA Computer Link można zainstalować tylko w folderze %1.
+pl.UnknownDirectory=Folder %1 już istnieje, ale nie należy do zainstalowanego programu HA Computer Link. Sprawdź jego zawartość, usuń go i uruchom instalator ponownie.
+pl.ServiceStopFailed=Usługa HA Computer Link nie zatrzymała się, więc niczego nie zainstalowano ani nie usunięto. Uruchom ponownie system Windows i spróbuj jeszcze raz.
+pl.ServiceSetupFailed=Nie udało się skonfigurować usługi, więc nie zainstalowano żadnych plików. Jeśli program HA Computer Link był już zainstalowany, pozostaje zainstalowany.%n%nsc.exe %1%n%2
+pl.ServiceStartFailed=Program HA Computer Link jest zainstalowany, ale jego usługa się nie uruchomiła. Przyczynę znajdziesz w Podglądzie zdarzeń, w dzienniku Aplikacja, pod źródłem {#Service}.
+pl.ServiceDeleteFailed=Nie udało się usunąć usługi, więc niczego nie odinstalowano.%n%n%1
+pl.DeleteConfiguration=Usunąć też parowanie z Home Assistantem i ustawienia?%n%nJeśli je zachowasz, HA Computer Link po ponownej instalacji od razu będzie sparowany.
 
 [Files]
 Source: "..\..\build\ha-computer-link\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs

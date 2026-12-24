@@ -1,12 +1,15 @@
 #include "testhelpers.h"
 #include "texts.h"
+#include "translations.h"
 
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QLayout>
+#include <QLibraryInfo>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTranslator>
 #include <QWindow>
 
 using namespace std::chrono_literals;
@@ -176,6 +179,18 @@ private Q_SLOTS:
                      qPrintable(locale.name() + u' ' + text));
         }
         QLocale::setDefault(QLocale::system());
+    }
+
+    void translations()
+    {
+        const auto cleanup = qScopeGuard([] { qDeleteAll(qApp->findChildren<QTranslator *>()); });
+        installTranslations({u"de-DE"_s, u"en-US"_s, u"pl-PL"_s});
+        QCOMPARE(Texts::waiting(), u"Waiting for authorization…"_s);
+        installTranslations({u"de-DE"_s, u"pl-PL"_s, u"en-US"_s});
+        QCOMPARE(Texts::waiting(), u"Oczekiwanie na autoryzację…"_s);
+        if (!QFile::exists(QLibraryInfo::path(QLibraryInfo::TranslationsPath) + u"/qt_pl.qm"_s))
+            QSKIP("The translations of Qt aren't installed");
+        QCOMPARE(QCoreApplication::translate("QPlatformTheme", "Cancel"), u"Anuluj"_s);
     }
 
     void statusTexts()

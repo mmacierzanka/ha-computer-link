@@ -8,7 +8,7 @@ arch=(x86_64)
 url=https://github.com/mmacierzanka/ha-computer-link
 license=(MIT)
 options=(!debug)
-makedepends=(git go cmake qt6-base qt6-svg knotifications kstatusnotifieritem)
+makedepends=(git go cmake qt6-base qt6-svg qt6-tools knotifications kstatusnotifieritem)
 checkdepends=(dbus)
 # Builds the last commit of the local checkout. For a release (updpkgsums fills in the checksum):
 # source=("$url/archive/v$pkgver/$pkgbase-$pkgver.tar.gz")

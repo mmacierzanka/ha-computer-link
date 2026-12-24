@@ -2,29 +2,40 @@
 IconName=io.github.mmacierzanka.ha-computer-link
 Name=HA Computer Link
 Comment=Shutdowns, restarts and notifications from Home Assistant
+Comment[pl]=Wyłączenia, restarty i powiadomienia z Home Assistanta
 DesktopEntry=io.github.mmacierzanka.ha-computer-link
 
 [Event/shutdownScheduled]
 Name=Shutdown or restart scheduled
+Name[pl]=Zaplanowane wyłączenie lub restart
 Comment=The computer is about to shut down or restart
+Comment[pl]=Komputer zaraz się wyłączy lub uruchomi ponownie
 Action=Popup
 
 [Event/cancelFailed]
 Name=Shutdown or restart not cancelled
+Name[pl]=Nieudane anulowanie wyłączenia lub restartu
 Comment=The scheduled shutdown or restart couldn't be cancelled
+Comment[pl]=Nie udało się anulować zaplanowanego wyłączenia lub restartu
 Action=Popup
 
 [Event/homeAssistant]
 Name=Notification from Home Assistant
+Name[pl]=Powiadomienie z Home Assistanta
 Comment=An automation or a script has sent a notification to this computer
+Comment[pl]=Powiadomienie dla tego komputera od automatyzacji lub skryptu
 Action=Popup
 
 [Event/screenUnlocked]
 Name=Screen unlocked
+Name[pl]=Ekran odblokowany
 Comment=Home Assistant has unlocked the screen
+Comment[pl]=Home Assistant odblokował ekran
 Action=Popup
 
 [Event/answerFailed]
 Name=Answer not sent
+Name[pl]=Nie wysłano odpowiedzi
 Comment=Home Assistant didn't get the click on a button of its notification
+Comment[pl]=Home Assistant nie otrzymał informacji o kliknięciu przycisku w swoim powiadomieniu
 Action=Popup

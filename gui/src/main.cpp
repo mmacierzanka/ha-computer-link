@@ -4,6 +4,7 @@
 #include "servicecontrol.h"
 #include "settingswindow.h"
 #include "singleinstance.h"
+#include "translations.h"
 #include "tray.h"
 
 #include <QApplication>
@@ -20,6 +21,7 @@ int main(int argc, char *argv[])
     const QString launchToken = SingleInstance::launchToken();
 
     QApplication app(argc, argv);
+    installTranslations();
     QApplication::setApplicationName(u"ha-computer-link"_s); // also the name of the .notifyrc file
     QApplication::setApplicationDisplayName(u"HA Computer Link"_s);
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));

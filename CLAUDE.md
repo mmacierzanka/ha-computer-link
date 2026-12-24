@@ -45,6 +45,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | `cmd/ha-computer-linkd`, `internal/` | daemon | `go build -ldflags "-X main.version=$VERSION" -o build/ha-computer-linkd ./cmd/ha-computer-linkd` with `CGO_ENABLED=1`, because without cgo `.local` names don't resolve on Linux. For Windows `CGO_ENABLED=0`, the output `build/ha-computer-linkd.exe` and Go 1.25 or newer, whose `os.File` does the overlapped I/O of the pipe. It links `resource_windows_amd64.syso`, made from `resource.rc`, by itself |
 | `gui/` | GUI with its desktop, autostart, icon and notification files | `cmake -S gui -B build/gui -DAPP_VERSION=$VERSION && cmake --build build/gui`, installed by `cmake --install` |
 | `gui/src/linux`, `gui/src/windows` | what the GUI implements per platform: connection to the service, tray icon, notifications, service control, single instance, some texts. The rest of `gui/src` includes no header of D-Bus, KDE or Windows | – |
+| `gui/translations` | Polish texts of the GUI, compiled into the program | – |
 | `gui/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
 | `packaging/systemd`, `packaging/polkit` | unit, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
@@ -69,6 +70,10 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 
 - The program and the integration always have the same version number, raised in both repositories together.
 - The maintainer publishes a release by hand, with the tag `v<VERSION in the Makefile>`. `gui.yml` then builds and tests the Windows installer from that tag and attaches it a few minutes later, so check that the file is there. If the run failed for a temporary reason, re-run all its jobs, not only the failed ones, because the built files are kept for only 5 days.
-- Everything in the repository is in English. User-visible GUI strings go through `tr()`.
+- Everything in the repository except the translations is in English. User-visible GUI strings go through `tr()`.
+- The program is also in Polish, chosen by the language of the system. A new or changed text needs its Polish one in the same commit, otherwise the test `translations` fails, which runs on Linux and covers the sources of both systems:
+  - GUI: `gui/translations/ha-computer-link_pl.ts`. `cmake --build build/gui --target update_translations` adds the new texts from the sources of both systems and marks them as `unfinished`. Fill them in and remove the mark.
+  - Not covered by the test: `[pl]` in `gui/data`, `xml:lang="pl"` in `packaging/polkit` and `pl.` in the installer script.
+  - Use the terms of `translations/pl.json` in the integration, and the labels of Home Assistant itself where a text names them.
 - Prefer the standard library. A new dependency needs a reason in the PR description.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.

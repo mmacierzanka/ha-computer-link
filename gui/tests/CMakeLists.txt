@@ -16,6 +16,14 @@ if(WIN32)
     return()
 endif()
 
+# Covers the sources of both systems. On Windows lupdate would need Qt Declarative.
+add_test(NAME translations COMMAND ${CMAKE_COMMAND}
+    -DLUPDATE=$<TARGET_FILE:Qt6::lupdate>
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src
+    -DTS_FILE=${PROJECT_SOURCE_DIR}/translations/ha-computer-link_pl.ts
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/check_translations.cmake
+)
+
 find_program(DBUS_DAEMON dbus-daemon)
 if(NOT DBUS_DAEMON)
     message(WARNING "dbus-daemon not found, the tests are skipped")

@@ -6,6 +6,8 @@ Supported: Linux 6.5+ with systemd 257+ and polkit 124+ and, for the GUI, Qt 6.8
 
 There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-computer-link-tray`. A computer without a desktop needs only the service.
 
+The program follows the language of the system: Polish, or English everywhere else. This page uses the English names.
+
 The commands below build the newest [release](https://github.com/mmacierzanka/ha-computer-link/releases), not the development state in `main`.
 
 ## Arch Linux and derivatives
@@ -32,19 +34,19 @@ sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
    Debian and Ubuntu:
 
    ```sh
-   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev qt6-svg-plugins libkf6notifications-dev libkf6statusnotifieritem-dev
+   sudo apt install git make golang g++ cmake qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev libkf6notifications-dev libkf6statusnotifieritem-dev
    ```
 
    Fedora:
 
    ```sh
-   sudo dnf install git make golang gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
+   sudo dnf install git make golang gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel qt6-qttools-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
    ```
 
    openSUSE:
 
    ```sh
-   sudo zypper install git make go gcc-c++ cmake qt6-base-devel qt6-svg-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
+   sudo zypper install git make go gcc-c++ cmake qt6-base-devel qt6-svg-devel qt6-linguist-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
    ```
 
 2. Build and install under `/usr/local`:

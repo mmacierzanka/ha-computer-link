@@ -2,10 +2,13 @@
 Type=Application
 Name=HA Computer Link
 GenericName=Home Assistant Connection
+GenericName[pl]=Połączenie z Home Assistantem
 Comment=Connect this computer to Home Assistant
+Comment[pl]=Łączy ten komputer z Home Assistantem
 Exec=ha-computer-link-tray
 Icon=io.github.mmacierzanka.ha-computer-link
 Categories=Settings;Qt;
 Keywords=home assistant;shutdown;power off;restart;reboot;wake on lan;
+Keywords[pl]=home assistant;zamknij;wyłącz;uruchom ponownie;restart;wake on lan;shutdown;power off;reboot;
 StartupNotify=true
 SingleMainWindow=true
