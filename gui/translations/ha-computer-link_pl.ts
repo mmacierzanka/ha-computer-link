@@ -237,7 +237,7 @@
     </message>
     <message>
         <source>The boot entries of this computer can&apos;t be read. They exist only if it starts with UEFI, not in the BIOS mode (CSM, Legacy).</source>
-        <translation>Nie można odczytać wpisów startowych tego komputera. Istnieją tylko wtedy, gdy uruchamia się on przez UEFI, a nie w trybie BIOS (CSM, Legacy).</translation>
+        <translation>Nie można odczytać wpisów rozruchowych tego komputera. Istnieją tylko wtedy, gdy uruchamia się on przez UEFI, a nie w trybie BIOS (CSM, Legacy).</translation>
     </message>
     <message>
         <source>First pair this computer with Home Assistant, on the General tab.</source>
@@ -256,8 +256,8 @@
         <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
     </message>
     <message>
-        <source>Home Assistant gets a restart button for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
-        <translation>Home Assistant dostanie przycisk restartu dla każdego systemu z wybranym wpisem startowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu startowym płyty głównej.</translation>
+        <source>Home Assistant gets a button “Restart into …” for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
+        <translation>Home Assistant dostanie przycisk „Uruchom ponownie: …” dla każdego systemu z wybranym wpisem rozruchowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>The suggested one is what the system was last started from.</source>
@@ -265,7 +265,7 @@
     </message>
     <message>
         <source>The firmware of this computer has no boot entry that can be chosen.</source>
-        <translation>Firmware tego komputera nie ma żadnego wpisu startowego do wyboru.</translation>
+        <translation>Firmware tego komputera nie ma żadnego wpisu rozruchowego do wyboru.</translation>
     </message>
     <message>
         <source>Not chosen</source>
@@ -620,7 +620,7 @@
     </message>
     <message>
         <source>This system or boot entry no longer exists. Choose again.</source>
-        <translation>Tego systemu lub wpisu startowego już nie ma. Wybierz ponownie.</translation>
+        <translation>Tego systemu lub wpisu rozruchowego już nie ma. Wybierz ponownie.</translation>
     </message>
     <message>
         <source>Another system of this computer is running at the same time, e.g. in a virtual machine.</source>
@@ -636,11 +636,11 @@
     </message>
     <message>
         <source>The boot entry chosen for this system no longer exists. Choose another one in the settings, on the Systems tab.</source>
-        <translation>Wpis startowy wybrany dla tego systemu już nie istnieje. Wybierz inny w ustawieniach, w zakładce Systemy.</translation>
+        <translation>Wpis rozruchowy wybrany dla tego systemu już nie istnieje. Wybierz inny w ustawieniach, w zakładce Systemy.</translation>
     </message>
     <message>
         <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>
-        <translation>Firmware nie przyjął wpisu startowego. Spróbuj ponownie. Jeśli to nie pomoże, uruchom komputer ponownie samodzielnie i wybierz system w menu startowym płyty głównej.</translation>
+        <translation>Firmware nie przyjął wpisu rozruchowego. Spróbuj ponownie. Jeśli to nie pomoże, uruchom komputer ponownie samodzielnie i wybierz system w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>Another program is blocking the restart, e.g. a system update. Try again when it has finished.</source>

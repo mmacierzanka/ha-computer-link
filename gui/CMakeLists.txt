@@ -43,6 +43,7 @@ add_library(core OBJECT
     src/servicecontrol.h
     src/settingswindow.cpp src/settingswindow.h
     src/singleinstance.h
+    src/systemstab.cpp src/systemstab.h
     src/texts.cpp src/texts.h
     src/translations.cpp src/translations.h
     src/tray.cpp src/tray.h
