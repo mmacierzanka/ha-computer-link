@@ -19,6 +19,7 @@
 #include <QShortcut>
 #include <QShowEvent>
 #include <QSpinBox>
+#include <QStyleOptionFrame>
 #include <QTabBar>
 #include <QTabWidget>
 
@@ -48,6 +49,16 @@ QFormLayout *createForm(QWidget *parent)
     auto *form = new QFormLayout(parent);
     form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     return form;
+}
+
+// Moves the text of a field without a frame to where a label has it. How far it is from there depends on the style.
+void alignWithLabels(QLineEdit *field)
+{
+    constexpr int innerMargin = 2; // QLineEdit always adds it and doesn't tell
+    QStyleOptionFrame option;
+    option.initFrom(field);
+    const QRect contents = field->style()->subElementRect(QStyle::SE_LineEditContents, &option, field);
+    field->setTextMargins(-contents.left() - innerMargin, 0, 0, 0);
 }
 }
 
@@ -252,6 +263,7 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_clock.start();
     if (event->spontaneous())
         return;
+    alignWithLabels(m_address);
     m_tabs->setCurrentIndex(General);
     m_tabChoice.setRemainingTime(1000);
     // Unsaved changes from the last time are dropped.

@@ -5,6 +5,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QImage>
 #include <QLayout>
 #include <QLibraryInfo>
 #include <QSignalSpy>
@@ -291,6 +292,38 @@ private Q_SLOTS:
         change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
         QTRY_VERIFY(!allow->isChecked());
         QCOMPARE(delay->cleanText(), u"4"_s);
+    }
+
+    void addressIsAlignedWithLabels()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"Connected since"_s));
+        // The first column with text in it.
+        const auto textStart = [&app](QWidget *value) {
+            QImage image(value->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            value->render(&image, {}, {}, QWidget::DrawChildren);
+            for (int x = 0; x < image.width(); ++x) {
+                for (int y = 0; y < image.height(); ++y) {
+                    if (qAlpha(image.pixel(x, y)))
+                        return value->mapTo(&app.window, QPoint(x, 0)).x();
+                }
+            }
+            return -1;
+        };
+        QLabel *state = nullptr;
+        const auto labels = app.window.findChildren<QLabel *>();
+        for (QLabel *label : labels) {
+            if (label->text().startsWith(u"Connected since"))
+                state = label;
+        }
+        auto *address = field(&app.window, u"Address:"_s);
+        address->clearFocus();
+        state->setText(address->text()); // the same first letter
+        QTest::qWait(100);
+        QVERIFY(textStart(state) > 0);
+        QCOMPARE(textStart(address), textStart(state));
     }
 
     void wakeOnLanSection()
