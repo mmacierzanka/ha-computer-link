@@ -35,7 +35,7 @@ add_library(core OBJECT
     src/messagearea.cpp src/messagearea.h
     src/notifications.cpp src/notifications.h
     src/pairingdialog.cpp src/pairingdialog.h
-    src/servicecontrol.cpp src/servicecontrol.h
+    src/servicecontrol.h
     src/settingswindow.cpp src/settingswindow.h
     src/texts.cpp src/texts.h
     src/tray.cpp src/tray.h
@@ -56,8 +56,11 @@ if(LINUX)
     target_sources(core PRIVATE
         src/linux/desktop.h
         src/linux/notificationtext.cpp src/linux/notificationtext.h
+        src/linux/servicecontrol.cpp
+        src/linux/serviceinfo.h
         src/linux/texts.cpp
     )
+    target_include_directories(core PUBLIC src/linux)
     target_link_libraries(core PUBLIC Qt6::DBus KF6::Notifications KF6::StatusNotifierItem)
     target_compile_definitions(ha-computer-link-tray PRIVATE DEFAULT_SOCKET="/run/ha-computer-link/agent.sock")
 

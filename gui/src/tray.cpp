@@ -337,9 +337,9 @@ void Tray::updateQuestion()
 void Tray::disableServiceAndQuit()
 {
     m_disabling = true;
-    m_service->disable([this](const QDBusError &error) {
+    m_service->disable([this](const ServiceResult &result) {
         m_disabling = false;
-        if (!error.isValid()) {
+        if (result.outcome == ServiceResult::Done) {
             QCoreApplication::quit();
             return;
         }
@@ -348,7 +348,7 @@ void Tray::disableServiceAndQuit()
             createDialog(QMessageBox::Warning,
                          tr("HA Computer Link didn't quit, because the service couldn't be disabled."),
                          QMessageBox::Ok);
-        dialog->setInformativeText(error.message());
+        dialog->setInformativeText(result.message);
         present(dialog);
     });
 }

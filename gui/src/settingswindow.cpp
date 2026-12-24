@@ -460,11 +460,12 @@ void SettingsWindow::finishWaiting()
 
 void SettingsWindow::changeService()
 {
-    const auto done = [this](const QDBusError &error) {
+    const auto done = [this](const ServiceResult &result) {
         finishWaiting();
-        if (error.isValid())
-            showMessage(error.type() == QDBusError::AccessDenied ? MessageArea::Information : MessageArea::Warning,
-                        error.message());
+        if (result.outcome == ServiceResult::NotAuthorized)
+            showMessage(MessageArea::Information, result.message);
+        else if (result.outcome == ServiceResult::Failed)
+            showMessage(MessageArea::Warning, result.message);
     };
     const ServiceAction action = m_action;
     startWaiting();
