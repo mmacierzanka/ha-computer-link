@@ -41,6 +41,7 @@ add_library(core OBJECT
     src/singleinstance.h
     src/texts.cpp src/texts.h
     src/tray.cpp src/tray.h
+    src/trayicon.h
 )
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
@@ -63,6 +64,7 @@ if(LINUX)
         src/linux/serviceinfo.h
         src/linux/singleinstance.cpp
         src/linux/texts.cpp
+        src/linux/trayicon.cpp
     )
     target_include_directories(core PUBLIC src/linux)
     target_link_libraries(core PUBLIC Qt6::DBus KF6::Notifications KF6::StatusNotifierItem)

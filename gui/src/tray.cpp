@@ -4,8 +4,7 @@
 #include "links.h"
 #include "servicecontrol.h"
 #include "texts.h"
-
-#include <KStatusNotifierItem>
+#include "trayicon.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -93,22 +92,10 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
     m_menu.addAction(tr("&Quit"), this, &Tray::quit);
-    if (m_inPlasma) {
-        // Plasma's platform theme gives QSystemTrayIcon this same default ID, so the settings of the icon stay valid.
-        m_plasmaIcon = new KStatusNotifierItem(this);
-        m_plasmaIcon->setStandardActionsEnabled(false);
-        m_plasmaIcon->contextMenu()->clear(); // it starts with the name of the program
-        m_plasmaIcon->contextMenu()->addActions(m_menu.actions());
-        connect(m_plasmaIcon, &KStatusNotifierItem::activateRequested, this, &Tray::openPage);
-        m_grace.setSingleShot(true);
-        connect(&m_grace, &QTimer::timeout, this, [this] { m_plasmaIcon->setStatus(KStatusNotifierItem::Active); });
-    } else {
-        m_icon.setContextMenu(&m_menu);
-        connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
-            if (reason == QSystemTrayIcon::Trigger)
-                openPage();
-        });
-    }
+    m_icon = std::make_unique<TrayIcon>(&m_menu, this);
+    connect(m_icon.get(), &TrayIcon::activated, this, &Tray::openPage);
+    m_grace.setSingleShot(true);
+    connect(&m_grace, &QTimer::timeout, this, [this] { m_icon->setRelevant(true); });
     connect(client, &AgentClient::changed, this, &Tray::update);
     connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
     m_clock.setSingleShot(true);
@@ -116,8 +103,7 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     connect(&m_clock, &QTimer::timeout, this, &Tray::update);
     connect(service, &ServiceControl::changed, this, &Tray::updateQuestion);
     update();
-    if (!m_plasmaIcon)
-        m_icon.show();
+    m_icon->show();
 }
 
 Tray::~Tray()
@@ -156,10 +142,7 @@ void Tray::update()
         if (left > 0)
             m_clock.start(left % 1000 + 1); // when the number of seconds changes
     } else {
-        // By name, so that the panel draws it in its own colors.
-        icon = QIcon::fromTheme(connected ? QStringLiteral(APP_ID "-symbolic")
-                                          : QStringLiteral(APP_ID "-offline-symbolic"),
-                                QApplication::windowIcon());
+        icon = TrayIcon::stateIcon(connected);
         const QJsonObject homeAssistant = m_client->status()[u"home_assistant"].toObject();
         // Only the tooltip follows the connection to Home Assistant. The icon would flicker at each short interruption.
         if (!connected)
@@ -172,21 +155,9 @@ void Tray::update()
             state = tr("Not connected to Home Assistant");
         updateNotice(Texts::shutdownNotice(at, restart));
     }
-    const QString toolTip = tr("HA Computer Link: %1").arg(state);
-    if (m_plasmaIcon) {
-        if (icon.name().isEmpty()) {
-            m_plasmaIcon->setIconByPixmap(icon);
-            m_plasmaIcon->setToolTipIconByPixmap(icon);
-        } else {
-            m_plasmaIcon->setIconByName(icon.name());
-            m_plasmaIcon->setToolTipIconByName(icon.name());
-        }
-        m_plasmaIcon->setToolTipTitle(toolTip);
-        updateRelevance();
-    } else {
-        m_icon.setIcon(icon);
-        m_icon.setToolTip(toolTip);
-    }
+    m_icon->setIcon(icon);
+    m_icon->setToolTip(tr("HA Computer Link: %1").arg(state));
+    updateRelevance();
     m_cancel->setText(restart ? tr("&Cancel restart") : tr("&Cancel shutdown"));
     m_cancel->setEnabled(connected && at.isValid());
     m_openPage->setEnabled(!page().isEmpty());
@@ -198,10 +169,10 @@ void Tray::updateRelevance()
     const bool connected = m_client->isConnected();
     if (m_client->shutdownAt().isValid() || (connected && !homeAssistant[u"url"].isString())) {
         m_grace.stop();
-        m_plasmaIcon->setStatus(KStatusNotifierItem::Active);
+        m_icon->setRelevant(true);
     } else if (connected && homeAssistant[u"state"].toString() == u"connected") {
         m_grace.stop();
-        m_plasmaIcon->setStatus(KStatusNotifierItem::Passive);
+        m_icon->setRelevant(false);
     } else {
         // Longer than a restart of Home Assistant or, for the service, of its package takes. Until then the icon stays
         // as it is.
