@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 )
 
@@ -12,15 +11,11 @@ var errUnsupported = errors.New("ha-computer-linkd is not supported on Windows y
 // Run does nothing yet, so the program never reaches the rest of this file.
 func Run(context.Context, Options) error { return errUnsupported }
 
-const superuser = "S-1-5-18" // LocalSystem
-
-// The tests, which run on Windows too, replace these.
-var (
-	ownUser  = func() string { panic(errUnsupported) }
-	peerUser  = func(net.Conn) (string, error) { return "", errUnsupported }
+// Moves to the code that protects the configuration.
+const (
+	administratorsSID = "S-1-5-32-544"
+	stateFileAccess   = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
 )
-
-func listenLocal(string) (net.Listener, error) { return nil, errUnsupported }
 
 func osName() string { return "Windows" }
 
