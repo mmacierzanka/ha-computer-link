@@ -124,6 +124,9 @@ function check-removed {
 Write-Host '== Refused installations leave nothing'
 run-setup $Setup 7 "/DIR=`"$env:PUBLIC\HA Computer Link`""
 assert (-not (Test-Path "$env:PUBLIC\HA Computer Link")) 'Installed in another directory'
+run-setup $Setup 7 "/LANG=pl /DIR=`"$env:PUBLIC\HA Computer Link`""
+$polish = "mo$([char]0x17C)na zainstalowa$([char]0x107)" # PowerShell reads this file without a BOM as ANSI
+assert (Select-String -SimpleMatch $polish $log) 'The Polish message is missing or garbled'
 check-removed
 New-Item $directory -ItemType Directory | Out-Null
 run-setup $Setup 7
