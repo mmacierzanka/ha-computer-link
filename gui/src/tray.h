@@ -1,6 +1,6 @@
 #pragma once
 
-#include "links.h"
+#include "desktopnotification.h"
 #include "linux/desktop.h"
 
 #include <QDateTime>
@@ -10,7 +10,6 @@
 #include <QTimer>
 
 class AgentClient;
-class KNotification;
 class KStatusNotifierItem;
 class QMessageBox;
 class ServiceControl;
@@ -52,13 +51,11 @@ private:
     // because other panels may hide such an icon completely, with its menu.
     KStatusNotifierItem *m_plasmaIcon = nullptr;
     QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
-    QPointer<KNotification> m_notification;
-    QString m_notificationTitle;
-    QPointer<KNotification> m_cancelFailed;
+    QPointer<DesktopNotification> m_notification;
+    QPointer<DesktopNotification> m_cancelFailed;
     const bool m_inPlasma = isDesktop(QLatin1StringView("KDE"));
-    // Plasma replaces the text in place. GNOME Shell would pop the notification up again each time, with a sound,
-    // and lose a click on Cancel at that moment. Other desktops are unknown, so they get a text without a countdown.
-    const bool m_notificationCountsDown = m_inPlasma;
+    // Where an update would disturb, the notification gets a text without a countdown.
+    const bool m_notificationCountsDown = DesktopNotification::updatesQuietly();
     QDateTime m_notifiedAt;
     bool m_notifiedRestart = false;
     int m_countdown = 0; // tells the current one from earlier ones, even with the same time
