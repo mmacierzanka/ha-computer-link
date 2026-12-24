@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QMessageBox>
 #include <QNetworkReply>
 #include <QProcess>
@@ -464,6 +465,42 @@ private Q_SLOTS:
         const QString cancel = u"DELETE /v1/shutdown"_s;
         QTRY_COMPARE(journal, (QStringList{cancel, cancel}));
         QCOMPARE(result.outcome, ServiceResult::Done); // what isn't installed is as good as disabled
+    }
+
+    void helperControlsTheService_data()
+    {
+        using Operation = void (ServiceControl::*)(const ServiceControl::Callback &);
+        QTest::addColumn<Operation>("operation");
+        QTest::addColumn<int>("outcome"); // of a service that isn't installed
+        QTest::addColumn<bool>("reason"); // from the exit code
+        QTest::newRow("enable") << &ServiceControl::enable << int(ServiceResult::Failed) << false;
+        QTest::newRow("disable") << &ServiceControl::disable << int(ServiceResult::Done) << false;
+        QTest::newRow("restart") << &ServiceControl::restart << int(ServiceResult::Failed) << true;
+    }
+
+    // What the real helper does is tested in daemon.yml.
+    void helperControlsTheService()
+    {
+        if (!allowsSystemTests())
+            QSKIP("Only in CI");
+        using Operation = void (ServiceControl::*)(const ServiceControl::Callback &);
+        QFETCH(const Operation, operation);
+        QFile written(QCoreApplication::applicationDirPath() + u"/ha-computer-linkd.exe.operation"_s);
+        written.remove();
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        ServiceResult result;
+        bool done = false;
+        (service.*operation)([&](const ServiceResult &ended) {
+            result = ended;
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20s);
+        QTEST(int(result.outcome), "outcome");
+        QCOMPARE(result.message.contains(u"Not installed"_s), result.outcome == ServiceResult::Failed);
+        QTEST(result.message.endsWith(qt_error_string(ERROR_ACCESS_DENIED)), "reason");
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(written.readAll()), QString::fromUtf8(QTest::currentDataTag()));
     }
 
     void disablingStopsWhenCancelFails()
