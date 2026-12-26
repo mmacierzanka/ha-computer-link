@@ -14,8 +14,8 @@ class SystemsTab : public QWidget
 public:
     explicit SystemsTab(QWidget *parent = nullptr);
 
-    // The answer to GET /v1/systems, and `home_assistant` of the status, which tells why there are no systems.
-    void setSystems(const QJsonObject &answer, const QJsonObject &homeAssistant);
+    // The answer to GET /v1/systems, and the status, which tells why there are no systems and the name of this computer.
+    void setSystems(const QJsonObject &answer, const QJsonObject &status);
     // `boot_entries` of the settings. `keepEdits` leaves the choices that the user has changed.
     void setStored(const QJsonObject &bootEntries, bool keepEdits);
     // `boot_entries` to save, the same as the stored ones when nothing has changed.
@@ -27,12 +27,15 @@ Q_SIGNALS:
 
 private:
     void createRows(const QJsonArray &systems);
+    // Whether Home Assistant has only the name of this computer for the system, because it hasn't connected yet.
+    bool isNameless(const QJsonValue &system) const;
     void updateLists(const QJsonObject &edits);
     // The changed choices by `agent_id`, an empty string for none.
     QJsonObject edits() const;
 
     QJsonObject m_answer;
     QJsonObject m_stored;
+    QString m_hostname;
     QLabel *m_text;
     QWidget *m_rows = nullptr;
     QList<QComboBox *> m_lists; // in the order of the systems, none while the text tells why

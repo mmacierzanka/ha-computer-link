@@ -448,7 +448,9 @@ private Q_SLOTS:
         const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
         QTRY_COMPARE(lists().size(), 2);
         openTab(&app.window, u"Systems"_s);
-        QVERIFY(shows(&app.window, u"R&D <b>x</b>"_s));
+        QVERIFY(shows(&app.window, u"Boot entry of R&D <b>x</b>:"_s));
+        QCOMPARE(lists()[1]->accessibleName(), u"Boot entry of R&D <b>x</b>:"_s);
+        QVERIFY(!shows(&app.window, u"The name of another system"_s));
         QVERIFY(shows(&app.window, u"last started from"_s));
         QCOMPARE(itemsOf(lists()[0]), (QStringList{u"Not chosen"_s, u"Windows Boot Manager (suggested)"_s,
                                                    u"0001: Linux"_s, u"0002: Linux"_s}));
@@ -484,6 +486,38 @@ private Q_SLOTS:
         journal.clear();
         apply->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"boot_entries\":{\"removed\":\"kept\"}}"_s});
+    }
+
+    void systemsWithoutAName()
+    {
+        // As Home Assistant names them until they connect. The name of this computer is my-pc.
+        const QJsonObject first = system(WindowsId, u"MY-PC"_s);
+        const QJsonObject second = system(ArchId, u"my-pc 2"_s);
+        const QJsonObject named = system(QString(64, u'c'), u"my-pc (Windows)"_s);
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({});
+        const auto namesFor = [this](const QJsonArray &systems) {
+            m_daemon->responses[u"GET /v1/systems"_s] = {200, systemsAnswer(systems)};
+            Fixture app;
+            app.window.present();
+            QStringList names;
+            if (!QTest::qWaitFor([&app] { return !app.window.findChildren<QComboBox *>().isEmpty(); }))
+                return names;
+            openTab(&app.window, u"Systems"_s);
+            const auto lists = app.window.findChildren<QComboBox *>();
+            for (const QComboBox *list : lists) {
+                if (shows(&app.window, list->accessibleName()))
+                    names << list->accessibleName();
+            }
+            if (shows(&app.window, u"The name of another system and"_s))
+                names << u"note"_s;
+            return names;
+        };
+        QCOMPARE(namesFor({second, named}), (QStringList{u"Boot entry of another system:"_s,
+                                                        u"Boot entry of my-pc (Windows):"_s, u"note"_s}));
+        QCOMPARE(namesFor({first, named, second}),
+                 (QStringList{u"Boot entry of other system 1:"_s, u"Boot entry of my-pc (Windows):"_s,
+                              u"Boot entry of other system 2:"_s, u"note"_s}));
+        QCOMPARE(namesFor({named}), QStringList{u"Boot entry of my-pc (Windows):"_s});
     }
 
     void bootEntriesChangeMeanwhile()

@@ -268,12 +268,28 @@
         <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
     </message>
     <message>
-        <source>The button “Restart into …” in Home Assistant works for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
-        <translation>Przycisk „Uruchom ponownie: …” w Home Assistancie działa dla każdego systemu z wybranym wpisem rozruchowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu rozruchowym płyty głównej.</translation>
+        <source>Choose what the computer should start when you press the button of a system in Home Assistant, e.g. “Restart into Windows”. Pick the entry that you would choose in the boot menu of the mainboard.</source>
+        <translation>Wybierz, co komputer ma uruchomić, gdy w Home Assistancie naciśniesz przycisk danego systemu, np. „Uruchom ponownie: Windows”. Wskaż ten wpis, który wybiera się w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>The suggested one is what the system was last started from.</source>
         <translation>Proponowany to ten, z którego system ostatnio się uruchomił.</translation>
+    </message>
+    <message>
+        <source>The name of another system and its button in Home Assistant appear once that system has started and connected to Home Assistant.</source>
+        <translation>Nazwa innego systemu i jego przycisk w Home Assistancie pojawią się, gdy ten system się uruchomi i połączy z Home Assistantem.</translation>
+    </message>
+    <message>
+        <source>Boot entry of %1:</source>
+        <translation>Wpis rozruchowy: %1</translation>
+    </message>
+    <message>
+        <source>Boot entry of another system:</source>
+        <translation>Wpis rozruchowy: inny system</translation>
+    </message>
+    <message>
+        <source>Boot entry of other system %1:</source>
+        <translation>Wpis rozruchowy: inny system %1</translation>
     </message>
     <message>
         <source>The firmware of this computer has no boot entry that can be chosen.</source>
