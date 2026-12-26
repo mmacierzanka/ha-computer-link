@@ -339,11 +339,16 @@ QWidget *SettingsWindow::createShutdownSection()
     m_shutdownDelay = createDelay();
     m_restartDelay = createDelay();
     m_restartIntoDelay = createDelay();
-    m_shutdownForm = createForm(section);
-    addRow(m_shutdownForm, tr("Pending:"), m_pending, m_cancel);
+    // Separate from the countdowns so their long labels don't push the pending text and cancel button out of the window.
+    auto *pendingForm = createForm(nullptr);
+    addRow(pendingForm, tr("Pending:"), m_pending, m_cancel);
+    m_shutdownForm = createForm(nullptr);
     m_shutdownForm->addRow(tr("&Shutdown countdown:"), m_shutdownDelay);
     m_shutdownForm->addRow(tr("Res&tart countdown:"), m_restartDelay);
     m_shutdownForm->addRow(tr("System s&witch countdown:"), m_restartIntoDelay);
+    auto *layout = new QVBoxLayout(section);
+    layout->addLayout(pendingForm);
+    layout->addLayout(m_shutdownForm);
     return section;
 }
 
