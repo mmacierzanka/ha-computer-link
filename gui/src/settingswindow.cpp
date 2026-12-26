@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -408,6 +409,7 @@ void SettingsWindow::showEvent(QShowEvent *event)
     m_wasConnected = false; // loads the settings again
     m_unencrypted->clear(); // announces the warning again
     updateState();
+    growToFit();
 }
 
 void SettingsWindow::hideEvent(QHideEvent *event)
@@ -419,7 +421,9 @@ void SettingsWindow::hideEvent(QHideEvent *event)
 bool SettingsWindow::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
-    if (event->type() == QEvent::LayoutRequest)
+    // Another width may wrap the text differently, for which there is no layout request.
+    if (event->type() == QEvent::LayoutRequest
+        || (event->type() == QEvent::Resize && static_cast<QResizeEvent *>(event)->oldSize().width() != width()))
         growToFit();
     // The service doesn't tell when the settings change, so read them again when the user comes back to the window.
     if (event->type() == QEvent::WindowActivate && m_client->isConnected() && !m_loading && !m_waiting)
@@ -434,27 +438,25 @@ bool SettingsWindow::eventFilter(QObject *watched, QEvent *event)
     return QDialog::eventFilter(watched, event);
 }
 
-// Makes room for text that got longer, as far as the screen allows. Leaves the size chosen by the user alone otherwise.
+// Keeps the window large enough for its text, as far as the screen allows. Leaves a larger size alone.
 void SettingsWindow::growToFit()
 {
-    // Only the visible tab has its final size, but the other one gets the same.
+    if (!isVisible()) // the sizes aren't final yet
+        return;
+    // Only the visible tab has its final size, but the others get the same.
     const QScrollArea *current = m_scrolls[m_tabs->currentIndex()];
-    const QWidget *viewport = current->viewport();
     int contentWidth = 0;
     int contentHeight = 0;
     for (const QScrollArea *scroll : std::as_const(m_scrolls)) {
         contentWidth = qMax(contentWidth, scroll->widget()->minimumSizeHint().width());
         if (scroll != m_scrolls[Systems]) // many systems would fill the screen, so it scrolls instead
-            contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(viewport->width()));
+            contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(current->width()));
     }
     setMinimumWidth(qMax(contentWidth + current->verticalScrollBar()->sizeHint().width() + width() - current->width(),
                          m_tabs->tabBar()->sizeHint().width() + width() - m_tabs->width()));
-    const int needed = contentHeight + height() - viewport->height();
-    if (needed > m_neededHeight && height() >= m_neededHeight) {
-        const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());
-        resize(width(), qMax(height(), qMin(needed, available)));
-    }
-    m_neededHeight = needed;
+    const int needed = contentHeight + height() - current->height();
+    const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());
+    setMinimumHeight(qMin(needed, available));
 }
 
 void SettingsWindow::updateState()

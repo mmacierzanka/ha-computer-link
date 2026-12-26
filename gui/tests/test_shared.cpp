@@ -10,7 +10,9 @@
 #include <QImage>
 #include <QLayout>
 #include <QLibraryInfo>
+#include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabBar>
@@ -669,6 +671,46 @@ private Q_SLOTS:
         QTest::keyClick(lists()[12], Qt::Key_Tab);
         QVERIFY(last->hasFocus());
         QVERIFY(viewport->rect().intersects(QRect(last->mapTo(viewport, QPoint()), last->size())));
+    }
+
+    void smallestWindowShowsWholeTabs()
+    {
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.window.findChild<QSpinBox *>()->isEnabled());
+        const auto hidden = [&app] { // what scrolls out of the visible tab
+            const auto scrolls = app.window.findChildren<QScrollArea *>();
+            const auto current = std::find_if(scrolls.begin(), scrolls.end(), [](auto *scroll) { return scroll->isVisible(); });
+            return (*current)->verticalScrollBar()->maximum();
+        };
+        app.window.resize(1, 1);
+        QTest::qWait(100);
+        if (app.window.frameGeometry().height() >= app.window.screen()->availableGeometry().height())
+            QSKIP("The screen is too small");
+        const int smallest = app.window.height();
+        for (const int tab : {0, 1}) {
+            app.window.findChild<QTabWidget *>()->setCurrentIndex(tab);
+            QTest::qWait(50);
+            QCOMPARE(app.window.height(), smallest);
+            QCOMPARE(hidden(), 0);
+        }
+
+        // The minimum follows the text, the size stays.
+        m_daemon->setStatus({{u"restart_into_error"_s, QJsonObject{{u"system"_s, u"Windows"_s}, {u"code"_s, u"internal"_s},
+                                                                   {u"message"_s, u"Log"_s}}}});
+        QTRY_VERIFY(app.window.height() > smallest);
+        QCOMPARE(hidden(), 0);
+        const int withError = app.window.height();
+        m_daemon->setStatus({{u"restart_into_error"_s, QJsonValue::Null}});
+        QTRY_COMPARE(app.window.minimumHeight(), smallest);
+        QCOMPARE(app.window.height(), withError);
+
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(0);
+        button(&app.window, u"Pair again…"_s)->click();
+        QDialog *dialog = pairingDialog(app.window);
+        dialog->resize(1, 1);
+        QTest::qWait(50);
+        QCOMPARE(dialog->height(), dialog->layout()->totalHeightForWidth(dialog->width()));
     }
 
     void restartIntoAnotherSystem()
