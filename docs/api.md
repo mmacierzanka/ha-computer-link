@@ -172,8 +172,8 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 | `connected` | `hello` has been received | `null` |
 
 - `since`: when the current `state` began, or when the service started.
-- `url`: the address entered by the user, without trailing slashes. An `http://` address is not encrypted, and a GUI must warn about it.
-- `page_url`: what a click on the tray icon opens. The page of the computer in Home Assistant, or `url` until it is known. It stays while the connection is down and is forgotten by a new pairing. The service has [checked](protocol.md#hello-from-home-assistant) that it leads to the server in `url`. When it is `null`, the click opens the settings.
+- `url`: the address entered by the user, without trailing slashes. An `http://` address is not encrypted, and a GUI must warn about it. A click on the tray icon opens it, and so does "Open Home Assistant" in its menu. When it is `null`, or the service doesn't answer, the click opens the settings.
+- `page_url`: the page of the computer in Home Assistant, or `url` until it is known. It stays while the connection is down and is forgotten by a new pairing. The service has [checked](protocol.md#hello-from-home-assistant) that it leads to the server in `url`.
 - `error`: `{ "code", "message" }` with a code of [pairing and connection](protocol.md#pairing-and-connection). `message` may come from the server, so a GUI shows it as plain text.
   - `system`: only with `replaced`, when [another system](protocol.md#connecting) of this computer has taken over: its name, empty when it isn't known. A GUI then says that this system is running at the same time. Without the field a clone of the disk uses the same key.
 

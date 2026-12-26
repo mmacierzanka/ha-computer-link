@@ -89,11 +89,11 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     , m_client(client)
     , m_service(service)
 {
-    m_cancel = m_menu.addAction(QString(), this, &Tray::cancelShutdown); // update() gives it a text
-    m_menu.addSeparator();
+    m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
     m_switchMenu = m_menu.addMenu(tr("S&witch system"));
     m_switchMenu->menuAction()->setVisible(false);
-    m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
+    m_cancel = m_menu.addAction(QString(), this, &Tray::cancelShutdown); // update() gives it a text
+    m_menu.addSeparator();
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
     m_menu.addAction(tr("&Quit"), this, &Tray::quit);
     m_icon = std::make_unique<TrayIcon>(&m_menu, this);
@@ -126,7 +126,7 @@ Tray::~Tray()
 
 QUrl Tray::page() const
 {
-    return m_client->isConnected() ? webUrl(m_client->status()[u"home_assistant"][u"page_url"].toString()) : QUrl();
+    return m_client->isConnected() ? webUrl(m_client->status()[u"home_assistant"][u"url"].toString()) : QUrl();
 }
 
 void Tray::openPage()
