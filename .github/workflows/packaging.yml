@@ -23,6 +23,7 @@ jobs:
             qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev libkf6notifications-dev libkf6statusnotifieritem-dev dbus-daemon desktop-file-utils \
             build-essential debhelper
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # First with Go 1.24 of Debian 13, the oldest supported version.
       - run: make build PREFIX=/usr
       - run: make lint
       - run: make test
@@ -51,12 +52,26 @@ jobs:
         run: |
           make uninstall DESTDIR="$PWD/build/root" PREFIX=/usr
           test -z "$(find build/root -type f)"
+      # Go of Debian 13 gets no fixes for its standard library, so the packages are built and tested with the current one.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version: stable
+          cache: false
       - name: Build the packages
         run: |
           git config --global --add safe.directory "$PWD"
           make deb
+      - name: Check the version of Go in the finished package
+        run: |
+          dpkg-deb -x build/deb/ha-computer-link_*.deb build/package
+          built=$(go version -m build/package/usr/bin/ha-computer-linkd | sed -n '1s/.*: //p')
+          if [ "$built" != "go$VERSION" ]; then
+            echo "::error::The service in the package was built with $built instead of go$VERSION."
+            exit 1
+          fi
         env:
-          DEB_BUILD_OPTIONS: nocheck # tested above
+          VERSION: ${{ steps.go.outputs.go-version }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ha-computer-link-debian
