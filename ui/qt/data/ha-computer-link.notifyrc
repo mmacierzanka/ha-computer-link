@@ -2,7 +2,7 @@
 IconName=io.github.mmacierzanka.ha-computer-link
 Name=HA Computer Link
 Comment=Shutdowns, restarts and notifications from Home Assistant
-Comment[pl]=Wyłączenia, restarty i powiadomienia z Home Assistanta
+Comment[pl]=Wyłączenia, restarty i powiadomienia z Home Assistant
 DesktopEntry=io.github.mmacierzanka.ha-computer-link
 
 [Event/shutdownScheduled]
@@ -28,7 +28,7 @@ Action=Popup
 
 [Event/homeAssistant]
 Name=Notification from Home Assistant
-Name[pl]=Powiadomienie z Home Assistanta
+Name[pl]=Powiadomienie z Home Assistant
 Comment=An automation or a script has sent a notification to this computer
 Comment[pl]=Powiadomienie dla tego komputera od automatyzacji lub skryptu
 Action=Popup

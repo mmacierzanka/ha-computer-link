@@ -2,9 +2,9 @@
 Type=Application
 Name=HA Computer Link
 GenericName=Home Assistant Connection
-GenericName[pl]=Połączenie z Home Assistantem
+GenericName[pl]=Połączenie z Home Assistant
 Comment=Connect this computer to Home Assistant
-Comment[pl]=Łączy ten komputer z Home Assistantem
+Comment[pl]=Łączy ten komputer z Home Assistant
 Exec=ha-computer-link-tray
 Icon=io.github.mmacierzanka.ha-computer-link
 Categories=Settings;Qt;

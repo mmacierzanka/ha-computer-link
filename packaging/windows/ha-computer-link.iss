@@ -60,7 +60,7 @@ pl.ServiceStopFailed=Usługa HA Computer Link nie zatrzymała się, więc niczeg
 pl.ServiceSetupFailed=Nie udało się skonfigurować usługi, więc nie zainstalowano żadnych plików. Jeśli program HA Computer Link był już zainstalowany, pozostaje zainstalowany.%n%nsc.exe %1%n%2
 pl.ServiceStartFailed=Program HA Computer Link jest zainstalowany, ale jego usługa się nie uruchomiła. Przyczynę znajdziesz w Podglądzie zdarzeń, w dzienniku Aplikacja, pod źródłem {#Service}.
 pl.ServiceDeleteFailed=Nie udało się usunąć usługi, więc niczego nie odinstalowano.%n%n%1
-pl.DeleteConfiguration=Usunąć też parowanie z Home Assistantem i ustawienia?%n%nJeśli je zachowasz, HA Computer Link po ponownej instalacji od razu będzie sparowany.
+pl.DeleteConfiguration=Usunąć też parowanie z Home Assistant i ustawienia?%n%nJeśli je zachowasz, HA Computer Link po ponownej instalacji od razu będzie sparowany.
 
 [Files]
 Source: "..\..\build\ha-computer-link\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
