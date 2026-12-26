@@ -118,6 +118,12 @@ func (b *systemBus) follow(d *daemon, logind string, signals <-chan *dbus.Signal
 				d.syncSystem()
 			}
 		}
+		if signal.Sender == logind && signal.Path == logindPath && signal.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" {
+			// When a shutdown is cancelled in its last seconds, logind announces only that ScheduledShutdown has changed.
+			if _, reason, err := b.preparing(context.Background()); err == nil {
+				d.prepareForShutdown(reason)
+			}
+		}
 		if signal.Sender == logind && len(signal.Body) == 1 {
 			active, _ := signal.Body[0].(bool)
 			switch signal.Name {

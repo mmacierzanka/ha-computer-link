@@ -413,3 +413,33 @@ func TestLogindRestarts(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelInLastSecondsConnectsAgain(t *testing.T) {
+	e := newEnding(t, false)
+	signals := make(chan *dbus.Signal)
+	go e.bus.follow(e.daemon, ":1.1", signals)
+	defer close(signals)
+	changed := &dbus.Signal{Sender: ":1.1", Path: logindPath, Name: "org.freedesktop.DBus.Properties.PropertiesChanged",
+		Body: []any{logindManager, map[string]dbus.Variant{}, []string{}}}
+	forged := *changed
+	forged.Sender = ":1.9"
+	check := func(what string, want bool) {
+		t.Helper()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.shuttingDown != want {
+			t.Errorf("%s: shutting down is %t", what, e.shuttingDown)
+		}
+	}
+	e.logind.set(func() { e.logind.preparing = "poweroff" })
+	signals <- &dbus.Signal{Sender: ":1.1", Path: logindPath, Name: logindManager + ".PrepareForShutdown", Body: []any{true}}
+	signals <- &forged // both are handled when the next one is taken
+	check("announced", true)
+	e.logind.set(func() { e.logind.preparing = "" })
+	signals <- &forged
+	signals <- &forged
+	check("a signal of another program", true)
+	signals <- changed
+	signals <- &forged
+	check("cancelled", false)
+}
