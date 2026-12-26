@@ -97,6 +97,7 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
     m_grace.setSingleShot(true);
     connect(&m_grace, &QTimer::timeout, this, [this] { m_icon->setRelevant(true); });
     connect(client, &AgentClient::changed, this, &Tray::update);
+    connect(client, &AgentClient::changed, this, &Tray::updateRestartError);
     connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
     m_clock.setSingleShot(true);
     m_clock.setTimerType(Qt::PreciseTimer);
@@ -131,14 +132,15 @@ void Tray::update()
     m_clock.stop();
     const QDateTime at = m_client->shutdownAt();
     const bool restart = m_client->isRestart();
+    const QString system = Texts::shortName(m_client->restartsInto());
     const bool connected = m_client->isConnected();
     QIcon icon;
     QString state;
     if (connected && at.isValid()) {
         const qint64 left = qMax(0, now.msecsTo(at));
         icon = countdownIcon(left / 1000, m_total);
-        state = Texts::countdown(at, now, restart);
-        updateNotice(Texts::shutdownNotice(at, left / 1000, restart));
+        state = Texts::countdown(at, now, restart, system);
+        updateNotice(Texts::shutdownNotice(at, left / 1000, restart, system));
         if (left > 0)
             m_clock.start(left % 1000 + 1); // when the number of seconds changes
     } else {
@@ -153,12 +155,15 @@ void Tray::update()
             state = tr("Connected to Home Assistant");
         else
             state = tr("Not connected to Home Assistant");
-        updateNotice(Texts::shutdownNotice(at, restart));
+        updateNotice(Texts::shutdownNotice(at, restart, system));
     }
     m_icon->setIcon(icon);
     m_icon->setToolTip(tr("HA Computer Link: %1").arg(state));
     updateRelevance();
-    m_cancel->setText(restart ? tr("&Cancel restart") : tr("&Cancel shutdown"));
+    if (!system.isEmpty())
+        m_cancel->setText(tr("&Cancel restart into %1").arg(QString(system).replace(u'&', u"&&"_s)));
+    else
+        m_cancel->setText(restart ? tr("&Cancel restart") : tr("&Cancel shutdown"));
     m_cancel->setEnabled(connected && at.isValid());
     m_openPage->setEnabled(!page().isEmpty());
 }
@@ -187,13 +192,15 @@ void Tray::updateNotification(const QDateTime &now)
     // Where the system counts down, this stays through a disconnect: the client keeps the last status.
     const QDateTime at = m_client->shutdownAt();
     const bool restart = m_client->isRestart();
-    if (at == m_notifiedAt && restart == m_notifiedRestart)
+    const QString system = Texts::shortName(m_client->restartsInto());
+    if (at == m_notifiedAt && restart == m_notifiedRestart && system == m_notifiedSystem)
         return;
     const qint64 left = qMax(0, now.msecsTo(at));
     if (at != m_notifiedAt)
         m_total = qMax(1, left / 1000);
     m_notifiedAt = at;
     m_notifiedRestart = restart;
+    m_notifiedSystem = system;
     ++m_countdown;
     if (m_notification)
         m_notification->close();
@@ -204,26 +211,45 @@ void Tray::updateNotification(const QDateTime &now)
         return;
     // The daemon rounds the time up to a whole second and it takes a while to get here, so the delay from the
     // settings can't be told exactly from what is left. It may also have nothing to do with this shutdown.
-    const auto done = [this, at, restart, left, countdown = m_countdown](const AgentClient::Reply &reply) {
+    const auto done = [this, at, restart, system, left, countdown = m_countdown](const AgentClient::Reply &reply) {
         if (countdown != m_countdown)
             return;
         const qint64 delay = reply.body[u"shutdown_delay_seconds"].toInt();
-        notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0), restart);
+        notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0), restart, system);
         update(); // the connection may be gone since then
     };
     m_client->loadSettings(done, 500ms); // the notification matters more than the exact number
 }
 
-void Tray::notify(const QDateTime &at, qint64 seconds, bool restart)
+void Tray::notify(const QDateTime &at, qint64 seconds, bool restart, const QString &system)
 {
-    m_notification = new DesktopNotification(DesktopNotification::Kind::ShutdownScheduled,
-                                             restart ? tr("This computer is about to restart")
-                                                     : tr("This computer is about to shut down"),
-                                             Texts::shutdownNotice(at, seconds, restart));
+    QString title = restart ? tr("This computer is about to restart") : tr("This computer is about to shut down");
+    if (!system.isEmpty())
+        title = tr("This computer is about to restart into %1").arg(system);
+    m_notification = new DesktopNotification(DesktopNotification::Kind::ShutdownScheduled, title,
+                                             Texts::shutdownNotice(at, seconds, restart, system));
     m_notification->setUrgency(DesktopNotification::Urgency::Critical);
     m_notification->setButtons({tr("Cancel")});
     connect(m_notification, &DesktopNotification::buttonClicked, this, &Tray::cancelShutdown);
     m_notification->show();
+}
+
+void Tray::updateRestartError()
+{
+    const QJsonValue error = m_client->status()[u"restart_into_error"];
+    const bool isNews = std::exchange(m_restartErrorNews, m_client->isConnected() && !error.isObject());
+    if (!m_client->isConnected())
+        return;
+    if (!error.isObject()) {
+        if (m_restartFailed)
+            m_restartFailed->close();
+    } else if (isNews) {
+        m_restartFailed = new DesktopNotification(
+            DesktopNotification::Kind::RestartFailed,
+            tr("The computer didn't restart into %1").arg(Texts::shortName(error[u"system"].toString())),
+            Texts::restartError(error.toObject()), this);
+        m_restartFailed->show();
+    }
 }
 
 void Tray::updateNotice(const QString &text)

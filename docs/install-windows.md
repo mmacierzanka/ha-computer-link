@@ -50,6 +50,12 @@ To pair again, open **Reconfigure** of the computer in Home Assistant and select
 
 For a computer with Windows and another system, e.g. Linux, see [Dual boot](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
+## Restarting into another system
+
+Home Assistant can restart the computer from Windows into another system, e.g. Linux, and back. It needs version 0.6.0 of the program and of the integration, a computer that starts with UEFI, and both systems paired as [one device](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
+
+On the **Systems** tab of the window choose the boot entry that starts the other system directly, as in the boot menu of the mainboard, and select **Apply**. The button **Restart into …** of that system then works in Home Assistant. For the way back choose the entry of Windows [in the other system](install.md#restarting-into-another-system).
+
 ## UAC prompts
 
 Changing something in the window, e.g. pairing or disabling the service, needs an administrator, so Windows asks with a UAC prompt. The prompt names only the program, **HA Computer Link**, with an unknown publisher. It doesn't say what the program will do, and any program you run can show the same one. So **approve it only right after your own action in the window**.
@@ -92,7 +98,7 @@ The Event Viewer shows what the service has been doing: **Windows Logs > Applica
 |---|---|
 | `cannot_resolve` | Check the address and the network. For a name in `.local`, you can enter the IP address instead. |
 | `certificate_untrusted` | See [Own certificate authority](#own-certificate-authority). |
-| `replaced` | Another computer or system uses the same place in Home Assistant. If two systems of one computer run at the same time, e.g. one in a virtual machine, give one of them [an entry of its own](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot): remove it under **Reconfigure > Remove a system**, then pair it through **Add integration**. If a disk was cloned, see below. |
+| `replaced` | The window says which case it is. If two systems of one computer run at the same time, e.g. one in a virtual machine, give one of them [an entry of its own](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot): remove it under **Reconfigure > Remove a system**, then pair it through **Add integration**. If a disk was cloned, see below. |
 
 | Problem | What to do |
 |---|---|

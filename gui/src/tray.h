@@ -34,7 +34,9 @@ private:
     void update();
     void updateRelevance();
     void updateNotification(const QDateTime &now);
-    void notify(const QDateTime &at, qint64 seconds, bool restart);
+    void notify(const QDateTime &at, qint64 seconds, bool restart, const QString &system);
+    // Tells about a restart into another system that has just failed.
+    void updateRestartError();
     void updateNotice(const QString &text);
     void cancelShutdown();
     // Asks first, unless the service is off as well.
@@ -51,10 +53,13 @@ private:
     QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
     QPointer<DesktopNotification> m_notification;
     QPointer<DesktopNotification> m_cancelFailed;
+    QPointer<DesktopNotification> m_restartFailed;
+    bool m_restartErrorNews = false; // the service has been connected without an error, so the next one is new
     // Where an update would disturb, the notification gets a text without a countdown.
     const bool m_notificationCountsDown = DesktopNotification::updatesQuietly();
     QDateTime m_notifiedAt;
     bool m_notifiedRestart = false;
+    QString m_notifiedSystem;
     int m_countdown = 0; // tells the current one from earlier ones, even with the same time
     qint64 m_total = 0; // seconds that were left when the countdown was first seen
     QTimer m_clock; // runs only during a countdown

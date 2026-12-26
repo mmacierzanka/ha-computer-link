@@ -139,6 +139,16 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localho
 - It doesn't log anyone in. After a start of the computer you still enter the password yourself.
 - The desktop must take part, as KDE Plasma and GNOME do.
 
+## Restarting into another system
+
+On a computer with several operating systems, Home Assistant can restart it from one into another. It needs version 0.6.0 of the program and of the integration, a computer that starts with UEFI, and both systems paired as [one device](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
+
+1. Open the **Systems** tab of the window of the GUI. For each other system choose the boot entry that starts it directly, as in the boot menu of the mainboard. One may be marked as suggested, but nothing is chosen until you do it.
+2. Apply it with the password of an administrator. The button **Restart into …** of the system then works in Home Assistant.
+3. To get back the same way, do this in the other system too.
+
+The choice stays on this computer: Home Assistant can only start a system for which you have chosen an entry. If an entry is changed or replaced, e.g. by a new installation, choose it again. Without the GUI use [`GET /v1/systems`](api.md#get-v1systems) and `boot_entries` in the [settings](api.md#patch-v1settings).
+
 ## Own certificate authority
 
 If the certificate of Home Assistant comes from your own CA, add the certificate of that CA to the system. The service has no option to skip the check.
@@ -188,7 +198,7 @@ sudo systemctl restart ha-computer-linkd
 | `websocket_blocked` | Let the reverse proxy pass WebSocket connections (the `Upgrade` header). |
 | `address_blocked` | Home Assistant or a proxy blocks the computer. Look for its address in `ip_bans.yaml` in the configuration directory of Home Assistant. |
 | `not_ready` | Finish adding the integration in Home Assistant, or enable the computer there. |
-| `replaced` | Another computer has the same identity, usually a clone of the disk. On one of them run the commands below and pair it again. |
+| `replaced` | With `system` in the answer, that other system of this computer is running at the same time, e.g. in a virtual machine: give one of them [an entry of its own](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot). Without it another computer has the same identity, usually a clone of the disk: on one of them run the commands below and pair it again. |
 | `agent_outdated`, `integration_outdated` | Update this program or the integration. |
 
 Notifications from Home Assistant appear only while `ha-computer-link-tray` is running for the user whose desktop is on the screen. Nothing is kept for later. The log of Home Assistant tells why one wasn't shown.

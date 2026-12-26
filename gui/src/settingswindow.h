@@ -17,6 +17,7 @@ class QPushButton;
 class QScrollArea;
 class QSpinBox;
 class QTabWidget;
+class SystemsTab;
 
 class SettingsWindow : public QDialog
 {
@@ -37,7 +38,7 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
-    enum Tab { General, Power };
+    enum Tab { General, Power, Systems };
 
     QScrollArea *createTab(const QList<QWidget *> &sections);
     QWidget *createServiceSection();
@@ -67,7 +68,8 @@ private:
     void pair(const QString &url, const QString &code);
     void disconnectFromHomeAssistant();
 
-    void loadSettings();
+    void loadSettings(); // then also the systems
+    void loadSystems();
     // `keepEdits` leaves the fields that the user has changed.
     void fillFields(QJsonObject settings, bool keepEdits);
     // The difference between the fields and the settings of the daemon, as a PATCH body.
@@ -81,6 +83,7 @@ private:
     bool m_wasConnected = false;
     QDeadlineTimer m_tabChoice; // until then the window may still choose the tab by itself
     bool m_loading = false; // the settings are being read
+    QString m_connectionState; // of Home Assistant
     bool m_waiting = false;
     int m_neededHeight = 0;
     QPointer<QWidget> m_focusBefore;
@@ -112,6 +115,8 @@ private:
     QLabel *m_interface;
     QLabel *m_mac;
     QPushButton *m_copyMac;
+    SystemsTab *m_systems;
+    MessageArea *m_restartError;
     MessageArea *m_message;
     QPushButton *m_apply;
     QPushButton *m_close;

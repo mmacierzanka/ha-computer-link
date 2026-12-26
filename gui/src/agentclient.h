@@ -45,6 +45,13 @@ public:
         return shutdownAt().isValid() && m_status[u"shutdown"][u"type"].toString() == u"reboot";
     }
 
+    // The name of the other system that the pending restart goes into, empty for any other restart or shutdown.
+    QString restartsInto() const
+    {
+        return isRestart() ? m_status[u"shutdown"][u"system"].toString() : QString();
+    }
+
+    void loadSystems(const Callback &done);
     void loadSettings(const Callback &done, std::chrono::milliseconds timeout = RequestTimeout);
     void changeSettings(const QJsonObject &changes, const Callback &done);
     void pair(const QString &url, const QString &code, const Callback &done);

@@ -138,7 +138,9 @@ void AgentClient::readNotifications()
 QDateTime AgentClient::shutdownAt() const
 {
     const QDateTime at = QDateTime::fromString(m_status[u"shutdown"][u"at"].toString(), Qt::ISODate);
-    if (!m_connected && (ServiceInfo::HoldsCountdown || at < QDateTime::currentDateTimeUtc()))
+    // The service itself carries out a restart into another system, see docs/protocol.md.
+    const bool endsWithService = ServiceInfo::HoldsCountdown || m_status[u"shutdown"][u"system"].isString();
+    if (!m_connected && (endsWithService || at < QDateTime::currentDateTimeUtc()))
         return {};
     return at;
 }
@@ -155,6 +157,11 @@ void AgentClient::send(const QByteArray &verb, const QString &path, const QByteA
         done({reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
               QJsonDocument::fromJson(reply->readAll()).object()});
     });
+}
+
+void AgentClient::loadSystems(const Callback &done)
+{
+    send("GET", u"/v1/systems"_s, {}, RequestTimeout, done);
 }
 
 void AgentClient::loadSettings(const Callback &done, std::chrono::milliseconds timeout)
