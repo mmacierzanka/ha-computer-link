@@ -34,7 +34,7 @@ The service is installed, but disabled. Continue with the [first run](#first-run
 From version 0.6.3 you can check before the installation that GitHub Actions built the packages from this repository. It needs [GitHub CLI](https://cli.github.com) 2.49 or newer, newer than the one in Debian 13, logged in with `gh auth login`:
 
 ```sh
-for file in ha-computer-link*; do gh attestation verify "$file" --repo mmacierzanka/ha-computer-link; done
+for file in ha-computer-link*; do gh attestation verify "$file" --repo mmacierzanka/ha-computer-link || break; done
 ```
 
 ## Building from source
