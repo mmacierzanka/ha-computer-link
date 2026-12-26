@@ -238,6 +238,12 @@ func TestRestartTargets(t *testing.T) {
 	if got := f.restartTargets(); !slices.Equal(got, []string{windowsID, linuxID}) {
 		t.Errorf("%v", got)
 	}
+	for i := range maxRestartTargets {
+		f.choices[fmt.Sprintf("%064x", i)] = entry
+	}
+	if got := f.restartTargets(); len(got) != maxRestartTargets {
+		t.Errorf("%d targets", len(got))
+	}
 }
 
 func TestBadSystemsFile(t *testing.T) {
