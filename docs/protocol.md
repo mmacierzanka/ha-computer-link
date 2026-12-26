@@ -474,7 +474,7 @@ Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes 
 | `data.tag` | `tag`. Longer than 200 characters or empty: `null` |
 | `data.clickAction`, `data.url` | `link`: the first one that is a valid link. Otherwise `null`, e.g. for `noAction` or `app://…` |
 | `data.actions` | `buttons`: the first three that can be shown, with `action`, `title` cleaned like that of the notification but cut to 100 characters, and `uri` as `link` |
-| `data.push.interruption-level` | `urgency`: `passive` is `low`, `time-sensitive` and `critical` are `critical`. Anything else is `normal`, also when `push` isn't a dictionary |
+| `data.push.interruption-level` | `urgency`: `passive` is `low`, `critical` is `critical`. Anything else is `normal`, such as `time-sensitive`, also when `push` isn't a dictionary |
 | `message: clear_notification` | the command `clear_notification` with `data.tag`. Nothing is sent without a valid `tag` |
 | `message` with another command of the companion app: `command_…`, `kiosk_…`, `TTS`, `request_location_update`, `request_location_updates`, `remove_channel`, `delete_alert`, `clear_badge`, `update_complications`, `update_widgets`, `show_camera`, `hide_camera` | nothing |
 
