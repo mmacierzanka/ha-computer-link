@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontDatabase>
 #include <QMessageBox>
 #include <QNetworkReply>
 #include <QPainter>
@@ -568,6 +569,10 @@ private Q_SLOTS:
         QFETCH(const qreal, scale);
         const auto reset = qScopeGuard([usual = QApplication::style()->name()] { QApplication::setStyle(usual); });
         QVERIFY(QApplication::setStyle(u"windowsvista"_s));
+        // The offscreen platform has no fonts on Windows.
+        const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot") + u"/Fonts/segoeui.ttf"_s);
+        QVERIFY(font >= 0);
+        const auto removeFont = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
         const Fixture app;
         auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
         bar->setFont(QFont(u"Segoe UI"_s, 9));
