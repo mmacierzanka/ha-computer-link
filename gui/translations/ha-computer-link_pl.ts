@@ -221,8 +221,8 @@
         <translation>Zapisano.</translation>
     </message>
     <message>
-        <source>S&amp;ystems</source>
-        <translation>&amp;Systemy</translation>
+        <source>Other s&amp;ystems</source>
+        <translation>Inne &amp;systemy</translation>
     </message>
     <message>
         <source>A&amp;bout</source>
@@ -675,8 +675,8 @@
         <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistancie: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
     </message>
     <message>
-        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Systems tab.</source>
-        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Systemy.</translation>
+        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Other systems tab.</source>
+        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Inne systemy.</translation>
     </message>
     <message>
         <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>

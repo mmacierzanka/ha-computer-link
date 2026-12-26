@@ -447,7 +447,7 @@ private Q_SLOTS:
         app.window.present();
         const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
         QTRY_COMPARE(lists().size(), 2);
-        openTab(&app.window, u"Systems"_s);
+        openTab(&app.window, u"Other systems"_s);
         QVERIFY(shows(&app.window, u"Restart into R&D <b>x</b>"_s));
         QCOMPARE(lists()[1]->accessibleName(), u"Restart into R&D <b>x</b>"_s);
         QVERIFY(!shows(&app.window, u"The button and the name"_s));
@@ -502,7 +502,7 @@ private Q_SLOTS:
             QStringList names;
             if (!QTest::qWaitFor([&app] { return !app.window.findChildren<QComboBox *>().isEmpty(); }))
                 return names;
-            openTab(&app.window, u"Systems"_s);
+            openTab(&app.window, u"Other systems"_s);
             const auto lists = app.window.findChildren<QComboBox *>();
             for (const QComboBox *list : lists) {
                 if (shows(&app.window, list->accessibleName()))
@@ -557,7 +557,7 @@ private Q_SLOTS:
         journal.clear();
         apply->click();
         QTRY_VERIFY(shows(&app.window, u"Choose again"_s));
-        QCOMPARE(currentTab(&app.window), u"Systems"_s);
+        QCOMPARE(currentTab(&app.window), u"Other systems"_s);
         QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
 
         change(systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)}, QJsonArray()));
@@ -596,7 +596,7 @@ private Q_SLOTS:
         app.window.present();
         const auto *tabs = app.window.findChild<QTabWidget *>();
         QTRY_VERIFY(tabs->isTabVisible(2));
-        openTab(&app.window, u"Systems"_s);
+        openTab(&app.window, u"Other systems"_s);
         QVERIFY(shows(&app.window, text));
         QVERIFY(app.window.findChildren<QComboBox *>().isEmpty());
         QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
@@ -641,7 +641,7 @@ private Q_SLOTS:
         const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
         QTRY_COMPARE(lists().size(), 14);
         const int height = app.window.height();
-        openTab(&app.window, u"Systems"_s);
+        openTab(&app.window, u"Other systems"_s);
         QTest::qWait(100);
         QCOMPARE(app.window.height(), height);
         QVERIFY2(app.window.minimumWidth() <= 600, qPrintable(QString::number(app.window.minimumWidth())));
@@ -701,7 +701,7 @@ private Q_SLOTS:
     void restartErrors_data()
     {
         QTest::addColumn<QString>("text");
-        QTest::newRow("no_boot_entry") << u"Systems tab"_s;
+        QTest::newRow("no_boot_entry") << u"Other systems tab"_s;
         QTest::newRow("boot_next_failed") << u"boot menu"_s;
         QTest::newRow("blocked") << u"Another program"_s;
         QTest::newRow("internal") << u"asleep"_s;

@@ -164,7 +164,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
                  createTab({m_systems}), createTab({createAboutSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], QString());
-    m_tabs->addTab(m_scrolls[Systems], tr("S&ystems"));
+    m_tabs->addTab(m_scrolls[Systems], tr("Other s&ystems"));
     m_tabs->addTab(m_scrolls[About], tr("A&bout"));
     m_tabs->setTabVisible(Systems, false); // until the service answers that it knows them
     updateScreenSection();
@@ -447,7 +447,8 @@ void SettingsWindow::growToFit()
         if (scroll != m_scrolls[Systems]) // many systems would fill the screen, so it scrolls instead
             contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(viewport->width()));
     }
-    setMinimumWidth(contentWidth + current->verticalScrollBar()->sizeHint().width() + width() - current->width());
+    setMinimumWidth(qMax(contentWidth + current->verticalScrollBar()->sizeHint().width() + width() - current->width(),
+                         m_tabs->tabBar()->sizeHint().width() + width() - m_tabs->width()));
     const int needed = contentHeight + height() - viewport->height();
     if (needed > m_neededHeight && height() >= m_neededHeight) {
         const int available = screen()->availableGeometry().height() - (frameGeometry().height() - height());

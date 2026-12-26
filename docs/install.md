@@ -143,7 +143,7 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localho
 
 On a computer with several operating systems, Home Assistant can restart it from one into another. It needs version 0.6.0 of the program and of the integration, a computer that starts with UEFI, and both systems paired as [one device](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
-1. Open the **Systems** tab of the window of the GUI. For each other system choose the boot entry that starts it directly, as in the boot menu of the mainboard. One may be marked as suggested, but nothing is chosen until you do it.
+1. Open the **Other systems** tab of the window of the GUI. For each other system choose the boot entry that starts it directly, as in the boot menu of the mainboard. One may be marked as suggested, but nothing is chosen until you do it.
 2. Apply it with the password of an administrator. The button **Restart into …** of the system then works in Home Assistant.
 3. To get back the same way, do this in the other system too.
 
