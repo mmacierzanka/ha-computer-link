@@ -60,8 +60,11 @@ func loadConfig(path string) (config, error) {
 	return cfg, nil
 }
 
-func (c config) save(path string) error {
-	data, err := json.MarshalIndent(c, "", "  ")
+func (c config) save(path string) error { return saveFile(path, c) }
+
+// saveFile replaces the file with v as JSON that no other user can read.
+func saveFile(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}

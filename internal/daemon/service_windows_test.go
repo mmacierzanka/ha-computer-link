@@ -113,7 +113,7 @@ func TestShutdownBegins(t *testing.T) {
 			t.Errorf("calls %#x, want %#x", calls, tc.flags)
 		}
 		for what, err := range map[string]error{
-			"the other type": c.schedule(context.Background(), shutdownStatus{c.wall.Add(time.Minute), tc.other}),
+			"the other type": c.schedule(context.Background(), shutdownStatus{At: c.wall.Add(time.Minute), Type: tc.other}),
 			"cancelling":     c.cancel(context.Background()),
 		} {
 			if err != errGoingDown {
@@ -197,7 +197,7 @@ func TestNothingBeginsAfterwards(t *testing.T) {
 	for name, act := range map[string]func(c *clockwork) error{
 		"cancelled": func(c *clockwork) error { return c.cancel(context.Background()) },
 		"replaced": func(c *clockwork) error {
-			return c.schedule(context.Background(), shutdownStatus{c.wall.Add(time.Minute), typeReboot})
+			return c.schedule(context.Background(), shutdownStatus{At: c.wall.Add(time.Minute), Type: typeReboot})
 		},
 		"stopping": func(c *clockwork) error { c.stop(); return nil },
 		"sleeping": func(c *clockwork) error {
@@ -258,7 +258,7 @@ func TestNoCountdownDuringSleep(t *testing.T) {
 	c := newClockwork(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	next := shutdownStatus{c.wall.Add(time.Minute), typePowerOff}
+	next := shutdownStatus{At: c.wall.Add(time.Minute), Type: typePowerOff}
 	c.signalSleep(ctx, true)
 	if err := c.schedule(ctx, next); err != errSuspending {
 		t.Errorf("got %v", err)
@@ -518,7 +518,7 @@ func TestFailureDropsTheCountdown(t *testing.T) {
 	case <-time.After(patience):
 		t.Fatal("still running")
 	}
-	if err := w.schedule(ctx, shutdownStatus{time.Now(), typePowerOff}); err != errStopping {
+	if err := w.schedule(ctx, shutdownStatus{At: time.Now(), Type: typePowerOff}); err != errStopping {
 		t.Errorf("a new countdown: %v", err)
 	}
 	if calls := p.shutdownCalls(); len(calls) != 0 {

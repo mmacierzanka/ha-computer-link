@@ -1,14 +1,12 @@
 package daemon
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"strings"
-	"unicode"
 )
-
-const maxOSName = 100
 
 var osReleasePaths = []string{"/etc/os-release", "/usr/lib/os-release"}
 
@@ -31,17 +29,7 @@ func parseOSName(release string) string {
 			name = unquote(value)
 		}
 	}
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, name)
-	runes := []rune(strings.TrimSpace(name))
-	if len(runes) == 0 {
-		return "Linux"
-	}
-	return string(runes[:min(len(runes), maxOSName)])
+	return cmp.Or(strings.TrimSpace(cleanName(name)), "Linux")
 }
 
 // unquote reads a value the way a shell does, see os-release(5).

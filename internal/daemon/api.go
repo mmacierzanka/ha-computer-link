@@ -41,6 +41,7 @@ func (d *daemon) routes() []route {
 		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
 		{"GET", "/v1/notifications", everyone, d.getNotifications},
 		{"POST", "/v1/notifications/action", everyone, d.postNotificationAction},
+		{"GET", "/v1/systems", everyone, d.getSystems},
 		{"GET", "/v1/settings", everyone, d.getSettings},
 		{"PATCH", "/v1/settings", administrator, d.patchSettings},
 		{"POST", "/v1/pairing", administrator, d.postPairing},
@@ -145,24 +146,44 @@ const (
 )
 
 type shutdownStatus struct {
-	At   time.Time `json:"at"`
-	Type string    `json:"type"`
+	At     time.Time `json:"at"`
+	Type   string    `json:"type"`
+	System *string   `json:"system,omitempty"` // the name of the one that a restart goes into, nil for any other countdown
+
+	agentID string // of that system, "" for any other countdown
+	// orphan is a restart that may do nothing at its end, because this process hasn't scheduled it.
+	orphan bool
+}
+
+// describe is for the log.
+func (s shutdownStatus) describe() string {
+	if s.System == nil {
+		return s.Type
+	}
+	return "restart into " + foreignText(*s.System, "")
+}
+
+// systemProblem is a problem that may be about another system of this computer.
+type systemProblem struct {
+	problem
+	System *string `json:"system,omitempty"`
 }
 
 type linkStatus struct {
-	State   string     `json:"state"`
-	Since   *time.Time `json:"since"`
-	URL     *string    `json:"url"`
-	PageURL *string    `json:"page_url"`
-	Error   *problem   `json:"error"`
+	State   string         `json:"state"`
+	Since   *time.Time     `json:"since"`
+	URL     *string        `json:"url"`
+	PageURL *string        `json:"page_url"`
+	Error   *systemProblem `json:"error"`
 }
 
 type status struct {
-	Version       string          `json:"version"`
-	Hostname      string          `json:"hostname"`
-	Shutdown      *shutdownStatus `json:"shutdown"`
-	Network       *networkInfo    `json:"network"`
-	HomeAssistant linkStatus      `json:"home_assistant"`
+	Version          string          `json:"version"`
+	Hostname         string          `json:"hostname"`
+	Shutdown         *shutdownStatus `json:"shutdown"`
+	RestartIntoError *systemProblem  `json:"restart_into_error"`
+	Network          *networkInfo    `json:"network"`
+	HomeAssistant    linkStatus      `json:"home_assistant"`
 }
 
 func (d *daemon) status(ctx context.Context) (status, error) {
@@ -177,7 +198,11 @@ func (d *daemon) status(ctx context.Context) (status, error) {
 	if err != nil {
 		return status{}, err
 	}
-	return status{d.version, c.hostname, c.shutdown, c.network, link}, nil
+	s := status{Version: d.version, Hostname: c.hostname, Shutdown: c.shutdown, Network: c.network, HomeAssistant: link}
+	if f := c.restartFailure; f != nil {
+		s.RestartIntoError = &systemProblem{f.problem, f.system}
+	}
+	return s, nil
 }
 
 func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) error {
@@ -239,15 +264,21 @@ func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) err
 	}
 }
 
+// localSettings are all settings, also those that aren't in config.json.
+type localSettings struct {
+	settings
+	BootEntries choices `json:"boot_entries"`
+}
+
 func (d *daemon) getSettings(w http.ResponseWriter, _ *http.Request, _ []byte) error {
 	d.mu.Lock()
-	current := d.config.settings
+	current := localSettings{d.config.settings, d.choices}
 	d.mu.Unlock()
 	return writeJSON(w, http.StatusOK, current)
 }
 
-func (d *daemon) patchSettings(w http.ResponseWriter, _ *http.Request, body []byte) error {
-	saved, err := d.updateSettings(body)
+func (d *daemon) patchSettings(w http.ResponseWriter, r *http.Request, body []byte) error {
+	saved, err := d.updateSettings(r.Context(), body)
 	if err != nil {
 		return err
 	}
@@ -255,24 +286,45 @@ func (d *daemon) patchSettings(w http.ResponseWriter, _ *http.Request, body []by
 	return writeJSON(w, http.StatusOK, saved)
 }
 
-func (d *daemon) updateSettings(body []byte) (settings, error) {
+func (d *daemon) updateSettings(ctx context.Context, body []byte) (localSettings, error) {
+	var request localSettings
+	if decodeStrict(body, &request) == nil && request.BootEntries != nil {
+		// checkChoices needs the present entries, but reading them must not hold d.mu.
+		if _, err := d.refreshBootEntries(ctx, 0); err != nil {
+			return localSettings{}, err
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	next := d.config
-	// Decoding over a copy keeps the omitted fields.
-	if err := decodeStrict(body, &next.settings); err != nil {
-		return settings{}, fail(http.StatusBadRequest, "invalid_request", err.Error())
+	// Decoding over a copy keeps the omitted fields, but would add to a map.
+	next := localSettings{settings: d.config.settings}
+	if err := decodeStrict(body, &next); err != nil {
+		return localSettings{}, fail(http.StatusBadRequest, "invalid_request", err.Error())
 	}
 	if !validDelay(next.ShutdownDelaySeconds) {
-		return settings{}, fail(http.StatusUnprocessableEntity, "invalid_delay",
+		return localSettings{}, fail(http.StatusUnprocessableEntity, "invalid_delay",
 			fmt.Sprintf("shutdown_delay_seconds must be between %d and %d", minDelay, maxDelay))
 	}
-	if err := next.save(d.configPath); err != nil {
-		return settings{}, err
+	if next.BootEntries == nil {
+		next.BootEntries = d.choices
+	} else {
+		if err := d.checkChoices(next.BootEntries); err != nil {
+			return localSettings{}, err
+		}
+		if err := saveFile(d.systemsPath, systemsFile{next.BootEntries}); err != nil {
+			return localSettings{}, err
+		}
+		d.choices = next.BootEntries
+		d.announce()
 	}
-	d.config = next
+	config := d.config
+	config.settings = next.settings
+	if err := config.save(d.configPath); err != nil {
+		return localSettings{}, err
+	}
+	d.config = config
 	d.announce()
-	return next.settings, nil
+	return next, nil
 }
 
 func (d *daemon) postPairing(w http.ResponseWriter, r *http.Request, body []byte) error {

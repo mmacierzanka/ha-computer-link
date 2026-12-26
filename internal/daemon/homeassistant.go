@@ -86,7 +86,9 @@ func parseAddress(text string) (string, bool) {
 
 // foreignText makes text from the other side safe to log and to show, and keeps the secret out of it.
 func foreignText(text, secret string) string {
-	text = strings.ReplaceAll(text, secret, "[secret]")
+	if secret != "" {
+		text = strings.ReplaceAll(text, secret, "[secret]")
+	}
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
 			return r
