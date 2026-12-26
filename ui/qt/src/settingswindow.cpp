@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
@@ -138,6 +139,19 @@ private:
         setIcon(QIcon(isLight ? u":/icons/GitHub_Invertocat_White.svg"_s : u":/icons/GitHub_Invertocat_Black.svg"_s));
     }
 };
+
+// The style of Windows 10 moves the labels of the other tabs down by this much, but adds no height for it, so it cuts
+// off the bottom of the letters.
+class UnshiftedTabStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        return metric == PM_TabBarTabShiftVertical ? 0 : QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
 }
 
 SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWidget *parent)
@@ -161,6 +175,11 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(m_systems, &SystemsTab::edited, this, &SettingsWindow::updateButtons);
 
     m_tabs = new QTabWidget;
+    if (const QString name = style()->name(); name == u"windowsvista") {
+        auto *tabStyle = new UnshiftedTabStyle(name);
+        tabStyle->setParent(m_tabs);
+        m_tabs->tabBar()->setStyle(tabStyle);
+    }
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()}),
                  createTab({m_systems}), createTab({createAboutSection()})};
