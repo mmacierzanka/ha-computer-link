@@ -381,4 +381,4 @@ $pipe.Write($request, 0, $request.Length)
 
 ### `DELETE /v1/pairing`
 
-Deletes the address and the key and turns off `allow_unlock`, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown or restart stays.
+Deletes the address and the key and turns off `allow_unlock`, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired, but then nothing changes. A pending shutdown or restart stays.
