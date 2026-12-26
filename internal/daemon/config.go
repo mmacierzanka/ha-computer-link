@@ -107,7 +107,7 @@ func readExtraSettings(path string, shutdownDelay int) (s extraSettings, exists 
 	if err := dec.Decode(&raw); err != nil {
 		return s, false, fmt.Errorf("%s is corrupt: %w", path, err)
 	}
-	if dec.More() || raw == nil {
+	if _, err := dec.Token(); err != io.EOF || raw == nil {
 		return s, false, fmt.Errorf("%s is corrupt: expected a single JSON object", path)
 	}
 	if v, ok := raw["restart_delay_seconds"]; ok {

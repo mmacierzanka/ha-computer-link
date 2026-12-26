@@ -421,7 +421,7 @@ func TestExtraSettingsUpgradeAndDowngrade(t *testing.T) {
 
 	// Corrupt settings.json falls back to defaults without preventing startup.
 	for _, content := range []string{
-		``, `{`, `null`, `[]`, `{} {}`,
+		``, `{`, `null`, `[]`, `{} {}`, `{}]`,
 		`{"restart_delay_seconds": 4}`,
 		`{"restart_delay_seconds": null}`,
 		`{"restart_into_delay_seconds": 601}`,
