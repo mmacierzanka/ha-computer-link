@@ -5,11 +5,11 @@ Connects your computer to Home Assistant.
 > **Status:** early development. There are packages for Arch Linux, Debian 13, Ubuntu 26.04 and 26.10, and an installer for Windows. See the installation on [Linux](docs/install.md) or [Windows](docs/install-windows.md).
 
 - **Turn on** with Wake-on-LAN.
-- **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.
+- **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel. A shutdown, a restart and a restart into another system each have their own.
 - **Lock the screen** and see whether it is locked. On Linux this needs KDE Plasma, GNOME or another desktop that tells systemd about it.
 - **Unlock the screen** (Linux only), only if you [allow it on the computer](docs/install.md#unlocking-the-screen). Off by default.
-- **Restart into another system** of a dual boot from Home Assistant, set up on [Linux](docs/install.md#restarting-into-another-system) or [Windows](docs/install-windows.md#restarting-into-another-system).
-- **Notifications from Home Assistant** on the desktop, with a priority, with links and with buttons that automations can react to.
+- **Restart into another system** of a dual boot from Home Assistant or the menu of the tray icon, set up on [Linux](docs/install.md#restarting-into-another-system) or [Windows](docs/install-windows.md#restarting-into-another-system).
+- **Notifications from Home Assistant** on the desktop, with a priority, with links and with buttons that automations can react to. You can turn them off on the computer.
 - **State in Home Assistant:** what the computer is doing, also whether it is asleep, and the name of its operating system.
 - **Countdown on the desktop:** a notification with a Cancel button, a tray icon that shows the countdown, and a settings window.
 - **Easy to pair:** Home Assistant shows a code, you type it on the PC. The PC connects to Home Assistant by itself, so it needs no open port, firewall rule, certificate or MQTT.
