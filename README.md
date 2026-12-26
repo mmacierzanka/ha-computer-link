@@ -2,7 +2,7 @@
 
 Connects your computer to Home Assistant.
 
-> **Status:** early development. See the installation on [Linux](docs/install.md) or [Windows](docs/install-windows.md).
+> **Status:** early development. There are packages for Arch Linux, Debian 13 and Ubuntu 26.04, and an installer for Windows. See the installation on [Linux](docs/install.md) or [Windows](docs/install-windows.md).
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.

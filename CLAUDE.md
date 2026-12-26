@@ -53,6 +53,8 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | `ui/qt/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
 | `packaging/systemd`, `packaging/polkit` | units, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
+| `packaging/debian` | the `debian` directory of the packages for Debian 13 and Ubuntu 26.04, without a changelog, which `make deb` writes with the version from the Makefile. Its `copyright` also has the licenses of the Go modules and is part of the Arch package | `make clean deb`, into `build/deb`, from the last commit |
+| `packaging/test-packages.sh` | installs, updates and removes the Linux packages. It runs only in CI, in a container with systemd | – |
 | `packaging/windows` | Inno Setup script of the installer and its test, which runs only in CI | `ISCC /DAppVersion=$VERSION packaging\windows\ha-computer-link.iss`. It packs `build/ha-computer-link`, which the Windows job in `gui.yml` makes from both programs, Qt and the licenses |
 | `docs/` | API and user documentation | – |
 
@@ -75,11 +77,11 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ## Conventions
 
 - The program and the integration always have the same version number, raised in both repositories together.
-- The maintainer publishes a release by hand, with the tag `v<VERSION in the Makefile>`. `gui.yml` then builds and tests the Windows installer from that tag and attaches it a few minutes later, so check that the file is there. If the run failed for a temporary reason, re-run all its jobs, not only the failed ones, because the built files are kept for only 5 days.
+- The maintainer publishes a release by hand, with the tag `v<VERSION in the Makefile>`. `gui.yml` then builds and tests the Windows installer from that tag and attaches it a few minutes later. `packaging.yml` does the same with the packages for Arch Linux and Debian. So check that all five files are there. If the run failed for a temporary reason, re-run all its jobs, not only the failed ones, because the built files are kept for only 5 days.
 - Everything in the repository except the translations is in English. User-visible GUI strings go through `tr()`.
 - The program is also in Polish, chosen by the language of the system. A new or changed text needs its Polish one in the same commit, otherwise the test `translations` fails, which runs on Linux and covers the sources of both systems:
   - GUI: `ui/qt/translations/ha-computer-link_pl.ts`. `cmake --build build/gui --target update_translations` adds the new texts from the sources of both systems and marks them as `unfinished`. Fill them in and remove the mark.
   - Not covered by the test: `[pl]` in `ui/qt/data`, `xml:lang="pl"` in `packaging/polkit` and `pl.` in the installer script.
   - Use the terms of `translations/pl.json` in the integration, and the labels of Home Assistant itself where a text names them.
-- Prefer the standard library. A new dependency needs a reason in the PR description.
+- Prefer the standard library. A new dependency needs a reason in the PR description, and a Go module also its license in `packaging/debian/copyright`.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
