@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -66,10 +67,12 @@ bool PairingDialog::event(QEvent *event)
 {
     const bool result = QDialog::event(event);
     // Qt doesn't follow the height of wrapped text in a window.
+    const bool isNewWidth =
+        event->type() == QEvent::Resize && static_cast<QResizeEvent *>(event)->oldSize().width() != width();
+    if (event->type() == QEvent::Show || event->type() == QEvent::LayoutRequest || isNewWidth)
+        setMinimumHeight(layout()->totalHeightForWidth(width()));
     if (event->type() == QEvent::Show)
-        resize(width(), layout()->totalHeightForWidth(width()));
-    else if (event->type() == QEvent::LayoutRequest)
-        resize(width(), qMax(height(), layout()->totalHeightForWidth(width())));
+        resize(width(), minimumHeight());
     return result;
 }
 
