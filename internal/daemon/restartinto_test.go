@@ -101,7 +101,7 @@ func TestRestartWithoutCertainEndIsScheduledAgain(t *testing.T) {
 	f := newFixture(t)
 	at := time.Now().Add(5 * time.Second)
 	f.system.at, f.system.kind, f.system.into = at, typeReboot, shutdownStatus{orphan: true}
-	if err := f.scheduleShutdown(context.Background(), shutdownStatus{Type: typeReboot}, func() error { return nil }); err != nil {
+	if err := f.scheduleShutdown(context.Background(), shutdownStatus{Type: typeReboot}, "Home Assistant", func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if f.system.into.orphan || !f.system.at.Equal(at) {
@@ -202,5 +202,155 @@ func TestRestartFailureIsReported(t *testing.T) {
 	c.send(`{"type": "command", "id": 1, "action": "shutdown"}`)
 	if s := c.receive("status"); s["restart_into_error"] != nil {
 		t.Errorf("after another countdown: %v", s)
+	}
+}
+
+func TestLocalRestartInto(t *testing.T) {
+	f, c, v := chosenFixture(t)
+	if code, body := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 15, "restart_delay_seconds": 25, "restart_into_delay_seconds": 45}`); code != 200 {
+		t.Fatalf("settings: %d %v", code, body)
+	}
+	// Invalid requests.
+	for _, body := range []string{``, `{`, `{}`, `{"agent_id": null}`, `{"agent_id": ""}`, `{"agent_id": 123}`, `{"agent_id": "` + windowsID + `", "extra": 1}`} {
+		if code, resp := f.local("POST", "/v1/restart-into", body); code != 400 || errorCode(resp) != "invalid_request" {
+			t.Errorf("bad body %q: %d %v", body, code, resp)
+		}
+	}
+
+	// Authorization checks (for non-root).
+	if ownUser() != superuser {
+		askedBefore, askedRestartBefore := f.system.asked, f.system.askedRestart
+		f.system.allowRestart = false
+		if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 403 || errorCode(resp) != "forbidden" {
+			t.Errorf("refused: %d %v", code, resp)
+		}
+		if f.system.asked != askedBefore || f.system.askedRestart != askedRestartBefore+1 || !f.system.pending().IsZero() {
+			t.Errorf("refused side effects: asked=%d->%d askedRestart=%d->%d pending=%v", askedBefore, f.system.asked, askedRestartBefore, f.system.askedRestart, f.system.pending())
+		}
+		f.system.authorizeRestartErr = errors.New("auth failed")
+		if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 500 || errorCode(resp) != "internal" {
+			t.Errorf("auth error: %d %v", code, resp)
+		}
+		f.system.authorizeRestartErr = nil
+		f.system.allowRestart = true
+	}
+
+	// Unknown / unchosen / missing boot entry / no UEFI.
+	for name, id := range map[string]string{"nothing chosen": linuxID, "unknown": unknownID, "this one": f.agentID} {
+		if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, id)); code != 422 || errorCode(resp) != "no_boot_entry" {
+			t.Errorf("%s: %d %v", name, code, resp)
+		}
+	}
+
+	// Blocked on Linux -> 409 blocked.
+	f.system.set(func() { f.system.blocked = true })
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 409 || errorCode(resp) != "blocked" {
+		t.Errorf("blocked: %d %v", code, resp)
+	}
+	f.system.set(func() { f.system.blocked = false })
+
+	// Set a previous restart_into_error so we verify scheduling clears it.
+	winName := "Windows"
+	f.restartFailed(shutdownStatus{Type: typeReboot, System: &winName, agentID: windowsID}, errors.New("earlier failure"))
+	c.receive("status")
+
+	// Happy path while connected: uses restart_into_delay_seconds, clears restart_into_error, reports to HA.
+	before := time.Now()
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 204 {
+		t.Fatalf("local restart-into: %d %v", code, resp)
+	}
+	at := f.system.pending()
+	if delay := at.Sub(before); delay < 44*time.Second || delay > 47*time.Second {
+		t.Errorf("delay %s, want ~45s", delay)
+	}
+	if s := c.receive("status"); s["shutdown"] == nil || s["restart_into_error"] != nil {
+		t.Errorf("HA status: %v", s)
+	}
+	if got := f.shutdownSystem(); got != "Windows" {
+		t.Errorf("local shutdown.system = %v, want Windows", got)
+	}
+
+	// Repeating for the same system never extends an earlier countdown.
+	earlier := time.Now().Add(5 * time.Second).Truncate(time.Second)
+	f.system.set(func() { f.system.at = earlier })
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 204 {
+		t.Fatalf("repeat: %d %v", code, resp)
+	}
+	if !f.system.pending().Equal(earlier) {
+		t.Errorf("repeat extended countdown from %s to %s", earlier, f.system.pending())
+	}
+
+	// Replaces a countdown for another system.
+	if code, resp := f.local("PATCH", "/v1/settings", fmt.Sprintf(`{"boot_entries": {%q: %q, %q: %q}}`, windowsID, entryID(t, 1), linuxID, entryID(t, 0))); code != 200 {
+		t.Fatalf("choose linux: %d %v", code, resp)
+	}
+	c.receive("status")
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, linuxID)); code != 204 {
+		t.Fatalf("replace with linux: %d %v", code, resp)
+	}
+	if !f.system.pending().After(earlier) || f.shutdownSystem() != "Linux" {
+		t.Errorf("replace: pending=%s system=%v", f.system.pending(), f.shutdownSystem())
+	}
+	if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 {
+		t.Fatalf("cancel: %d", code)
+	}
+
+	// Chosen boot entry disappears -> 422 no_boot_entry.
+	v.write("Boot0001", nil)
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 422 || errorCode(resp) != "no_boot_entry" {
+		t.Errorf("entry gone: %d %v", code, resp)
+	}
+	v.write("Boot0001", newMadeUpVariables()["Boot0001"])
+
+	// Own user bypasses authorizeRestart.
+	f.ownUser = ownUser()
+	f.system.allowRestart = false
+	beforeAsk := f.system.askedRestart
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 204 || f.system.askedRestart != beforeAsk {
+		t.Errorf("own user: %d %v, askedRestart %d -> %d", code, resp, beforeAsk, f.system.askedRestart)
+	}
+	if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 {
+		t.Fatalf("cancel: %d", code)
+	}
+
+	// Works while Home Assistant is disconnected, using cached systems from earlier hello.
+	f.hold(true)
+	c.ws.Close(1001, "")
+	deadline := time.Now().Add(patience)
+	for {
+		_, st := f.local("GET", "/v1/status", "")
+		haState := st["home_assistant"].(map[string]any)["state"]
+		if haState == "connecting" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still connected: %v", st)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 204 {
+		t.Fatalf("disconnected HA: %d %v", code, resp)
+	}
+	if got := f.shutdownSystem(); got != "Windows" {
+		t.Errorf("disconnected shutdown.system = %v, want Windows", got)
+	}
+	f.local("DELETE", "/v1/shutdown", "")
+	f.hold(false)
+
+	// Unpairing forgets systems -> 422 no_boot_entry.
+	if code, _ := f.local("DELETE", "/v1/pairing", ""); code != 204 {
+		t.Fatalf("unpair: %d", code)
+	}
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 422 || errorCode(resp) != "no_boot_entry" {
+		t.Errorf("after unpair: %d %v", code, resp)
+	}
+
+	// Without UEFI variables -> 422 no_boot_entry.
+	f.mu.Lock()
+	f.daemon.systems = []otherSystem{{windowsID, "Windows", ""}}
+	f.mu.Unlock()
+	f.variables = nil
+	if code, resp := f.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 422 || errorCode(resp) != "no_boot_entry" {
+		t.Errorf("no UEFI: %d %v", code, resp)
 	}
 }

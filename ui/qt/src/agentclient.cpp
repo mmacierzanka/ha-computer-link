@@ -146,9 +146,11 @@ QDateTime AgentClient::shutdownAt() const
 }
 
 void AgentClient::send(const QByteArray &verb, const QString &path, const QByteArray &body,
-                       std::chrono::milliseconds timeout, const Callback &done)
+                       std::chrono::milliseconds timeout, const Callback &done, bool admin)
 {
     QNetworkRequest request = makeRequest(path, timeout);
+    if (admin)
+        request.setAttribute(AdminRequestAttribute, true);
     if (!body.isEmpty())
         request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_s);
     QNetworkReply *reply = m_network->sendCustomRequest(request, verb, body);
@@ -171,23 +173,36 @@ void AgentClient::loadSettings(const Callback &done, std::chrono::milliseconds t
 
 void AgentClient::changeSettings(const QJsonObject &changes, const Callback &done)
 {
-    send("PATCH", u"/v1/settings"_s, QJsonDocument(changes).toJson(QJsonDocument::Compact), AdministratorTimeout, done);
+    send("PATCH", u"/v1/settings"_s, QJsonDocument(changes).toJson(QJsonDocument::Compact), AdministratorTimeout,
+         [this, done](const Reply &reply) {
+             if (reply.ok())
+                 Q_EMIT settingsChanged(reply.body);
+             done(reply);
+         },
+         true);
 }
 
 void AgentClient::pair(const QString &url, const QString &code, const Callback &done)
 {
     const QJsonObject body{{u"url"_s, url}, {u"code"_s, code}};
-    send("POST", u"/v1/pairing"_s, QJsonDocument(body).toJson(QJsonDocument::Compact), AdministratorTimeout, done);
+    send("POST", u"/v1/pairing"_s, QJsonDocument(body).toJson(QJsonDocument::Compact), AdministratorTimeout, done,
+         true);
 }
 
 void AgentClient::unpair(const Callback &done)
 {
-    send("DELETE", u"/v1/pairing"_s, {}, AdministratorTimeout, done);
+    send("DELETE", u"/v1/pairing"_s, {}, AdministratorTimeout, done, true);
 }
 
 void AgentClient::cancelShutdown(const Callback &done)
 {
     send("DELETE", u"/v1/shutdown"_s, {}, RequestTimeout, done);
+}
+
+void AgentClient::restartInto(const QString &agentId, const Callback &done)
+{
+    const QJsonObject body{{u"agent_id"_s, agentId}};
+    send("POST", u"/v1/restart-into"_s, QJsonDocument(body).toJson(QJsonDocument::Compact), RequestTimeout, done);
 }
 
 void AgentClient::answerNotification(const QString &id, const QString &action, const Callback &done)

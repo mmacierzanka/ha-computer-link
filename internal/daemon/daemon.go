@@ -439,7 +439,7 @@ func (d *daemon) setAsleep(asleep bool) {
 
 // scheduleShutdown sets the time of next and calls check right before scheduling. An earlier pending
 // one of the same type and into the same system stays.
-func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, check func() error) error {
+func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, by string, check func() error) error {
 	if err := d.scheduling.acquire(ctx); err != nil {
 		return err
 	}
@@ -472,7 +472,7 @@ func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, chec
 	if err := d.system.schedule(ctx, next); err != nil {
 		return err
 	}
-	log.Printf("%s scheduled for %s by Home Assistant", next.describe(), next.At.Format(time.RFC3339))
+	log.Printf("%s scheduled for %s by %s", next.describe(), next.At.Format(time.RFC3339), by)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restartFailure = nil

@@ -206,7 +206,7 @@ func TestDryRun(t *testing.T) {
 		}
 	}}}
 	f := &fixture{t: t}
-	if code, body := f.do(client, "http://localhost/v1/status", "GET", ""); code != 200 || body["version"] != "test" || body["shutdown"] != nil {
+	if code, body := f.do(client, "http://localhost/v1/status", "GET", ""); code != 200 || body["version"] != "test" || body["os"] != "Windows" || body["shutdown"] != nil {
 		t.Errorf("%d %v", code, body)
 	} else {
 		network, _ := body["network"].(map[string]any)
@@ -223,5 +223,81 @@ func TestDryRun(t *testing.T) {
 		}
 	case <-time.After(patience):
 		t.Fatal("still running")
+	}
+}
+
+func TestAuthorizeRestartWindows(t *testing.T) {
+	for name, tc := range map[string]struct {
+		info     callerRestartInfo
+		infoErr  error
+		console  uint32
+		sessions []windowsSession
+		sessErr  error
+		wantOK   bool
+		wantErr  bool
+	}{
+		"elevated admin even with other sessions and no console": {
+			info:     callerRestartInfo{elevated: true, sessionID: 2},
+			console:  noConsoleSession,
+			sessions: []windowsSession{{id: 1, loggedIn: true}, {id: 2, loggedIn: true}},
+			wantOK:   true,
+		},
+		"console user with shutdown privilege and single session": {
+			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			console:  1,
+			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}, {id: 0, loggedIn: false}},
+			wantOK:   true,
+		},
+		"missing shutdown privilege": {
+			info:     callerRestartInfo{shutdown: false, sessionID: 1},
+			console:  1,
+			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}},
+			wantOK:   false,
+		},
+		"session 0 service": {
+			info:     callerRestartInfo{shutdown: true, sessionID: 0},
+			console:  1,
+			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}},
+			wantOK:   false,
+		},
+		"rdp or background session": {
+			info:     callerRestartInfo{shutdown: true, sessionID: 2},
+			console:  1,
+			sessions: []windowsSession{{id: 2, loggedIn: true}},
+			wantOK:   false,
+		},
+		"no active console session": {
+			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			console:  noConsoleSession,
+			sessions: []windowsSession{{id: 1, loggedIn: true}},
+			wantOK:   false,
+		},
+		"another user logged in": {
+			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			console:  1,
+			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}, {id: 2, loggedIn: true}},
+			wantOK:   false,
+		},
+		"token error": {
+			infoErr: errors.New("token failed"),
+			wantErr: true,
+		},
+		"sessions error": {
+			info:    callerRestartInfo{shutdown: true, sessionID: 1},
+			console: 1,
+			sessErr: errors.New("wts failed"),
+			wantErr: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWindowsSystem()
+			w.callerRestart = func(net.Conn) (callerRestartInfo, error) { return tc.info, tc.infoErr }
+			w.consoleSession = func() uint32 { return tc.console }
+			w.calls = &windowsCalls{sessions: func() ([]windowsSession, error) { return tc.sessions, tc.sessErr }}
+			ok, err := w.authorizeRestart(context.Background(), nil)
+			if (err != nil) != tc.wantErr || ok != tc.wantOK {
+				t.Errorf("got (%t, %v), want (%t, err=%t)", ok, err, tc.wantOK, tc.wantErr)
+			}
+		})
 	}
 }

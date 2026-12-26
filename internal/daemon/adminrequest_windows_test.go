@@ -91,6 +91,7 @@ func TestAdminRequest(t *testing.T) {
 		{`{"method":"PATCH","path":"/v1/settings","body":{"shutdown_delay_seconds":1}}`, `{"status":422,"body":{"error":{"code":"invalid_delay","message":"shutdown_delay_seconds must be between 5 and 600"}}}` + "\n"},
 		{`{"method":"DELETE","path":"/v1/pairing","body":null}`, `{"status":204,"body":null}` + "\n"},
 		{`{"method":"DELETE","path":"/v1/shutdown","body":null}`, ""},
+		{`{"method":"POST","path":"/v1/restart-into","body":{"agent_id":"` + windowsID + `"}}`, ""},
 		{`{"method":"GET","path":"/v1/settings","body":null}`, ""},
 		{`{"method":"POST","path":"/v1/pairing/../shutdown","body":null}`, ""},
 		{`{"method":"POST","path":"http://ha.example.com/v1/pairing","body":null}`, ""},

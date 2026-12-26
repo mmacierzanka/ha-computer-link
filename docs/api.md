@@ -14,6 +14,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `GET /v1/status` | everyone |
 | `GET /v1/events` | everyone |
 | `DELETE /v1/shutdown` | everyone |
+| `POST /v1/restart-into` | caller who can restart this computer |
 | `GET /v1/notifications` | everyone, but each user gets only their own |
 | `POST /v1/notifications/action` | a user who got the notification |
 | `GET /v1/systems` | everyone |
@@ -28,11 +29,20 @@ The service identifies the calling process and its user by the peer credentials 
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
+**caller who can restart this computer**: root and the service's own uid are allowed without polkit. For other callers the service checks polkit non-interactively (never showing a password prompt), following logind's reboot policy:
+
+- `io.github.mmacierzanka.ha-computer-link.restart-into` when no other user has a logged-in `user` session in logind (`allow_active` is `yes`, `allow_inactive` and `allow_any` are `no`).
+- `io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions` when another user has a `user` session in logind (`no` by default; an administrator can allow it with a polkit rule).
+
+So a local active desktop user on a single-user computer succeeds without a password, while a remote (SSH), inactive, unprivileged or multi-user caller gets `403 forbidden` unless polkit rules allow it. The service uses its own polkit actions (owned by `ha-computer-link`) rather than `org.freedesktop.login1.reboot`, because polkit lets only root or the action's owner call `CheckAuthorization` for another user's process.
+
 ### Windows
 
 The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
 
 **administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then repeats the request through the [elevated helper](#elevated-helper-on-windows).
+
+**caller who can restart this computer**: LocalSystem, the service's own user, an elevated administrator, or a non-elevated caller whose token holds `SeShutdownPrivilege` (enabled or disabled) in the active console session (`WTSGetActiveConsoleSessionId`) while no other session on the computer has a logged-in user. Anyone else — such as a remote desktop user, a background or Session 0 service, a restricted/AppContainer process, a user without the "Shut down the system" right, or a non-elevated user while another user is logged in — gets `403 forbidden` at once, without a UAC prompt. A GUI does not repeat `POST /v1/restart-into` through the elevated helper.
 
 The service:
 
@@ -123,8 +133,9 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 
 ```json
 {
-  "version": "0.6.0",
+  "version": "0.6.1",
   "hostname": "my-pc",
+  "os": "Debian GNU/Linux",
   "shutdown": { "at": "2026-12-22T20:15:30Z", "type": "reboot", "system": "Windows" },
   "restart_into_error": null,
   "network": {
@@ -143,10 +154,11 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 }
 ```
 
-- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported. On Windows it covers [only those from Home Assistant](protocol.md#windows).
+- `os`: the name of this operating system, as in [`status`](protocol.md#status-from-the-agent) for Home Assistant (e.g. `Debian GNU/Linux` or `Windows`). Missing from a service older than 0.6.1.
+- `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the service (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported. On Windows it covers [only those scheduled through the service](protocol.md#windows).
   - `type`: `poweroff` or `reboot`. A missing or unknown type means `poweroff`.
   - `system`: the name of the system that the restart [goes into](protocol.md#restarting-into-another-system), so that a GUI can say e.g. "Restarting into Windows". Missing for any other shutdown or restart.
-- `restart_into_error`: why the last countdown to a restart into another system ended without that restart, e.g. `{ "system": "Windows", "code": "boot_next_failed", "message": "…" }`, otherwise `null`. `code` is one of the [command results](protocol.md#command-results). It stays until Home Assistant schedules another shutdown or restart, or the service is restarted. A program that shows notifications shows one when this field changes from `null`, not for an error that it finds when it connects. A settings window shows it as long as it is there.
+- `restart_into_error`: why the last countdown to a restart into another system ended without that restart, e.g. `{ "system": "Windows", "code": "boot_next_failed", "message": "…" }`, otherwise `null`. `code` is one of the [command results](protocol.md#command-results). It stays until another shutdown or restart is scheduled, or the service is restarted. A program that shows notifications shows one when this field changes from `null`, not for an error that it finds when it connects. A settings window shows it as long as it is there.
 - `network`: the interface that the connection to Home Assistant uses, or without a connection the one with the default route. An interface without a 6-byte hardware address, such as a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
   - `interface`: on Windows the name of the connection, e.g. `Ethernet`.
   - `type`: `ethernet`, `wifi` or `other`. A virtual interface is `other`.
@@ -183,7 +195,23 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
 
-There is no endpoint that schedules a power-off or a restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service.
+There is no endpoint that schedules a general power-off or restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service. Only restarting into another system that already has an administrator-chosen boot entry is available locally.
+
+### `POST /v1/restart-into`
+
+Schedules a restart into another system of this computer, using the same countdown (`restart_into_delay_seconds`), `BootNext` handling and cancellation as Home Assistant's [`restart_into`](protocol.md#command-from-home-assistant).
+
+```json
+{ "agent_id": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" }
+```
+
+`204` when the countdown is scheduled (or an earlier countdown into the same system stays). Works also while Home Assistant is disconnected, as long as the service already knows the system from an earlier `hello` since its start and an existing boot entry is chosen for it. Replaces any other pending countdown, clears `restart_into_error`, updates `/v1/events`, and reports the new status to Home Assistant if connected. With `--dry-run`, counts down without touching UEFI variables or restarting the computer.
+
+- `400 invalid_request`: malformed JSON, unknown field, or missing, empty or wrong-type `agent_id`.
+- `403 forbidden`: the caller is not authorized to restart this computer.
+- `409 blocked`: another program is blocking restart (Linux only).
+- `422 no_boot_entry`: the system is unknown, has no chosen boot entry, the chosen entry no longer exists, or UEFI variables can't be read.
+- `500 internal`: anything else, e.g. logind is unavailable or the computer is already shutting down.
 
 ### `GET /v1/notifications`
 

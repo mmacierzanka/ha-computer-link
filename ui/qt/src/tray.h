@@ -3,6 +3,8 @@
 #include "desktopnotification.h"
 
 #include <QDateTime>
+#include <QJsonObject>
+#include <QList>
 #include <QMenu>
 #include <QPointer>
 #include <QTimer>
@@ -38,16 +40,28 @@ private:
     // Tells about a restart into another system that has just failed.
     void updateRestartError();
     void updateNotice(const QString &text);
+    void refreshSwitchMenu();
+    void refreshSystems();
+    void updateSwitchMenu();
+    void restartInto(const QString &agentId, const QString &name);
     void cancelShutdown();
     // Asks first, unless the service is off as well.
     void quit();
     void updateQuestion();
     void disableServiceAndQuit();
 
+    struct SwitchTarget {
+        QString agentId;
+        QString name;
+
+        bool operator==(const SwitchTarget &) const = default;
+    };
+
     AgentClient *const m_client;
     ServiceControl *const m_service;
     QMenu m_menu;
     QAction *m_cancel;
+    QMenu *m_switchMenu;
     QAction *m_openPage;
     std::unique_ptr<TrayIcon> m_icon;
     QTimer m_grace{this}; // runs while a problem may still turn out to be only a short interruption
@@ -55,6 +69,14 @@ private:
     QPointer<DesktopNotification> m_cancelFailed;
     QPointer<DesktopNotification> m_restartFailed;
     bool m_restartErrorNews = false; // the service has been connected without an error, so the next one is new
+    bool m_wasConnected = false;
+    QString m_homeAssistantState;
+    QJsonObject m_systemsAnswer;
+    QJsonObject m_bootEntries;
+    int m_settingsGeneration = 0;
+    int m_systemsGeneration = 0;
+    QString m_shownOs;
+    QList<SwitchTarget> m_shownTargets;
     // Where an update would disturb, the notification gets a text without a countdown.
     const bool m_notificationCountsDown = DesktopNotification::updatesQuietly();
     QDateTime m_notifiedAt;

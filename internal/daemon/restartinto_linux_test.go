@@ -511,3 +511,26 @@ func TestCancelInLastSecondsConnectsAgain(t *testing.T) {
 	signals <- &forged
 	check("cancelled", false)
 }
+
+func TestLocalRestartIntoDryRun(t *testing.T) {
+	e := newEnding(t, true)
+	e.ownUser = ownUser()
+	e.daemon.systems = []otherSystem{{windowsID, "Windows", ""}}
+	e.extra.RestartIntoDelaySeconds = 1
+	e.start()
+
+	if code, body := e.local("POST", "/v1/restart-into", fmt.Sprintf(`{"agent_id": %q}`, windowsID)); code != 204 {
+		t.Fatalf("POST /v1/restart-into: %d %v", code, body)
+	}
+	for start := time.Now(); e.bus.target().agentID != ""; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > patience {
+			t.Fatalf("dry run still pending: %+v", e.bus.target())
+		}
+	}
+	if calls := e.logind.recorded(); !slices.Equal(calls, []string{"dry-reboot", "cancel"}) {
+		t.Errorf("logind calls: %v", calls)
+	}
+	if e.failure() != "" {
+		t.Errorf("dry run failed: %q", e.failure())
+	}
+}

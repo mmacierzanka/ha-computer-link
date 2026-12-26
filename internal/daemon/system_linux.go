@@ -24,9 +24,11 @@ const (
 	logindSession = "org.freedesktop.login1.Session"
 	logindTimeout = 5 * time.Second
 
-	polkitAuthority = "org.freedesktop.PolicyKit1.Authority"
-	polkitAction    = "io.github.mmacierzanka.ha-computer-link.configure"
-	allowUserPrompt = uint32(1)
+	polkitAuthority                 = "org.freedesktop.PolicyKit1.Authority"
+	polkitAction                    = "io.github.mmacierzanka.ha-computer-link.configure"
+	polkitRestartIntoAction         = "io.github.mmacierzanka.ha-computer-link.restart-into"
+	polkitRestartIntoMultipleAction = "io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions"
+	allowUserPrompt                 = uint32(1)
 )
 
 // Run keeps the connection to Home Assistant and serves the local API until ctx is done.
@@ -46,11 +48,13 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 type systemBus struct {
-	conn        *dbus.Conn
-	call        func(ctx context.Context, method string, flags dbus.Flags, args ...any) *dbus.Call // of the manager in logind
-	bootNext    func(id string) (undo func(), err error)                                           // never called in a dry run
-	dryRun      bool
-	polkitCalls atomic.Uint64
+	conn         *dbus.Conn
+	call         func(ctx context.Context, method string, flags dbus.Flags, args ...any) *dbus.Call // of the manager in logind
+	sessionProps func(ctx context.Context, path dbus.ObjectPath) (map[string]dbus.Variant, error)
+	polkitCheck  func(ctx context.Context, uid uint32, pidfd int, action string, flags uint32) (bool, error)
+	bootNext     func(id string) (undo func(), err error) // never called in a dry run
+	dryRun       bool
+	polkitCalls  atomic.Uint64
 
 	ending  context.Context // done when the service is stopping
 	end     context.CancelFunc
@@ -63,6 +67,8 @@ type systemBus struct {
 
 func newSystemBus(call func(context.Context, string, dbus.Flags, ...any) *dbus.Call, dryRun bool) *systemBus {
 	b := &systemBus{call: call, dryRun: dryRun, endings: newLock(), countdown: newLock()}
+	b.sessionProps = b.session
+	b.polkitCheck = b.checkPolkit
 	b.bootNext = func(id string) (func(), error) { return askHelper(bootNextSocket, id) }
 	b.ending, b.end = context.WithCancel(context.Background())
 	return b
@@ -321,23 +327,33 @@ func (b *systemBus) cancel(ctx context.Context) error {
 	return nil
 }
 
-func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
-	var sessions []struct {
-		ID   string
-		UID  uint32
-		User string
-		Seat string
-		Path dbus.ObjectPath
-	}
+type logindSessionInfo struct {
+	ID   string
+	UID  uint32
+	User string
+	Seat string
+	Path dbus.ObjectPath
+}
+
+func (b *systemBus) listSessions(ctx context.Context) ([]logindSessionInfo, error) {
+	var sessions []logindSessionInfo
 	if err := b.logind(ctx, logindManager+".ListSessions").Store(&sessions); err != nil {
 		return nil, fmt.Errorf("logind: %w", err)
+	}
+	return sessions, nil
+}
+
+func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
+	sessions, err := b.listSessions(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var screens []screen
 	for _, s := range sessions {
 		if s.Seat == "" {
 			continue
 		}
-		properties, err := b.session(ctx, s.Path)
+		properties, err := b.sessionProps(ctx, s.Path)
 		if sessionGone(err) {
 			continue
 		}
@@ -350,6 +366,31 @@ func (b *systemBus) screens(ctx context.Context) ([]screen, error) {
 		}
 	}
 	return screens, nil
+}
+
+// otherUserSessions tells whether another user has a login session in logind, matching logind's
+// own multiple-sessions check (Class == "user", excluding greeter, background, manager and closing).
+func (b *systemBus) otherUserSessions(ctx context.Context, uid uint32) (bool, error) {
+	sessions, err := b.listSessions(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range sessions {
+		if s.UID == uid {
+			continue
+		}
+		properties, err := b.sessionProps(ctx, s.Path)
+		if sessionGone(err) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("logind: %w", err)
+		}
+		if properties["Class"].Value() == "user" && properties["State"].Value() != "closing" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (b *systemBus) session(ctx context.Context, path dbus.ObjectPath) (properties map[string]dbus.Variant, err error) {
@@ -396,6 +437,27 @@ func (b *systemBus) authorize(ctx context.Context, conn net.Conn) (bool, error) 
 		return false, err
 	}
 	defer syscall.Close(pidfd)
+	return b.polkitCheck(ctx, uid, pidfd, polkitAction, allowUserPrompt)
+}
+
+func (b *systemBus) authorizeRestart(ctx context.Context, conn net.Conn) (bool, error) {
+	uid, pidfd, err := peerProcess(conn)
+	if err != nil {
+		return false, err
+	}
+	defer syscall.Close(pidfd)
+	other, err := b.otherUserSessions(ctx, uid)
+	if err != nil {
+		return false, err
+	}
+	action := polkitRestartIntoAction
+	if other {
+		action = polkitRestartIntoMultipleAction
+	}
+	return b.polkitCheck(ctx, uid, pidfd, action, 0)
+}
+
+func (b *systemBus) checkPolkit(ctx context.Context, uid uint32, pidfd int, action string, flags uint32) (bool, error) {
 	authority := b.conn.Object("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority")
 	subject := struct {
 		Kind    string
@@ -410,11 +472,13 @@ func (b *systemBus) authorize(ctx context.Context, conn net.Conn) (bool, error) 
 		Authorized, Challenge bool
 		Details               map[string]string
 	}
-	err = authority.CallWithContext(ctx, polkitAuthority+".CheckAuthorization", 0,
-		subject, polkitAction, map[string]string{}, allowUserPrompt, cancellationID).Store(&result)
+	err := authority.CallWithContext(ctx, polkitAuthority+".CheckAuthorization", 0,
+		subject, action, map[string]string{}, flags, cancellationID).Store(&result)
 	if ctx.Err() != nil {
-		// The client is gone, so take its password prompt away.
-		authority.Call(polkitAuthority+".CancelCheckAuthorization", dbus.FlagNoReplyExpected, cancellationID)
+		if flags&allowUserPrompt != 0 {
+			// The client is gone, so take its password prompt away.
+			authority.Call(polkitAuthority+".CancelCheckAuthorization", dbus.FlagNoReplyExpected, cancellationID)
+		}
 		return false, ctx.Err()
 	}
 	if err != nil {

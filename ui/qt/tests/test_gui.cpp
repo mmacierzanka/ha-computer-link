@@ -692,15 +692,160 @@ private Q_SLOTS:
         QMenu *menu = icon->contextMenu();
         Q_EMIT menu->aboutToShow();
         QStringList entries;
+        QAction *settingsAction = nullptr;
         const auto actions = menu->actions();
-        for (const QAction *action : actions)
+        for (QAction *action : actions) {
+            if (!action->isVisible())
+                continue;
             entries << action->text().remove(u'&');
+            if (action->text().remove(u'&') == u"Settings")
+                settingsAction = action;
+        }
         QCOMPARE(entries, QStringList({u"Cancel shutdown"_s, QString(), u"Open Home Assistant"_s, u"Settings"_s,
                                        u"Quit"_s}));
+        QVERIFY(settingsAction);
         icon->activate(); // the service isn't running
         QCOMPARE(settings.count(), 1);
-        actions[3]->trigger();
+        settingsAction->trigger();
         QCOMPARE(settings.count(), 2);
+    }
+
+    void traySwitchSystemSubmenu_data() { countdownFollowsTheType_data(); }
+
+    void traySwitchSystemSubmenu()
+    {
+        QFETCH(const QString, desktop);
+        qputenv("XDG_CURRENT_DESKTOP", desktop.toUtf8());
+
+        const QString winId(64, u'a');
+        const QString rdId(64, u'b');
+        const QString archId(64, u'c');
+        const auto json = [](const QJsonObject &obj) { return QJsonDocument(obj).toJson(QJsonDocument::Compact); };
+        const QJsonArray bootEntries{
+            QJsonObject{{u"id"_s, u"e0"_s}, {u"number"_s, u"0000"_s}, {u"name"_s, u"Windows Boot Manager"_s}},
+            QJsonObject{{u"id"_s, u"e1"_s}, {u"number"_s, u"0001"_s}, {u"name"_s, u"R&D"_s}},
+        };
+        const QJsonArray systems{
+            QJsonObject{{u"agent_id"_s, winId}, {u"name"_s, u"Windows"_s}, {u"suggested_boot_entry"_s, QJsonValue::Null}},
+            QJsonObject{{u"agent_id"_s, rdId}, {u"name"_s, u"R&D"_s}, {u"suggested_boot_entry"_s, QJsonValue::Null}},
+            QJsonObject{{u"agent_id"_s, archId}, {u"name"_s, u"Arch"_s}, {u"suggested_boot_entry"_s, QJsonValue::Null}},
+        };
+        const auto systemsResp = [&](const QJsonValue &sys, const QJsonValue &entries) {
+            return FakeDaemon::Response{200, json({{u"systems"_s, sys}, {u"boot_entries"_s, entries}})};
+        };
+        const auto settingsResp = [&](const QJsonObject &chosen) {
+            return FakeDaemon::Response{200, json({{u"shutdown_delay_seconds"_s, 15},
+                                                   {u"restart_delay_seconds"_s, 15},
+                                                   {u"restart_into_delay_seconds"_s, 15},
+                                                   {u"allow_notifications"_s, true},
+                                                   {u"boot_entries"_s, chosen}})};
+        };
+
+        m_daemon->responses[u"GET /v1/systems"_s] = systemsResp(systems, bootEntries);
+        m_daemon->responses[u"GET /v1/settings"_s] = settingsResp({{winId, u"e0"_s}});
+
+        // Older daemon (< 0.6.1, no `os` in status): submenu stays hidden.
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        QMenu *menu = plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu();
+        const auto findSwitchAction = [menu]() -> QAction * {
+            for (QAction *action : menu->actions()) {
+                if (action->menu() && action->text().remove(u'&') == u"Switch system")
+                    return action;
+            }
+            return nullptr;
+        };
+        QAction *switchAction = findSwitchAction();
+        QVERIFY(switchAction);
+        QVERIFY(!switchAction->isVisible());
+
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(50);
+        QVERIFY(!switchAction->isVisible());
+
+        // Daemon >= 0.6.1 sends `os`; reconnect/state change populates the submenu.
+        m_daemon->setStatus({{u"os"_s, u"Debian & Linux"_s}});
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        QTRY_VERIFY(client.isConnected());
+        QTRY_VERIFY(switchAction->isVisible());
+        QVERIFY(switchAction->isEnabled());
+        QMenu *sub = switchAction->menu();
+        QCOMPARE(sub->actions().size(), 2);
+        QCOMPARE(sub->actions()[0]->text(), u"Debian && Linux"_s);
+        QVERIFY(sub->actions()[0]->isCheckable());
+        QVERIFY(sub->actions()[0]->isChecked());
+        QVERIFY(!sub->actions()[0]->isEnabled());
+        QCOMPARE(sub->actions()[1]->text(), u"Windows"_s);
+        QVERIFY(!sub->actions()[1]->isCheckable());
+        QVERIFY(sub->actions()[1]->isEnabled());
+
+        // Clicking an entry triggers POST /v1/restart-into directly (no confirmation dialog) and keeps checkmark.
+        m_daemon->responses[u"POST /v1/restart-into"_s] = {204, {}};
+        journal.clear();
+        sub->actions()[1]->trigger();
+        QTRY_VERIFY(journal.contains(u"POST /v1/restart-into {\"agent_id\":\"%1\"}"_s.arg(winId)));
+        QVERIFY(!messageBox());
+        QVERIFY(sub->actions()[0]->isChecked());
+        QVERIFY(!sub->actions()[1]->isChecked());
+
+        // Countdown starts and Cancel restart into Windows is available in the same menu.
+        QJsonObject shutdown = pending(60, u"reboot"_s)[u"shutdown"].toObject();
+        shutdown[u"system"_s] = u"Windows"_s;
+        m_daemon->setStatus({{u"shutdown"_s, shutdown}});
+        QTRY_COMPARE(menu->actions().first()->text(), u"&Cancel restart into Windows"_s);
+        QVERIFY(menu->actions().first()->isEnabled());
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
+
+        // Works while Home Assistant is disconnected as long as daemon keeps cached systems.
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"connection_lost"_s));
+        QTest::qWait(50);
+        QVERIFY(switchAction->isVisible());
+        journal.clear();
+        sub->actions()[1]->trigger();
+        QTRY_VERIFY(journal.contains(u"POST /v1/restart-into {\"agent_id\":\"%1\"}"_s.arg(winId)));
+
+        // Saving in SettingsWindow (AgentClient::settingsChanged) updates submenu immediately; stale entries skipped.
+        const QJsonObject updatedChoices{{winId, u"e0"_s}, {rdId, u"e1"_s}, {archId, u"missing"_s}};
+        m_daemon->responses[u"GET /v1/settings"_s] = settingsResp(updatedChoices);
+        m_daemon->responses[u"PATCH /v1/settings"_s] = settingsResp(updatedChoices);
+        client.changeSettings({{u"boot_entries"_s, updatedChoices}}, [](const AgentClient::Reply &) {});
+        QTRY_COMPARE(sub->actions().size(), 3);
+        QCOMPARE(sub->actions()[1]->text(), u"Windows"_s);
+        QCOMPARE(sub->actions()[2]->text(), u"R&&D"_s);
+
+        // Error notifications on failure: forbidden, blocked, no_boot_entry (refreshes menu), service didn't respond.
+        const auto expectError = [&](const FakeDaemon::Response &resp, const QString &snippet) {
+            m_notifications->visible.clear();
+            m_notifications->forgetRefusals();
+            m_daemon->responses[u"POST /v1/restart-into"_s] = resp;
+            sub->actions()[1]->trigger();
+            QTRY_COMPARE(m_notifications->visible.size(), 1);
+            QCOMPARE(m_notifications->visible.first().title, u"Couldn't restart into Windows"_s);
+            QVERIFY2(m_notifications->visible.first().text.contains(snippet),
+                     qPrintable(m_notifications->visible.first().text));
+        };
+        expectError({403, apiError("forbidden")}, u"permission"_s);
+        expectError({409, apiError("blocked")}, u"blocking the restart"_s);
+
+        // no_boot_entry shows notification and refreshes the submenu (hiding it when no valid entry remains).
+        m_daemon->responses[u"GET /v1/systems"_s] = systemsResp(systems, QJsonArray());
+        expectError({422, apiError("no_boot_entry")}, u"No boot entry"_s);
+        QTRY_VERIFY(!switchAction->isVisible());
+
+        // Opening the menu refreshes systems again.
+        m_daemon->responses[u"GET /v1/systems"_s] = systemsResp(systems, bootEntries);
+        Q_EMIT menu->aboutToShow();
+        QTRY_VERIFY(switchAction->isVisible());
+
+        // Unpairing clears systems and hides the submenu.
+        m_daemon->responses[u"GET /v1/systems"_s] = systemsResp(QJsonValue::Null, bootEntries);
+        m_daemon->setStatus(NotPaired);
+        QTRY_VERIFY(!switchAction->isVisible());
     }
 
     void trayAlwaysShowsOutsidePlasma()

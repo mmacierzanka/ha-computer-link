@@ -23,7 +23,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | Go module | `github.com/mmacierzanka/ha-computer-link` |
 | Integration domain | `ha_computer_link` |
 | Application ID (desktop file, icon) | `io.github.mmacierzanka.ha-computer-link` |
-| polkit action | `io.github.mmacierzanka.ha-computer-link.configure` |
+| polkit actions | `io.github.mmacierzanka.ha-computer-link.configure`, `io.github.mmacierzanka.ha-computer-link.restart-into`, `io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions` |
 | systemd unit | `ha-computer-linkd.service` |
 | Service account | `ha-computer-link` |
 | Socket | `/run/ha-computer-link/agent.sock` |

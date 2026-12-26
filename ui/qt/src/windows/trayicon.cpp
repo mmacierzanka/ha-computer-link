@@ -25,6 +25,7 @@ TrayIcon::TrayIcon(QMenu *menu, QObject *parent)
     , d(std::make_unique<Private>())
 {
     d->icon.setContextMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, &TrayIcon::menuAboutToShow);
     connect(&d->icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger)
             Q_EMIT activated();

@@ -36,9 +36,11 @@ TrayIcon::TrayIcon(QMenu *menu, QObject *parent)
         d->plasmaIcon->setStandardActionsEnabled(false);
         d->plasmaIcon->contextMenu()->clear(); // it starts with the name of the program
         d->plasmaIcon->contextMenu()->addActions(menu->actions());
+        connect(d->plasmaIcon->contextMenu(), &QMenu::aboutToShow, this, &TrayIcon::menuAboutToShow);
         connect(d->plasmaIcon, &KStatusNotifierItem::activateRequested, this, &TrayIcon::activated);
     } else {
         d->icon->setContextMenu(menu);
+        connect(menu, &QMenu::aboutToShow, this, &TrayIcon::menuAboutToShow);
         connect(d->icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
             if (reason == QSystemTrayIcon::Trigger)
                 Q_EMIT activated();

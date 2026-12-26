@@ -45,6 +45,8 @@ public:
         return shutdownAt().isValid() && m_status[u"shutdown"][u"type"].toString() == u"reboot";
     }
 
+    // The name of this operating system, empty on a service older than 0.6.1.
+    QString operatingSystem() const { return m_status[u"os"].toString(); }
     // The name of the other system that the pending restart goes into, empty for any other restart or shutdown.
     QString restartsInto() const
     {
@@ -57,10 +59,12 @@ public:
     void pair(const QString &url, const QString &code, const Callback &done);
     void unpair(const Callback &done);
     void cancelShutdown(const Callback &done);
+    void restartInto(const QString &agentId, const Callback &done);
     void answerNotification(const QString &id, const QString &action, const Callback &done);
 
 Q_SIGNALS:
     void changed();
+    void settingsChanged(const QJsonObject &settings);
     void notificationReceived(const QJsonObject &notification);
     void notificationCleared(const QString &id);
     // Home Assistant has unlocked the session of this user.
@@ -69,7 +73,7 @@ Q_SIGNALS:
 private:
     QNetworkRequest makeRequest(const QString &path, std::chrono::milliseconds timeout) const;
     void send(const QByteArray &verb, const QString &path, const QByteArray &body, std::chrono::milliseconds timeout,
-              const Callback &done);
+              const Callback &done, bool admin = false);
     void readEvents();
     void openNotifications();
     void readNotifications();

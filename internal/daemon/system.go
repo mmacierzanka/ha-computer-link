@@ -39,6 +39,9 @@ type system interface {
 	// authorize tells whether the program at the other end of conn may act as an administrator.
 	// It may block while the user types the password.
 	authorize(ctx context.Context, conn net.Conn) (bool, error)
+	// authorizeRestart tells non-interactively whether the program at the other end of conn
+	// may restart the computer into another system. It never shows a prompt.
+	authorizeRestart(ctx context.Context, conn net.Conn) (bool, error)
 	// preparing tells whether the computer is going to sleep, and the reason for the bye
 	// when it is shutting down.
 	preparing(ctx context.Context) (sleep bool, shutdown string, err error)

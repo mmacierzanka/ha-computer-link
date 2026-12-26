@@ -20,4 +20,32 @@
     <!-- Without this only root may ask polkit about another user's process. -->
     <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
   </action>
+
+  <action id="io.github.mmacierzanka.ha-computer-link.restart-into">
+    <description>Restart into another operating system</description>
+    <description xml:lang="pl">Uruchomienie ponownie do innego systemu operacyjnego</description>
+    <message>Authentication is required to restart into another operating system</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby uruchomić komputer ponownie do innego systemu operacyjnego</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <!-- Without this only root may ask polkit about another user's process. -->
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
+  </action>
+
+  <action id="io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions">
+    <description>Restart into another operating system while other users are logged in</description>
+    <description xml:lang="pl">Uruchomienie ponownie do innego systemu operacyjnego, gdy zalogowani są inni użytkownicy</description>
+    <message>Authentication is required to restart into another operating system while other users are logged in</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby uruchomić komputer ponownie do innego systemu operacyjnego, gdy zalogowani są inni użytkownicy</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>no</allow_active>
+    </defaults>
+    <!-- Without this only root may ask polkit about another user's process. -->
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
+  </action>
 </policyconfig>

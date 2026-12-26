@@ -226,6 +226,11 @@ QString Texts::restartError(const QJsonObject &error)
     return Texts::error(code, error[u"message"].toString());
 }
 
+QString Texts::restartNotAuthorized()
+{
+    return tr("You don't have permission to restart this computer, e.g. because another user is logged in.");
+}
+
 QString Texts::breakable(const QString &text)
 {
     static const QRegularExpression longWord(u"(\\S{30})"_s);

@@ -19,23 +19,26 @@ import (
 )
 
 type fakeSystem struct {
-	mu           sync.Mutex
-	at           time.Time
-	kind         string         // of what is scheduled, a power-off when empty
-	into         shutdownStatus // the rest of what is scheduled
-	variables    bootVariables
-	blocked      bool
-	allow        bool
-	authorizeErr error
-	asked        int
-	scheduledErr error
-	hang         bool // logind doesn't answer
-	sleep        bool
-	shutdown     string
-	sleepLocks   int
-	sessions     []screen
-	lockCalls    []string
-	unlockCalls  []string
+	mu                  sync.Mutex
+	at                  time.Time
+	kind                string         // of what is scheduled, a power-off when empty
+	into                shutdownStatus // the rest of what is scheduled
+	variables           bootVariables
+	blocked             bool
+	allow               bool
+	authorizeErr        error
+	asked               int
+	allowRestart        bool
+	authorizeRestartErr error
+	askedRestart        int
+	scheduledErr        error
+	hang                bool // logind doesn't answer
+	sleep               bool
+	shutdown            string
+	sleepLocks          int
+	sessions            []screen
+	lockCalls           []string
+	unlockCalls         []string
 }
 
 func (f *fakeSystem) scheduled(ctx context.Context) (*shutdownStatus, error) {
@@ -102,6 +105,14 @@ func (f *fakeSystem) authorize(_ context.Context, conn net.Conn) (bool, error) {
 	return f.allow, f.authorizeErr
 }
 
+func (f *fakeSystem) authorizeRestart(_ context.Context, conn net.Conn) (bool, error) {
+	if err := checkPeer(conn); err != nil {
+		return false, err
+	}
+	f.askedRestart++
+	return f.allowRestart, f.authorizeRestartErr
+}
+
 func (f *fakeSystem) preparing(context.Context) (bool, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -146,7 +157,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	sys := &fakeSystem{allow: true}
+	sys := &fakeSystem{allow: true, allowRestart: true}
 	d, err := newDaemon(Options{Version: "test", StateDir: t.TempDir()}, sys)
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +227,8 @@ func TestEndpoints(t *testing.T) {
 		{"GET", "/v1/ping", "", 200},
 		{"GET", "/v1/status", "", 200},
 		{"DELETE", "/v1/shutdown", "", 204},
+		{"GET", "/v1/restart-into", "", 405},
+		{"POST", "/v1/restart-into", "{}", 400},
 		{"GET", "/v1/systems", "", 200},
 		{"POST", "/v1/systems", "", 405},
 		{"GET", "/v1/settings", "", 200},
@@ -228,6 +241,9 @@ func TestEndpoints(t *testing.T) {
 		if code, body := f.local(tc.method, tc.path, tc.body); code != tc.status {
 			t.Errorf("%s %s: %d %v, want %d", tc.method, tc.path, code, body, tc.status)
 		}
+	}
+	if code, body := f.local("GET", "/v1/status", ""); code != 200 || body["os"] != f.os {
+		t.Errorf("GET /v1/status os: %d %v, want %q", code, body["os"], f.os)
 	}
 }
 
@@ -261,7 +277,7 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	ctx, fresh := context.Background(), func() error { return nil }
 
 	before := time.Now()
-	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, "Home Assistant", fresh); err != nil {
 		t.Fatal(err)
 	}
 	first := f.system.at
@@ -270,15 +286,15 @@ func TestShutdownEarlierTimeWins(t *testing.T) {
 	}
 	earlier := first.Add(-5 * time.Second)
 	f.system.at = earlier
-	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil || !f.system.at.Equal(earlier) {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, "Home Assistant", fresh); err != nil || !f.system.at.Equal(earlier) {
 		t.Errorf("earlier one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = first.Add(time.Hour)
-	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, "Home Assistant", fresh); err != nil || !f.system.at.Before(first.Add(time.Minute)) {
 		t.Errorf("later one pending: %v, scheduled %s", err, f.system.at)
 	}
 	f.system.at = time.Time{}
-	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
+	if err := f.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, "Home Assistant", func() error { return errStale }); err != errStale || !f.system.at.IsZero() {
 		t.Errorf("frozen while asking logind: %v, scheduled %s", err, f.system.at)
 	}
 }
@@ -290,11 +306,11 @@ func TestOtherTypeIsReplaced(t *testing.T) {
 		earlier := time.Now().Add(3 * time.Second)
 		f.system.at, f.system.kind = earlier, kinds[0]
 		f.system.blocked = true
-		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, fresh); err != errBlocked || f.system.kind != kinds[0] {
+		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, "Home Assistant", fresh); err != errBlocked || f.system.kind != kinds[0] {
 			t.Errorf("blocked: %v, %s is scheduled", err, f.system.kind)
 		}
 		f.system.blocked = false
-		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, fresh); err != nil || f.system.kind != kinds[1] {
+		if err := f.scheduleShutdown(ctx, shutdownStatus{Type: kinds[1]}, "Home Assistant", fresh); err != nil || f.system.kind != kinds[1] {
 			t.Errorf("%v: %v, %s is scheduled", kinds, err, f.system.kind)
 		}
 		if delay := time.Until(f.system.at); delay < (defaultDelay-1)*time.Second {

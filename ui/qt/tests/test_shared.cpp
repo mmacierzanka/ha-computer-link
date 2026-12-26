@@ -1001,6 +1001,43 @@ private Q_SLOTS:
         screenshot(dialog, u"pairing-long-texts"_s);
     }
 
+    void restartIntoClientAndSettingsSignal()
+    {
+        m_daemon->status[u"os"_s] = u"Debian GNU/Linux"_s;
+        m_daemon->responses[u"POST /v1/restart-into"_s] = {204, {}};
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {200, settingsWith({{WindowsId, u"e0"_s}})};
+
+        AgentClient client(socketPath());
+        QSignalSpy settingsSpy(&client, &AgentClient::settingsChanged);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QCOMPARE(client.operatingSystem(), u"Debian GNU/Linux"_s);
+
+        AgentClient::Reply restartReply{-1, {}};
+        client.restartInto(WindowsId, [&](const AgentClient::Reply &reply) { restartReply = reply; });
+        QTRY_COMPARE(restartReply.status, 204);
+        QCOMPARE(journal.last(), u"POST /v1/restart-into {\"agent_id\":\"%1\"}"_s.arg(WindowsId));
+
+        AgentClient::Reply patchReply{-1, {}};
+        client.changeSettings({{u"boot_entries"_s, QJsonObject{{WindowsId, u"e0"_s}}}},
+                              [&](const AgentClient::Reply &reply) { patchReply = reply; });
+        QTRY_COMPARE(patchReply.status, 200);
+        QCOMPARE(settingsSpy.count(), 1);
+        QCOMPARE(settingsSpy.first().first().toJsonObject()[u"boot_entries"][WindowsId].toString(), u"e0"_s);
+
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_boot_entry")};
+        patchReply = {-1, {}};
+        client.changeSettings({{u"boot_entries"_s, QJsonObject{}}},
+                              [&](const AgentClient::Reply &reply) { patchReply = reply; });
+        QTRY_COMPARE(patchReply.status, 422);
+        QCOMPARE(settingsSpy.count(), 1);
+
+        QVERIFY(Texts::restartNotAuthorized().contains(u"permission"));
+        const auto cleanup = qScopeGuard([] { qDeleteAll(qApp->findChildren<QTranslator *>()); });
+        installTranslations({u"pl-PL"_s});
+        QVERIFY(Texts::restartNotAuthorized().contains(u"uprawnień"));
+    }
+
 private:
     void sendChunk(const QByteArray &data)
     {
