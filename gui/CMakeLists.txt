@@ -51,7 +51,12 @@ add_library(core OBJECT
 )
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
-qt_add_resources(core icons PREFIX /icons BASE data FILES data/${APP_ID}.svg)
+qt_add_resources(core icons PREFIX /icons BASE data FILES
+    data/${APP_ID}.svg
+    # Unchanged from https://brand.github.com/foundations/logo, whose rules forbid other colors.
+    data/GitHub_Invertocat_Black.svg
+    data/GitHub_Invertocat_White.svg
+)
 
 # From the sources of both systems, because an update would otherwise remove the texts of the other one.
 file(GLOB_RECURSE translated_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)

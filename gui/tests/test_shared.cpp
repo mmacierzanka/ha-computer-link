@@ -736,18 +736,18 @@ private Q_SLOTS:
         openTab(&app.window, u"About"_s);
         const QString own = u"Version "_s + QStringLiteral(APP_VERSION);
         QLabel *version = nullptr;
-        QLabel *link = nullptr;
+        QLabel *author = nullptr;
         const auto labels = app.window.findChildren<QLabel *>();
         for (QLabel *label : labels) {
             if (label->text() == own)
                 version = label;
-            else if (label->text().contains(u"github.com"))
-                link = label;
+            else if (label->text().contains(u"Created by"))
+                author = label;
         }
         QVERIFY(version);
-        QVERIFY(link);
+        QVERIFY(author);
 
-        // The keyboard selects the version, then the link and opens it.
+        // The keyboard selects the version, then the link and opens it, then comes to the buttons.
         auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
         bar->setFocus();
         QTest::keyClick(bar, Qt::Key_Tab);
@@ -757,19 +757,38 @@ private Q_SLOTS:
         QTRY_VERIFY(app.client.shutdownAt().isValid());
         QCOMPARE(version->selectedText(), own);
         QTest::keyClick(version, Qt::Key_Tab);
-        QVERIFY(link->hasFocus());
+        QVERIFY(author->hasFocus());
         QVERIFY(!version->hasSelectedText());
         QEvent themeChange(QEvent::PaletteChange);
-        QApplication::sendEvent(link, &themeChange);
-        QVERIFY(link->hasSelectedText());
+        QApplication::sendEvent(author, &themeChange);
+        QCOMPARE(author->selectedText(), u"Marcin Macierzanka"_s);
         UrlCatcher browser;
-        QTest::keyClick(link, Qt::Key_Return);
-        QCOMPARE(browser.opened, QUrl(u"https://github.com/mmacierzanka/ha-computer-link"_s));
-        QTest::keyClick(link, Qt::Key_Tab);
+        QTest::keyClick(author, Qt::Key_Return);
+        QCOMPARE(browser.opened, QUrl(u"https://github.com/mmacierzanka"_s));
+        const QList<std::pair<QString, QString>> pages{
+            {u"GitHub"_s, u"https://github.com/mmacierzanka/ha-computer-link"_s},
+            {u"GitHub (integration)"_s, u"https://github.com/mmacierzanka/ha-computer-link-integration"_s}};
+        for (const auto &[text, address] : pages) {
+            QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab);
+            QAbstractButton *link = button(&app.window, text);
+            QVERIFY(link->hasFocus());
+            QCOMPARE(link->toolTip(), address);
+            QTest::keyClick(link, Qt::Key_Space);
+            QCOMPARE(browser.opened, QUrl(address));
+
+            // The icon is black or white like the text.
+            const auto ink = [link] { return link->icon().pixmap(64).toImage().pixelColor(32, 6).lightness(); };
+            for (const QColor color : {QColor(Qt::white), QColor(Qt::black)}) {
+                QPalette palette;
+                palette.setColor(QPalette::ButtonText, color);
+                link->setPalette(palette);
+                QCOMPARE(ink(), color.lightness());
+            }
+        }
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab);
         QVERIFY(button(&app.window, u"Close"_s)->hasFocus());
         QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
-        QVERIFY(link->hasFocus());
-        QVERIFY(link->hasSelectedText());
+        QVERIFY(button(&app.window, u"GitHub (integration)"_s)->hasFocus());
 
         setVersion(u"0.0.1"_s);
         QTRY_COMPARE(version->text(), own + u"\nVersion of the service: 0.0.1"_s);

@@ -237,6 +237,18 @@
         <translation>Wersja usługi: %1</translation>
     </message>
     <message>
+        <source>The browser couldn&apos;t be opened. The address is %1</source>
+        <translation>Nie udało się otworzyć przeglądarki. Adres to %1</translation>
+    </message>
+    <message>
+        <source>Created by %1</source>
+        <translation>Autor: %1</translation>
+    </message>
+    <message>
+        <source>GitHub (integration)</source>
+        <translation>GitHub (integracja)</translation>
+    </message>
+    <message>
         <source>The computer didn&apos;t restart into %1.</source>
         <translation>Nieudany restart: %1.</translation>
     </message>

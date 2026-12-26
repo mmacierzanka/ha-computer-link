@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -14,6 +15,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -99,8 +101,40 @@ protected:
 private:
     void selectText()
     {
-        const bool rich = textFormat() == Qt::RichText;
-        setSelection(0, int((rich ? QTextDocumentFragment::fromHtml(text()).toPlainText() : text()).size()));
+        QString selected = text();
+        QString all = selected;
+        if (textFormat() == Qt::RichText) { // only the link, because Enter opens what the selection starts with
+            static const QRegularExpression link(u"<a [^>]*>(.*)</a>"_s);
+            selected = link.match(all).captured(1);
+            all = QTextDocumentFragment::fromHtml(all).toPlainText();
+        }
+        setSelection(int(all.indexOf(selected)), int(selected.size()));
+    }
+};
+
+// Opens a page of GitHub.
+class GitHubButton : public QPushButton
+{
+public:
+    explicit GitHubButton(const QString &text)
+        : QPushButton(text)
+    {
+        updateIcon();
+    }
+
+protected:
+    void changeEvent(QEvent *event) override
+    {
+        QPushButton::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange)
+            updateIcon();
+    }
+
+private:
+    void updateIcon()
+    {
+        const bool isLight = palette().color(QPalette::ButtonText).lightness() > 127;
+        setIcon(QIcon(isLight ? u":/icons/GitHub_Invertocat_White.svg"_s : u":/icons/GitHub_Invertocat_Black.svg"_s));
     }
 };
 }
@@ -299,13 +333,28 @@ QWidget *SettingsWindow::createAboutSection()
     font.setBold(true);
     title->setFont(font);
     m_version = new SelectingLabel(Qt::PlainText, Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    auto *link = new SelectingLabel(Qt::RichText, Qt::TextBrowserInteraction);
-    link->setOpenExternalLinks(true);
-    link->setText(u"<a href=\"%1\">%1</a>"_s.arg(u"https://github.com/mmacierzanka/ha-computer-link"));
+    const auto open = [this](const QString &address) {
+        if (!QDesktopServices::openUrl(QUrl(address)))
+            showMessage(MessageArea::Warning, tr("The browser couldn't be opened. The address is %1").arg(address));
+    };
+    auto *author = new SelectingLabel(Qt::RichText, Qt::TextBrowserInteraction);
+    author->setText(tr("Created by %1").arg(u"<a href=\"https://github.com/mmacierzanka\">Marcin Macierzanka</a>"));
+    connect(author, &QLabel::linkActivated, this, open);
+    auto *program = new GitHubButton(u"GitHub"_s);
+    auto *integration = new GitHubButton(tr("GitHub (integration)"));
+    program->setToolTip(u"https://github.com/mmacierzanka/ha-computer-link"_s);
+    integration->setToolTip(u"https://github.com/mmacierzanka/ha-computer-link-integration"_s);
+    auto *buttons = new QHBoxLayout;
+    for (QPushButton *button : {program, integration}) {
+        connect(button, &QPushButton::clicked, this, [open, button] { open(button->toolTip()); });
+        buttons->addWidget(button);
+    }
+    buttons->addStretch();
     auto *texts = new QVBoxLayout;
     texts->addWidget(title);
     texts->addWidget(m_version);
-    texts->addWidget(link);
+    texts->addWidget(author);
+    texts->addLayout(buttons);
     auto *layout = new QHBoxLayout(section);
     layout->setSpacing(16);
     layout->addWidget(icon, 0, Qt::AlignTop);
