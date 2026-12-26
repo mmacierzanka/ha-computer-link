@@ -216,7 +216,7 @@ The stream starts at once with a comment line and has the same keepalive as `/v1
 
 `clear` goes to every stream of every user who got the notification: it was removed or replaced by Home Assistant, has been answered, or the pairing was replaced or deleted. A lost connection to Home Assistant doesn't clear anything. The program removes it. An unknown `id` is ignored. A notification that replaces another one comes after its `clear`.
 
-`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it. There is no answer to it, and a stream opened later doesn't get it. It never comes on Windows.
+`unlocked` goes to every stream of the user whose session Home Assistant has just [unlocked](protocol.md#command-from-home-assistant), so that the desktop can tell about it, also when `allow_notifications` is `false`. There is no answer to it, and a stream opened later doesn't get it. It never comes on Windows.
 
 A program keeps a notification until the user closes it or `clear` comes, also when the stream breaks, and removes its notifications when it quits, because nobody would handle their buttons any more. Closing one isn't reported.
 
@@ -279,6 +279,9 @@ The settings window has a tab **Other systems** for this, with a list of entries
 ```json
 {
   "shutdown_delay_seconds": 15,
+  "restart_delay_seconds": 15,
+  "restart_into_delay_seconds": 15,
+  "allow_notifications": true,
   "allow_unlock": false,
   "boot_entries": {
     "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
@@ -288,13 +291,18 @@ The settings window has a tab **Other systems** for this, with a list of entries
 
 `boot_entries` has the `id` of the boot entry chosen for each system, by its `agent_id`. A system without a choice is missing. An entry that isn't in `GET /v1/systems` no longer exists, and a system that isn't there was removed or belongs to another pairing: both have no effect. The field is missing from a service older than 0.6.0.
 
+`restart_delay_seconds`, `restart_into_delay_seconds` and `allow_notifications` are missing from a service older than 0.6.1.
+
 `allow_unlock` is missing when the service can't unlock the screen, as on Windows. A GUI then doesn't offer it.
 
 ### `PATCH /v1/settings`
 
 Takes any subset of the fields above and returns `200` with the complete settings. Omitted fields keep their value.
 
-- `shutdown_delay_seconds`: integer, 5–600, otherwise `422 invalid_delay`. Applies to the next shutdown or restart, not to a pending one.
+- `shutdown_delay_seconds`: integer, 5–600, `15` by default, otherwise `422 invalid_delay`. Countdown for `shutdown`. Applies to the next shutdown, not to a pending one.
+- `restart_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart`. Applies to the next restart, not to a pending one.
+- `restart_into_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart_into`. Applies to the next restart into another system, not to a pending one.
+- `allow_notifications`: boolean, `true` by default. Whether `notify` commands from Home Assistant are shown on this computer. When `false`, `notify` isn't sent to `/v1/notifications` streams and returns `notifications_disabled` to Home Assistant; `clear_notification`, `unlocked` and countdown warnings still work. Already-shown notifications stay until closed, answered or cleared.
 - `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
 - `boot_entries`: object, `{}` by default. Which boot entry a restart from Home Assistant into another system [uses](protocol.md#boot-entries). It replaces the whole object, so a system that is left out loses its choice. A choice that is already stored is accepted as it is. A new one must have an `agent_id` and an `id` that `GET /v1/systems` returns now, otherwise `422 invalid_boot_entry`, and nothing is changed. For a restart that is already pending the new choice counts.
 
