@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -18,7 +20,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git make golang g++ cmake \
-            qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev libkf6notifications-dev libkf6statusnotifieritem-dev dbus-daemon desktop-file-utils
+            qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev libkf6notifications-dev libkf6statusnotifieritem-dev dbus-daemon desktop-file-utils \
+            build-essential debhelper
       - uses: actions/checkout@v7
       - run: make build PREFIX=/usr
       - run: make lint
@@ -48,6 +51,18 @@ jobs:
         run: |
           make uninstall DESTDIR="$PWD/build/root" PREFIX=/usr
           test -z "$(find build/root -type f)"
+      - name: Build the packages
+        run: |
+          git config --global --add safe.directory "$PWD"
+          make deb
+        env:
+          DEB_BUILD_OPTIONS: nocheck # tested above
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ha-computer-link-debian
+          path: build/deb/*.deb
+          if-no-files-found: error
+          retention-days: 5
 
   arch:
     name: Arch packages
@@ -60,10 +75,89 @@ jobs:
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
       - uses: actions/checkout@v7
-      - name: Build and install
+      - name: Build
         run: |
           chown -R builder: .
           cd packaging/arch
-          sudo -u builder makepkg -si --noconfirm
-          pacman -Ql ha-computer-link ha-computer-link-tray
-      - run: systemd-analyze verify /usr/lib/systemd/system/ha-computer-link*
+          sudo -u builder makepkg -s --noconfirm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ha-computer-link-arch
+          path: packaging/arch/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 5
+
+  test:
+    name: Install, update and remove (${{ matrix.image }})
+    needs: [debian, arch]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            packages: debian
+            prepare: &apt apt-get update && apt-get install -y --no-install-recommends curl polkitd procps systemd-sysv
+          - image: ubuntu:26.04
+            packages: debian
+            prepare: *apt
+          - image: ubuntu:26.10
+            packages: debian
+            prepare: *apt
+          - image: archlinux:base
+            packages: arch
+            prepare: pacman -Syu --noconfirm polkit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ha-computer-link-${{ matrix.packages }}
+          path: build/packages
+      # The packages are tested with a systemd of their distribution, which needs a privileged container.
+      - name: Start a container with systemd
+        run: |
+          printf 'FROM %s\nRUN %s\n' "$IMAGE" "$PREPARE" | docker build -t test -
+          docker run -d --name test --privileged --cgroupns private --tmpfs /run --tmpfs /tmp \
+            -v "$PWD:/source:ro" -w /source -e container=docker test /sbin/init
+          docker exec test sh -c 'until systemctl is-system-running --wait | grep -E "running|degraded"; do sleep 1; done'
+        timeout-minutes: 5
+        env:
+          IMAGE: ${{ matrix.image }}
+          PREPARE: ${{ matrix.prepare }}
+      - name: Test the packages
+        run: |
+          version=$(sed -n 's/^VERSION ?= //p' Makefile)
+          docker exec -e GITHUB_ACTIONS test packaging/test-packages.sh \
+            build/packages/ha-computer-link[_-]"$version"[_-]* build/packages/ha-computer-link-tray[_-]"$version"[_-]* "$version"
+
+  release:
+    name: Attach the packages to the release
+    if: github.event_name == 'release'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ha-computer-link-*
+          merge-multiple: true
+      - name: Attach them if their version and commit match the tag
+        run: |
+          version=${TAG#v}
+          for file in ha-computer-link{,-tray}_*.deb ha-computer-link{,-tray}-[0-9]*.pkg.tar.zst; do
+            if [[ $TAG != "v$version" || $file != ha-computer-link?(-tray)[_-]"$version"[_-]* ]]; then
+              echo "::error::The tag of the release is $TAG, but there is $file. The tag, the Makefile and the PKGBUILD must have the same version. Nothing was attached."
+              exit 1
+            fi
+          done
+          commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::The tag $TAG is now at $commit, but this run built $GITHUB_SHA. Nothing was attached. The run of the newer release attaches its own files."
+            exit 1
+          fi
+          gh release upload "$TAG" ./*.deb ./*.pkg.tar.zst --clobber
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
