@@ -50,6 +50,12 @@ To pair again, open **Reconfigure** of the computer in Home Assistant and select
 
 For a computer with Windows and another system, e.g. Linux, see [Dual boot](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
+## Restarting into another system
+
+Home Assistant can also restart the computer into its other system. An administrator first chooses the boot entry of that system on the **Systems** tab of the window. The computer must start with UEFI, not in the BIOS mode.
+
+The other system is only the target of that one restart, and the usual boot order doesn't change. If the restart fails, the computer stays on, and the next start is a usual one again. When Windows has begun the restart but doesn't finish it, that takes 2 minutes. If the service is stopped during them, the next start still goes into the other system.
+
 ## UAC prompts
 
 Changing something in the window, e.g. pairing or disabling the service, needs an administrator, so Windows asks with a UAC prompt. The prompt names only the program, **HA Computer Link**, with an unknown publisher. It doesn't say what the program will do, and any program you run can show the same one. So **approve it only right after your own action in the window**.
@@ -122,7 +128,7 @@ Run the installer of the newer [release](https://github.com/mmacierzanka/ha-comp
 
 To remove the computer from Home Assistant too, delete its entry there. For one system of a dual boot use [**Remove a system**](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
-Uninstall **HA Computer Link** under **Settings > Apps**. It asks whether to delete the pairing and the settings too; by default they are kept, and a later installation continues where you left off.
+Uninstall **HA Computer Link** under **Settings > Apps**. It asks whether to delete the pairing and the settings, with the chosen boot entries, too; by default they are kept, and a later installation continues where you left off.
 
 A silent uninstallation always keeps them, in `%ProgramData%\ha-computer-link`. In PowerShell run as administrator:
 
