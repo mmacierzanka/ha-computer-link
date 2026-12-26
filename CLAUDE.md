@@ -53,7 +53,7 @@ Connects this computer to Home Assistant so that it can be controlled from there
 | `ui/qt/tests` | `test_shared` runs on both systems, `test_gui` on Linux, `test_windows` on Windows | `ctest --test-dir build/gui` |
 | `packaging/systemd`, `packaging/polkit` | units, sysusers file, polkit action and rules | – |
 | `packaging/arch` | PKGBUILD | `makepkg` |
-| `packaging/debian` | the `debian` directory of the packages for Debian 13 and Ubuntu 26.04, without a changelog, which `make deb` writes with the version from the Makefile. Its `copyright` also has the licenses of the Go modules and is part of the Arch package | `make clean deb`, into `build/deb`, from the last commit |
+| `packaging/debian` | the `debian` directory of the packages for Debian 13, Ubuntu 26.04 and 26.10, without a changelog, which `make deb` writes with the version from the Makefile. Its `copyright` also has the licenses of the Go modules and is part of the Arch package | `make clean deb`, into `build/deb`, from the last commit |
 | `packaging/test-packages.sh` | installs, updates and removes the Linux packages. It runs only in CI, in a container with systemd | – |
 | `packaging/windows` | Inno Setup script of the installer and its test, which runs only in CI | `ISCC /DAppVersion=$VERSION packaging\windows\ha-computer-link.iss`. It packs `build/ha-computer-link`, which the Windows job in `gui.yml` makes from both programs, Qt and the licenses |
 | `docs/` | API and user documentation | – |

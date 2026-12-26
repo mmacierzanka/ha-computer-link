@@ -8,7 +8,7 @@ There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-co
 
 The program follows the language of the system: Polish, or English everywhere else. This page uses the English names.
 
-The easiest way is a package from the release, for Arch Linux, Debian 13 and Ubuntu 26.04. On other distributions [build it from source](#building-from-source).
+The easiest way is a package from the release, for Arch Linux, Debian 13, Ubuntu 26.04 and 26.10. On other distributions [build it from source](#building-from-source).
 
 ## Packages
 
@@ -23,7 +23,7 @@ sudo pacman -U ha-computer-link-*.pkg.tar.zst
 
 The package is built with the libraries that Arch Linux has on the day of the release. If the program stops starting after a later update of the system, usually with `error while loading shared libraries` or `version … not found` in a terminal, [build it yourself](#arch-linux-and-derivatives): that uses the libraries you have. The same helps on a derivative whose libraries are older.
 
-Debian 13 and Ubuntu 26.04:
+Debian 13, Ubuntu 26.04 and 26.10:
 
 ```sh
 sudo apt install ./ha-computer-link*.deb
