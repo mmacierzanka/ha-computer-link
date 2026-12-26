@@ -15,6 +15,7 @@ state=/var/lib/ha-computer-link
 work=$(mktemp -d)
 
 if [[ $1 == *.deb ]]; then
+  export DEBIAN_FRONTEND=noninteractive
   old=("$work/daemon.deb" "$work/tray.deb")
   licenses=/usr/share/doc
   # What Debian keeps until the packages are purged.
@@ -125,6 +126,9 @@ install_packages "${new[@]}"
 check_installed "$version"
 check_running
 [ "$(unit MainPID)" != "$pid" ]
+if [[ $1 == *.deb ]]; then
+  kept+=(/var/lib/systemd/deb-systemd-helper-enabled/multi-user.target.wants/ha-computer-linkd.service)
+fi
 
 echo '== Remove with the service running'
 echo kept > "$state/test"

@@ -97,7 +97,7 @@ jobs:
         include:
           - image: debian:trixie
             packages: debian
-            prepare: &apt apt-get update && apt-get install -y --no-install-recommends curl polkitd procps systemd-sysv
+            prepare: &apt apt-get update && apt-get install -y --no-install-recommends curl polkitd procps systemd-sysv && rm -f /usr/sbin/policy-rc.d
           - image: ubuntu:26.04
             packages: debian
             prepare: *apt
@@ -106,7 +106,7 @@ jobs:
             prepare: *apt
           - image: archlinux:base
             packages: arch
-            prepare: pacman -Syu --noconfirm polkit
+            prepare: pacman -Syu --noconfirm diffutils polkit
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
