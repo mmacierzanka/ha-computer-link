@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -34,6 +35,7 @@ type fakeSystem struct {
 	authorizeRestartErr error
 	askedRestart        int
 	refuseCancel        bool
+	prompt              time.Duration // how long the user types the password
 	scheduledErr        error
 	hang                bool // logind doesn't answer
 	sleep               bool
@@ -100,7 +102,7 @@ func (f *fakeSystem) unlockScreen(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeSystem) authorize(_ context.Context, conn net.Conn, to access) (bool, error) {
+func (f *fakeSystem) authorize(ctx context.Context, conn net.Conn, to access) (bool, error) {
 	if err := checkPeer(conn); err != nil {
 		return false, err
 	}
@@ -112,6 +114,11 @@ func (f *fakeSystem) authorize(_ context.Context, conn net.Conn, to access) (boo
 		return f.allowRestart, f.authorizeRestartErr
 	}
 	f.asked++
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(f.prompt):
+	}
 	return f.allow, f.authorizeErr
 }
 
@@ -567,6 +574,94 @@ func TestEvents(t *testing.T) {
 	f.notify()
 	if s := next(); s.Shutdown == nil || !s.Shutdown.At.Equal(at) || s.Shutdown.Type != typeReboot {
 		t.Errorf("after scheduling: %+v", s)
+	}
+}
+
+func TestEventStreamLimit(t *testing.T) {
+	f := newFixture(t)
+	client := f.localClient()
+	var last *http.Response
+	for range maxStreams {
+		var err error
+		if last, err = client.Get("http://localhost/v1/events"); err != nil || last.StatusCode != 200 {
+			t.Fatal(last, err)
+		}
+		defer last.Body.Close()
+	}
+	if code, body := f.do(client, "http://localhost/v1/events", "GET", ""); code != 500 || errorCode(body) != "internal" {
+		t.Errorf("too many: %d %v", code, body)
+	}
+	if code, _ := f.do(client, "http://localhost/v1/status", "GET", ""); code != 200 {
+		t.Errorf("another endpoint: %d", code)
+	}
+	if err := f.openEvents("another"); err != nil {
+		t.Errorf("another user: %v", err)
+	}
+	last.Body.Close()
+	for start := time.Now(); ; time.Sleep(time.Millisecond) { // until the service notices
+		resp, err := client.Get("http://localhost/v1/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == 200 {
+			break
+		}
+		if time.Since(start) > patience {
+			t.Fatal("no stream after closing one")
+		}
+	}
+}
+
+func TestSlowBody(t *testing.T) {
+	f := newFixture(t)
+	f.timing.body = 100 * time.Millisecond
+	dial := f.localClient().Transport.(*http.Transport).DialContext
+	for request, want := range map[string]int{
+		"PATCH /v1/settings":  400,
+		"DELETE /v1/shutdown": 400,
+		"POST /v1/unknown":    404,
+		"POST /v1/shutdown":   405,
+	} {
+		conn, err := dial(context.Background(), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(patience))
+		io.WriteString(conn, request+" HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{")
+		answer, err := io.ReadAll(conn) // until the service closes it
+		if err != nil || !strings.HasPrefix(string(answer), fmt.Sprintf("HTTP/1.1 %d ", want)) {
+			t.Errorf("%s: %q, %v, want %d", request, answer, err, want)
+		}
+	}
+	if f.system.asked != 0 {
+		t.Error("asked for the password without the whole request")
+	}
+}
+
+// Neither the password prompt nor a stream counts for the time that a body has.
+func TestBodyDeadlineEndsBeforeTheHandler(t *testing.T) {
+	f := newFixture(t)
+	f.timing.body = 100 * time.Millisecond
+	f.system.prompt = 3 * f.timing.body
+	client := f.localClient()
+	resp, err := client.Get("http://localhost/v1/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	for _, delay := range []string{"60", "70"} { // the second one over the same connection
+		if code, body := f.do(client, "http://localhost/v1/settings", "PATCH", `{"shutdown_delay_seconds": `+delay+`}`); code != 200 {
+			t.Errorf("after the prompt: %d %v", code, body)
+		}
+	}
+	f.system.schedule(context.Background(), shutdownStatus{At: time.Now(), Type: typeReboot})
+	f.notify()
+	for lines := bufio.NewScanner(resp.Body); !strings.Contains(lines.Text(), typeReboot); {
+		if !lines.Scan() {
+			t.Fatalf("the stream ended: %v", lines.Err())
+		}
 	}
 }
 

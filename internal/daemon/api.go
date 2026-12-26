@@ -81,6 +81,11 @@ func (d *daemon) handler() http.Handler {
 }
 
 func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
+	// It stays for a request that is refused, because net/http then reads the rest of the body.
+	control := http.NewResponseController(w)
+	if err := control.SetReadDeadline(time.Now().Add(d.timing.body)); err != nil {
+		return err
+	}
 	var allowed []string
 	for _, rt := range d.routes() {
 		if rt.path != r.URL.Path {
@@ -94,6 +99,10 @@ func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
 		if err != nil {
 			return fail(http.StatusBadRequest, "invalid_request", err.Error())
+		}
+		// Otherwise it would cut the password prompt and the event streams.
+		if err := control.SetReadDeadline(time.Time{}); err != nil {
+			return err
 		}
 		if err := d.check(r, rt.access); err != nil {
 			return err
@@ -258,7 +267,32 @@ func (d *daemon) postRestartInto(w http.ResponseWriter, r *http.Request, body []
 	return nil
 }
 
+// openEvents counts a stream of /v1/events until closeEvents.
+func (d *daemon) openEvents(user string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.eventStreams[user] >= maxStreams {
+		return errManyStreams
+	}
+	d.eventStreams[user]++
+	return nil
+}
+
+func (d *daemon) closeEvents(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.eventStreams[user]--
+}
+
 func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) error {
+	user, err := peerUser(callerConn(r))
+	if err != nil {
+		return err
+	}
+	if err := d.openEvents(user); err != nil {
+		return err
+	}
+	defer d.closeEvents(user)
 	send := eventStream(w)
 	ticker := time.NewTicker(keepaliveInterval)
 	defer ticker.Stop()

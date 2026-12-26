@@ -55,6 +55,7 @@ type timing struct {
 	retryMax time.Duration
 	stable   time.Duration // a connection this old starts the series of retries again
 	slow     time.Duration
+	body     time.Duration // for the body of a request to the local API to arrive
 }
 
 var defaultTiming = timing{
@@ -74,6 +75,7 @@ var defaultTiming = timing{
 	retryMax: 30 * time.Second,
 	stable:   30 * time.Second,
 	slow:     6 * time.Minute,
+	body:     10 * time.Second,
 }
 
 func (t timing) retryDelay(failures int, slow bool) time.Duration {

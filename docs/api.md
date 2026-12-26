@@ -25,6 +25,11 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 
 The service identifies the calling process and its user by the peer credentials of the socket.
 
+**Limits**, also on Windows, so that no user can use up the service:
+
+- A user can have 16 open streams of `/v1/events` and as many of `/v1/notifications`. Another one gets `500 internal`. A client treats that like any other failure and tries again later.
+- The body of a request has at most 64 KiB and must arrive within 10 seconds, otherwise `400 invalid_request`. The time for typing a password and an open stream don't count.
+
 **administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart, and lock and unlock the screen.
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.

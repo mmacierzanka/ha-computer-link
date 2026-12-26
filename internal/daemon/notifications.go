@@ -18,7 +18,7 @@ const (
 	maxNotifications = 100
 	maxButtons       = 3
 	maxLinkSize      = 1000
-	maxStreams       = 16 // of one user
+	maxStreams       = 16 // of one user and one kind
 	// Forgetting all notifications at once must fit too.
 	maxWaitingEvents = 2 * maxNotifications
 )

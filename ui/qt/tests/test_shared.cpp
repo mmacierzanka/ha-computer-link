@@ -141,6 +141,16 @@ private Q_SLOTS:
         QTRY_VERIFY(client.isConnected());
     }
 
+    void connectsAfterRefusedStreams()
+    {
+        m_daemon->refusedStreams = 2;
+        AgentClient client(socketPath());
+        client.connectToAgent();
+        QTRY_COMPARE(m_daemon->refusedStreams, 1);
+        QVERIFY(!client.isConnected());
+        QTRY_VERIFY_WITH_TIMEOUT(client.isConnected(), 10s);
+    }
+
     void connectsAfterManyFailedAttempts()
     {
         m_daemon->stop();

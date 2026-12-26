@@ -769,7 +769,7 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`, empty `agent_id`. On Windows also `allow_unlock` |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`, empty `agent_id`, or a body that is too long or didn't arrive within 10 seconds. On Windows also `allow_unlock` |
 | 403 | `forbidden` | authorization was refused or dismissed, or the caller isn't allowed to configure the service, cancel a countdown or restart the computer |
 | 404 | `not_found` | unknown endpoint |
 | 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
@@ -778,5 +778,5 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | 422 | `invalid_delay` | the delay is outside 5–600 |
 | 422 | `invalid_boot_entry` | `boot_entries` has a new choice for an unknown system or of an unknown boot entry |
 | 422 | `no_boot_entry` | the system is unknown, has no chosen boot entry, the chosen entry no longer exists, or UEFI variables can't be read (`POST /v1/restart-into`) |
-| 500 | `internal` | anything else, e.g. logind is unavailable |
+| 500 | `internal` | anything else, e.g. logind is unavailable or the user has too many open streams |
 | 503 | `not_connected` | a button was clicked without a connection to Home Assistant |

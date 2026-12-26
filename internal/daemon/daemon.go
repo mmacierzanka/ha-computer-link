@@ -84,6 +84,7 @@ type daemon struct {
 
 	notifications []*notification // the last ones, the oldest first
 	streams       map[*stream]struct{}
+	eventStreams  map[string]int // how many of /v1/events each user has open
 
 	// Used only while handling the events of the system, which come one at a time.
 	sleepLock    io.Closer
@@ -107,6 +108,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		pairing:      newLock(),
 		changed:      make(chan struct{}),
 		streams:      make(map[*stream]struct{}),
+		eventStreams: make(map[string]int),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
