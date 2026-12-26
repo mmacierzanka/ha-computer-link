@@ -150,9 +150,10 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_restartError = new MessageArea;
     m_message = new MessageArea;
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close);
-    m_apply = buttons->button(QDialogButtonBox::Apply);
-    connect(m_apply, &QPushButton::clicked, this, &SettingsWindow::applyChanges);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Close);
+    m_save = buttons->button(QDialogButtonBox::Save);
+    m_save->setText(tr("Sa&ve")); // in Plasma the standard text has the same mnemonic as the service button
+    connect(m_save, &QPushButton::clicked, this, &SettingsWindow::applyChanges);
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -191,7 +192,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     layout->addWidget(m_restartError);
     layout->addWidget(m_message);
     layout->addWidget(buttons);
-    m_apply->setDefault(true); // works only once the button is in the window
+    m_save->setDefault(true); // works only once the button is in the window
 
     m_clock.setInterval(250ms); // once a second would skip some seconds
     connect(&m_clock, &QTimer::timeout, this, &SettingsWindow::updateTimes);
@@ -603,7 +604,7 @@ void SettingsWindow::updateButtons()
     if (!canAllow)
         m_allowUnlock->setChecked(false);
     m_allowUnlock->setEnabled(editable && canAllow);
-    m_apply->setEnabled(editable && !changes().isEmpty());
+    m_save->setEnabled(editable && !changes().isEmpty());
 }
 
 void SettingsWindow::focusNextStep()

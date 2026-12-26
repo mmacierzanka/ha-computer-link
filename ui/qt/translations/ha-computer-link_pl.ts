@@ -69,6 +69,10 @@
         <translation>Ustawienia</translation>
     </message>
     <message>
+        <source>Sa&amp;ve</source>
+        <translation>Zap&amp;isz</translation>
+    </message>
+    <message>
         <source>&amp;General</source>
         <translation>&amp;Ogólne</translation>
     </message>

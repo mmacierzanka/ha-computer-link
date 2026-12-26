@@ -413,7 +413,7 @@ private Q_SLOTS:
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
         delay->setValue(30);
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
         QTRY_VERIFY_WITH_TIMEOUT(shows(&app.window, u"Saved."_s), 20s);
 
@@ -446,7 +446,7 @@ private Q_SLOTS:
         delay->setValue(30);
         journal.clear();
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":30})"};
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
         screenshot(&app.window, u"power"_s);
     }
