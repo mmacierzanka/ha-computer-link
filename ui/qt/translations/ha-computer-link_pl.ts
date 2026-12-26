@@ -105,6 +105,18 @@
         <translation>Adres:</translation>
     </message>
     <message>
+        <source>Notifications</source>
+        <translation>Powiadomienia</translation>
+    </message>
+    <message>
+        <source>Show &amp;notifications from Home Assistant</source>
+        <translation>Po&amp;kazuj powiadomienia z Home Assistant</translation>
+    </message>
+    <message>
+        <source>Warnings about a shutdown or restart are always shown.</source>
+        <translation>Ostrzeżenia o wyłączeniu i restarcie pokazują się zawsze.</translation>
+    </message>
+    <message>
         <source>Screen lock</source>
         <translation>Blokada ekranu</translation>
     </message>
@@ -123,10 +135,6 @@
     <message>
         <source>Pending:</source>
         <translation>Zaplanowane:</translation>
-    </message>
-    <message>
-        <source>&amp;Delay:</source>
-        <translation>Opóź&amp;nienie:</translation>
     </message>
     <message>
         <source>Wake-on-LAN</source>
@@ -235,6 +243,18 @@
     <message>
         <source>A&amp;bout</source>
         <translation>O progra&amp;mie</translation>
+    </message>
+    <message>
+        <source>&amp;Shutdown countdown:</source>
+        <translation>Odliczanie do &amp;wyłączenia:</translation>
+    </message>
+    <message>
+        <source>Res&amp;tart countdown:</source>
+        <translation>Odliczanie do &amp;restartu:</translation>
+    </message>
+    <message>
+        <source>System s&amp;witch countdown:</source>
+        <translation>Odliczanie do zmia&amp;ny systemu:</translation>
     </message>
     <message>
         <source>Version %1</source>
@@ -523,10 +543,6 @@
         <translation>%1h</translation>
     </message>
     <message>
-        <source>The delay must be between 5 and 600 seconds.</source>
-        <translation>Opóźnienie musi wynosić od 5 do 600 sekund.</translation>
-    </message>
-    <message>
         <source>There is no connection to Home Assistant. Try again when it is back.</source>
         <translation>Nie ma połączenia z Home Assistant. Spróbuj ponownie, gdy wróci.</translation>
     </message>
@@ -665,6 +681,10 @@
     <message>
         <source>Restart into %1 at %2, in %3</source>
         <translation>Restart: %1, o %2, za %3</translation>
+    </message>
+    <message>
+        <source>The countdown must be between 5 and 600 seconds.</source>
+        <translation>Odliczanie musi trwać od 5 do 600 sekund.</translation>
     </message>
     <message>
         <source>This system or boot entry no longer exists. Choose again.</source>

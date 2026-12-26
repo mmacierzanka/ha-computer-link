@@ -11,6 +11,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -180,7 +181,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
         tabStyle->setParent(m_tabs);
         m_tabs->tabBar()->setStyle(tabStyle);
     }
-    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
+    m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection(), createNotificationsSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()}),
                  createTab({m_systems}), createTab({createAboutSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
@@ -294,6 +295,21 @@ QWidget *SettingsWindow::createHomeAssistantSection()
     return section;
 }
 
+QWidget *SettingsWindow::createNotificationsSection()
+{
+    auto *section = new QGroupBox(tr("Notifications"));
+    m_allowNotifications = new QCheckBox(tr("Show &notifications from Home Assistant"));
+    connect(m_allowNotifications, &QCheckBox::toggled, this, &SettingsWindow::updateButtons);
+    auto *note = createValueLabel();
+    note->setText(tr("Warnings about a shutdown or restart are always shown."));
+    m_allowNotifications->setAccessibleDescription(note->text());
+    auto *form = createForm(section);
+    form->addRow(m_allowNotifications);
+    form->addRow(note);
+    m_notifications = section;
+    return section;
+}
+
 QWidget *SettingsWindow::createScreenSection()
 {
     auto *section = new QGroupBox(tr("Screen lock"));
@@ -313,13 +329,21 @@ QWidget *SettingsWindow::createShutdownSection()
     m_pending = createValueLabel();
     m_cancel = new QPushButton;
     connect(m_cancel, &QPushButton::clicked, this, &SettingsWindow::cancelShutdown);
-    m_delay = new QSpinBox;
-    m_delay->setRange(5, 600);
-    m_delay->setSuffix(tr(" s"));
-    connect(m_delay, &QSpinBox::valueChanged, this, &SettingsWindow::updateButtons);
-    auto *form = createForm(section);
-    addRow(form, tr("Pending:"), m_pending, m_cancel);
-    form->addRow(tr("&Delay:"), m_delay);
+    const auto createDelay = [this] {
+        auto *box = new QSpinBox;
+        box->setRange(5, 600);
+        box->setSuffix(tr(" s"));
+        connect(box, &QSpinBox::valueChanged, this, &SettingsWindow::updateButtons);
+        return box;
+    };
+    m_shutdownDelay = createDelay();
+    m_restartDelay = createDelay();
+    m_restartIntoDelay = createDelay();
+    m_shutdownForm = createForm(section);
+    addRow(m_shutdownForm, tr("Pending:"), m_pending, m_cancel);
+    m_shutdownForm->addRow(tr("&Shutdown countdown:"), m_shutdownDelay);
+    m_shutdownForm->addRow(tr("Res&tart countdown:"), m_restartDelay);
+    m_shutdownForm->addRow(tr("System s&witch countdown:"), m_restartIntoDelay);
     return section;
 }
 
@@ -594,12 +618,17 @@ void SettingsWindow::updateTimes()
                                         : tr("None"));
 }
 
-// Unlocking isn't offered when the service doesn't return the setting.
+// Settings that the service doesn't return (e.g. an older version or Windows) aren't offered.
 void SettingsWindow::updateScreenSection()
 {
     const bool canUnlock = m_settings.isEmpty() ? ServiceInfo::CanUnlock : m_settings.contains(u"allow_unlock");
     m_screen->setVisible(canUnlock);
     m_tabs->setTabText(Power, canUnlock ? tr("&Power && Lock") : tr("&Power"));
+    m_notifications->setVisible(m_settings.isEmpty() || m_settings.contains(u"allow_notifications"));
+    m_shutdownForm->setRowVisible(m_restartDelay,
+                                  m_settings.isEmpty() || m_settings.contains(u"restart_delay_seconds"));
+    m_shutdownForm->setRowVisible(m_restartIntoDelay,
+                                  m_hasOtherSystems && m_settings.contains(u"restart_into_delay_seconds"));
 }
 
 void SettingsWindow::updateButtons()
@@ -612,7 +641,10 @@ void SettingsWindow::updateButtons()
     m_cancel->setText(m_client->isRestart() ? tr("Cancel &restart") : tr("Cancel s&hutdown"));
     m_cancel->setEnabled(connected && m_client->shutdownAt().isValid());
     m_copyMac->setEnabled(connected && m_client->status()[u"network"].isObject());
-    m_delay->setEnabled(editable);
+    m_shutdownDelay->setEnabled(editable);
+    m_restartDelay->setEnabled(editable);
+    m_restartIntoDelay->setEnabled(editable);
+    m_allowNotifications->setEnabled(editable);
     m_systems->setEditable(editable);
     const bool unencrypted = Texts::isUnencrypted(m_client->status()[u"home_assistant"][u"url"].toString());
     const QString warning = Texts::unlockWarning(unencrypted);
@@ -775,30 +807,54 @@ void SettingsWindow::loadSettings()
 
 void SettingsWindow::loadSystems()
 {
-    if (!m_settings.contains(u"boot_entries")) // an older service
+    if (!m_settings.contains(u"boot_entries")) { // an older service
+        m_hasOtherSystems = false;
+        updateScreenSection();
+        updateButtons();
         return;
+    }
     m_client->loadSystems([this](const AgentClient::Reply &reply) {
-        if (reply.ok())
+        if (reply.ok()) {
+            m_hasOtherSystems = !reply.body[u"systems"].toArray().isEmpty();
             m_systems->setSystems(reply.body, m_client->status());
-        else if (reply.status != 404)
+        } else if (reply.status == 404) {
+            m_hasOtherSystems = false;
+        } else {
             showRequestError(reply);
-        if (reply.ok() || reply.status == 404)
+        }
+        if (reply.ok() || reply.status == 404) {
             m_tabs->setTabVisible(Systems, reply.ok());
+            updateScreenSection();
+            updateButtons();
+        }
     });
 }
 
 void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
+    if (!m_settings.contains(u"boot_entries")) {
+        m_hasOtherSystems = false;
+        m_tabs->setTabVisible(Systems, false);
+    }
     updateScreenSection();
     m_systems->setStored(std::as_const(m_settings)[u"boot_entries"].toObject(), keepEdits);
-    if (!m_settings.contains(u"boot_entries"))
-        m_tabs->setTabVisible(Systems, false);
     // While a number is only half typed, the field still has the old value, which would look like a change to save.
-    if (keepEdits && !old.isEmpty() && !m_delay->hasAcceptableInput())
-        m_settings[u"shutdown_delay_seconds"] = old[u"shutdown_delay_seconds"];
-    else if (!keepEdits || old.isEmpty() || m_delay->value() == old[u"shutdown_delay_seconds"].toInt())
-        m_delay->setValue(std::as_const(m_settings)[u"shutdown_delay_seconds"].toInt());
+    const auto fillDelay = [&](QSpinBox *box, const QString &key) {
+        if (!m_settings.contains(key))
+            return;
+        if (keepEdits && old.contains(key) && !box->hasAcceptableInput())
+            m_settings[key] = old[key];
+        else if (!keepEdits || !old.contains(key) || box->value() == old[key].toInt())
+            box->setValue(std::as_const(m_settings)[key].toInt());
+    };
+    fillDelay(m_shutdownDelay, u"shutdown_delay_seconds"_s);
+    fillDelay(m_restartDelay, u"restart_delay_seconds"_s);
+    fillDelay(m_restartIntoDelay, u"restart_into_delay_seconds"_s);
+    if (m_settings.contains(u"allow_notifications")
+        && (!keepEdits || !old.contains(u"allow_notifications")
+            || m_allowNotifications->isChecked() == old[u"allow_notifications"].toBool()))
+        m_allowNotifications->setChecked(std::as_const(m_settings)[u"allow_notifications"].toBool());
     if (!keepEdits || old.isEmpty() || m_allowUnlock->isChecked() == old[u"allow_unlock"].toBool())
         m_allowUnlock->setChecked(std::as_const(m_settings)[u"allow_unlock"].toBool());
 }
@@ -808,9 +864,17 @@ QJsonObject SettingsWindow::changes() const
     QJsonObject changes;
     if (m_settings.isEmpty())
         return changes;
-    if (m_delay->value() != m_settings[u"shutdown_delay_seconds"].toInt())
-        changes[u"shutdown_delay_seconds"] = m_delay->value();
-    if (m_allowUnlock->isChecked() != m_settings[u"allow_unlock"].toBool())
+    const auto addDelay = [&](const QSpinBox *box, const QString &key, bool active) {
+        if (active && m_settings.contains(key) && box->value() != m_settings[key].toInt())
+            changes[key] = box->value();
+    };
+    addDelay(m_shutdownDelay, u"shutdown_delay_seconds"_s, true);
+    addDelay(m_restartDelay, u"restart_delay_seconds"_s, true);
+    addDelay(m_restartIntoDelay, u"restart_into_delay_seconds"_s, m_hasOtherSystems);
+    if (m_settings.contains(u"allow_notifications")
+        && m_allowNotifications->isChecked() != m_settings[u"allow_notifications"].toBool())
+        changes[u"allow_notifications"] = m_allowNotifications->isChecked();
+    if (m_settings.contains(u"allow_unlock") && m_allowUnlock->isChecked() != m_settings[u"allow_unlock"].toBool())
         changes[u"allow_unlock"] = m_allowUnlock->isChecked();
     if (const QJsonObject choices = m_systems->choices(); choices != m_settings[u"boot_entries"].toObject())
         changes[u"boot_entries"] = choices;
@@ -830,9 +894,9 @@ void SettingsWindow::applyChanges()
         }
         // Brings up the rejected field when it is in another tab.
         const QString code = reply.body[u"error"][u"code"].toString();
-        if (code == u"invalid_delay" && !m_delay->isVisible()) {
+        if (code == u"invalid_delay" && !m_shutdownDelay->isVisible()) {
             m_tabs->setCurrentIndex(Power);
-            m_delay->setFocus();
+            m_shutdownDelay->setFocus();
         } else if (code == u"invalid_boot_entry") {
             m_tabs->setCurrentIndex(Systems);
             loadSystems(); // the lists have changed

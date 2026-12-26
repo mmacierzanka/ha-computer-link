@@ -51,7 +51,9 @@ QByteArray systemsAnswer(const QJsonValue &systems, const QJsonValue &entries = 
 
 QByteArray settingsWith(const QJsonObject &bootEntries)
 {
-    return json({{u"shutdown_delay_seconds"_s, 15}, {u"boot_entries"_s, bootEntries}});
+    return json({{u"shutdown_delay_seconds"_s, 15}, {u"restart_delay_seconds"_s, 15},
+                 {u"restart_into_delay_seconds"_s, 15}, {u"allow_notifications"_s, true},
+                 {u"boot_entries"_s, bootEntries}});
 }
 
 QStringList itemsOf(const QComboBox *list)
@@ -309,7 +311,7 @@ private Q_SLOTS:
         QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
         QTRY_VERIFY(delay->isEnabled());
         QCOMPARE(delay->value(), 45);
-        QTRY_VERIFY(app.window.findChild<QCheckBox *>()->isChecked());
+        QTRY_VERIFY(checkBox(&app.window, u"unlock"_s)->isChecked());
 
         journal.clear();
         button(&app.window, u"Save"_s)->click();
@@ -345,7 +347,7 @@ private Q_SLOTS:
         QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
 
         // What the user has changed stays, also a number that isn't complete.
-        auto *allow = app.window.findChild<QCheckBox *>();
+        auto *allow = checkBox(&app.window, u"unlock"_s);
         delay->setValue(45);
         change(R"({"shutdown_delay_seconds":30,"allow_unlock":true})");
         QTRY_VERIFY(allow->isChecked());
@@ -570,6 +572,89 @@ private Q_SLOTS:
         change(systemsAnswer(QJsonValue::Null));
         QVERIFY(lists().isEmpty());
         QVERIFY(!save->isEnabled());
+    }
+
+    void separateCountdownsAndNotifications()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body = json(
+            {{u"shutdown_delay_seconds"_s, 15}, {u"restart_delay_seconds"_s, 25},
+             {u"restart_into_delay_seconds"_s, 45}, {u"allow_notifications"_s, true},
+             {u"allow_unlock"_s, false}, {u"boot_entries"_s, QJsonObject{}}});
+        m_daemon->responses[u"GET /v1/systems"_s] = {200, systemsAnswer(QJsonArray())};
+        Fixture app;
+        app.window.present();
+        auto *allowNotifications = checkBox(&app.window, u"notifications from Home Assistant"_s);
+        QTRY_VERIFY(allowNotifications->isEnabled());
+        QVERIFY(allowNotifications->isVisible());
+        QVERIFY(allowNotifications->isChecked());
+        QVERIFY(shows(&app.window, u"Warnings about a shutdown or restart are always shown."_s));
+
+        // Disabling notifications sends only allow_notifications.
+        QAbstractButton *save = button(&app.window, u"Save"_s);
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {
+            200, json({{u"shutdown_delay_seconds"_s, 15}, {u"restart_delay_seconds"_s, 25},
+                       {u"restart_into_delay_seconds"_s, 45}, {u"allow_notifications"_s, false},
+                       {u"allow_unlock"_s, false}, {u"boot_entries"_s, QJsonObject{}}})};
+        allowNotifications->click();
+        journal.clear();
+        save->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"allow_notifications\":false}"_s});
+        QTRY_VERIFY(!allowNotifications->isChecked());
+        QVERIFY(!save->isEnabled());
+
+        // Without other systems, System switch countdown is hidden and its value isn't sent.
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
+        auto *shutdownDelay = spinBox(&app.window, u"Shutdown countdown:"_s);
+        auto *restartDelay = spinBox(&app.window, u"Restart countdown:"_s);
+        auto *restartIntoDelay = spinBox(&app.window, u"System switch countdown:"_s);
+        QVERIFY(shutdownDelay->isVisible());
+        QVERIFY(restartDelay->isVisible());
+        QVERIFY(!restartIntoDelay->isVisible());
+        QCOMPARE(shutdownDelay->value(), 15);
+        QCOMPARE(restartDelay->value(), 25);
+
+        restartDelay->setValue(30);
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {
+            200, json({{u"shutdown_delay_seconds"_s, 15}, {u"restart_delay_seconds"_s, 30},
+                       {u"restart_into_delay_seconds"_s, 45}, {u"allow_notifications"_s, false},
+                       {u"allow_unlock"_s, false}, {u"boot_entries"_s, QJsonObject{}}})};
+        journal.clear();
+        save->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"restart_delay_seconds\":30}"_s});
+
+        // Once another system exists, System switch countdown appears with its stored value.
+        m_daemon->responses[u"GET /v1/systems"_s] = {200, systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)})};
+        QEvent activated(QEvent::WindowActivate);
+        QApplication::sendEvent(&app.window, &activated);
+        QTRY_VERIFY(restartIntoDelay->isVisible());
+        QCOMPARE(restartIntoDelay->value(), 45);
+        restartIntoDelay->setValue(90);
+        journal.clear();
+        save->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"restart_into_delay_seconds\":90}"_s});
+    }
+
+    void oldServiceWithoutNewSettings()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body =
+            R"({"shutdown_delay_seconds":20,"allow_unlock":false,"boot_entries":{}})";
+        m_daemon->responses[u"GET /v1/systems"_s] = {200, systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)})};
+        Fixture app;
+        app.window.present();
+        auto *shutdownDelay = spinBox(&app.window, u"Shutdown countdown:"_s);
+        QTRY_VERIFY(shutdownDelay->isEnabled());
+        QCOMPARE(shutdownDelay->value(), 20);
+        QVERIFY(!checkBox(&app.window, u"notifications from Home Assistant"_s)->isVisible());
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
+        QVERIFY(shutdownDelay->isVisible());
+        QVERIFY(!spinBox(&app.window, u"Restart countdown:"_s)->isVisible());
+        QVERIFY(!spinBox(&app.window, u"System switch countdown:"_s)->isVisible());
+        shutdownDelay->setValue(30);
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {
+            200, R"({"shutdown_delay_seconds":30,"allow_unlock":false,"boot_entries":{}})"};
+        journal.clear();
+        button(&app.window, u"Save"_s)->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
     }
 
     void noSystemsToChooseFor_data()

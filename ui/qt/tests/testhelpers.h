@@ -7,12 +7,14 @@
 #include "settingswindow.h"
 
 #include <QAbstractButton>
+#include <QCheckBox>
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QRegularExpression>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -22,7 +24,8 @@
 
 using namespace Qt::StringLiterals;
 
-inline const QByteArray Settings = R"({"shutdown_delay_seconds":15,"allow_unlock":false})";
+inline const QByteArray Settings =
+    R"({"shutdown_delay_seconds":15,"restart_delay_seconds":15,"restart_into_delay_seconds":15,"allow_notifications":true,"allow_unlock":false})";
 inline const QString Url = u"https://ha.example.com"_s;
 inline const QStringList Schemes{u"http"_s, u"https"_s, u"file"_s, u"javascript"_s};
 
@@ -109,6 +112,26 @@ inline QLineEdit *field(const QWidget *window, const QString &label)
     for (const QLabel *candidate : labels) {
         if (candidate->text().remove(u'&') == label)
             return qobject_cast<QLineEdit *>(candidate->buddy());
+    }
+    return nullptr;
+}
+
+inline QSpinBox *spinBox(const QWidget *window, const QString &label)
+{
+    const auto labels = window->findChildren<QLabel *>();
+    for (const QLabel *candidate : labels) {
+        if (candidate->text().remove(u'&') == label)
+            return qobject_cast<QSpinBox *>(candidate->buddy());
+    }
+    return nullptr;
+}
+
+inline QCheckBox *checkBox(const QWidget *window, const QString &text)
+{
+    const auto boxes = window->findChildren<QCheckBox *>();
+    for (QCheckBox *candidate : boxes) {
+        if (candidate->text().remove(u'&').contains(text))
+            return candidate;
     }
     return nullptr;
 }
