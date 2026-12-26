@@ -127,3 +127,18 @@ func TestPlantedTemporaryFileIsReplaced(t *testing.T) {
 	}
 	checkPrivate(t, path)
 }
+
+func TestForeignSystemsFileIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), systemsFileName)
+	if err := saveFile(path, systemsFile{choices{windowsID: linuxID}}); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivate(t, path)
+	if got := loadChoices(path); len(got) != 1 {
+		t.Errorf("own: %v", got)
+	}
+	giveAway(t, path, "S-1-5-32-545")
+	if got := loadChoices(path); len(got) != 0 {
+		t.Errorf("foreign: %v", got)
+	}
+}
