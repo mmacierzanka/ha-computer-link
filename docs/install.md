@@ -8,9 +8,34 @@ There are two parts: the service `ha-computer-linkd` and the optional GUI `ha-co
 
 The program follows the language of the system: Polish, or English everywhere else. This page uses the English names.
 
+The easiest way is a package from the release, for Arch Linux, Debian 13, Ubuntu 26.04 and 26.10. On other distributions [build it from source](#building-from-source).
+
+## Packages
+
+From version 0.6.1 the newest [release](https://github.com/mmacierzanka/ha-computer-link/releases/latest) has packages for x86-64 computers. They appear a few minutes after the release itself. Download both files for your distribution into an empty directory, or for the service alone the one without `tray` in its name, and run the command there. If you installed the program with `sudo make install` before, [uninstall that](#uninstalling) first. The settings and the pairing stay.
+
+Arch Linux and derivatives:
+
+```sh
+sudo pacman -Syu
+sudo pacman -U ha-computer-link-*.pkg.tar.zst
+```
+
+The package is built with the libraries that Arch Linux has on the day of the release. If the program stops starting after a later update of the system, usually with `error while loading shared libraries` or `version … not found` in a terminal, [build it yourself](#arch-linux-and-derivatives): that uses the libraries you have. The same helps on a derivative whose libraries are older.
+
+Debian 13, Ubuntu 26.04 and 26.10:
+
+```sh
+sudo apt install ./ha-computer-link*.deb
+```
+
+The service is installed, but disabled. Continue with the [first run](#first-run).
+
+## Building from source
+
 The commands below build the newest [release](https://github.com/mmacierzanka/ha-computer-link/releases), not the development state in `main`.
 
-## Arch Linux and derivatives
+### Arch Linux and derivatives
 
 ```sh
 git clone https://github.com/mmacierzanka/ha-computer-link.git
@@ -27,7 +52,7 @@ makepkg -sf
 sudo pacman -U $(makepkg --packagelist | grep -v -- -tray-)
 ```
 
-## Debian and Ubuntu, Fedora, openSUSE
+### Debian and Ubuntu, Fedora, openSUSE
 
 1. Install the build dependencies. For the service alone, `git`, `make`, Go and a C compiler (`gcc`) are enough.
 
@@ -239,7 +264,11 @@ Home Assistant can turn the computer on only if both the network card and the fi
 
 ## Upgrading
 
-See the [releases](https://github.com/mmacierzanka/ha-computer-link/releases) for what is new. In the directory you cloned, switch to the newest one:
+See the [releases](https://github.com/mmacierzanka/ha-computer-link/releases) for what is new.
+
+With a [package](#packages), download the new files and install them with the same command. The service restarts only if it was running.
+
+If you built it from source, switch to the newest release in the directory you cloned:
 
 ```sh
 git fetch --tags
@@ -275,7 +304,7 @@ sudo systemctl restart ha-computer-linkd
 
 To remove the computer from Home Assistant too, delete its entry there.
 
-Arch Linux and derivatives:
+Arch Linux and derivatives, also if you built it yourself:
 
 ```sh
 sudo pacman -Rs ha-computer-link-tray ha-computer-link
@@ -283,7 +312,13 @@ sudo pacman -Rs ha-computer-link-tray ha-computer-link
 
 For the service alone: `sudo pacman -Rs ha-computer-link`.
 
-Debian and Ubuntu, Fedora, openSUSE, in the directory you installed from:
+Debian and Ubuntu with the package, which removes both parts:
+
+```sh
+sudo apt remove ha-computer-link
+```
+
+Debian and Ubuntu, Fedora, openSUSE built from source, in the directory you installed from:
 
 ```sh
 sudo systemctl disable --now ha-computer-linkd
@@ -293,7 +328,9 @@ sudo systemctl daemon-reload
 
 For the service alone use `sudo make uninstall-daemon`.
 
-Disabling the service also stops the socket of its helper `ha-computer-link-boot-next`. This leaves the settings and the key for Home Assistant in `/var/lib/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
+Disabling the service also stops the socket of its helper `ha-computer-link-boot-next`. This leaves the settings and the key for Home Assistant in `/var/lib/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. `sudo apt purge` instead of `sudo apt remove` also deletes that directory: all settings, the chosen boot entries of other systems and the key are lost, and the computer has to be paired again. The account stays.
+
+To remove both, with any kind of installation:
 
 ```sh
 sudo rm -r /var/lib/ha-computer-link

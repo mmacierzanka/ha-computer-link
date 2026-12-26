@@ -14,7 +14,7 @@ actionsdir := $(PREFIX)/share/polkit-1/actions
 rulesdir := $(PREFIX)/share/polkit-1/rules.d
 
 TARGETS := build test lint install uninstall
-.PHONY: $(TARGETS) $(TARGETS:%=%-daemon) $(TARGETS:%=%-gui) clean
+.PHONY: $(TARGETS) $(TARGETS:%=%-daemon) $(TARGETS:%=%-gui) deb clean
 
 build: build-daemon build-gui
 test: test-daemon test-gui
@@ -69,6 +69,18 @@ install-gui:
 uninstall-gui:
 	@test -f $(BUILD)/gui/install_manifest.txt || { echo "Run 'make build-gui' and 'make install-gui' first to recreate the list of installed files."; exit 1; }
 	while read -r f || [ -n "$$f" ]; do rm -f "$(DESTDIR)$$f"; done < $(BUILD)/gui/install_manifest.txt
+
+# Builds the last commit, as packaging/arch does. The changelog is written here, so that the version stays in one place.
+# After an earlier build: make clean deb
+deb: src := $(BUILD)/deb/ha-computer-link
+deb:
+	mkdir -p $(BUILD)
+	mkdir $(BUILD)/deb $(src)
+	git archive HEAD | tar -x -C $(src)
+	mv $(src)/packaging/debian $(src)/debian
+	printf '%s\n' 'ha-computer-link ($(VERSION)) unstable; urgency=medium' '' '  * Release $(VERSION).' '' \
+		" -- $$(sed -n 's/^Maintainer: //p' $(src)/debian/control)  $$(git log -1 --format=%aD)" > $(src)/debian/changelog
+	cd $(src) && dpkg-buildpackage -b -us -uc
 
 clean:
 	rm -rf $(BUILD)

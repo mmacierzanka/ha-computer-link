@@ -1,0 +1,49 @@
+Source: ha-computer-link
+Section: net
+Priority: optional
+Maintainer: Marcin Macierzanka <mmacierzanka@users.noreply.github.com>
+Homepage: https://github.com/mmacierzanka/ha-computer-link
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-installsysusers,
+ cmake,
+ dbus-daemon <!nocheck>,
+ golang (>= 2:1.24~),
+ libkf6notifications-dev,
+ libkf6statusnotifieritem-dev,
+ qt6-base-dev (>= 6.8),
+ qt6-svg-dev (>= 6.8),
+ qt6-svg-plugins (>= 6.8) <!nocheck>,
+ qt6-tools-dev (>= 6.8),
+
+Package: ha-computer-link
+Architecture: amd64
+Depends:
+ polkitd (>= 124),
+ systemd (>= 257),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: connect this computer to Home Assistant (system service)
+ Home Assistant can shut down, restart and lock this computer and send
+ notifications to it. The service opens the connection itself and works without
+ a desktop.
+ .
+ After the installation it is disabled. Enable it in the window of
+ ha-computer-link-tray or with systemctl.
+
+Package: ha-computer-link-tray
+Architecture: amd64
+Section: utils
+Depends:
+ ha-computer-link (= ${binary:Version}),
+ hicolor-icon-theme,
+ qt6-svg-plugins (>= 6.8),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends: qt6-translations-l10n
+Description: tray icon and settings window for ha-computer-link
+ Shows the countdown before a shutdown or a restart, which can be cancelled
+ there, and notifications from Home Assistant. Its window enables the service
+ and pairs the computer.
