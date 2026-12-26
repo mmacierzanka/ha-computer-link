@@ -1,0 +1,42 @@
+[Unit]
+Description=HA Computer Link: helper for restarting into another system
+Documentation=https://github.com/mmacierzanka/ha-computer-link
+# Stopping goes the other way round: logind still tells the helper whether the restart has begun.
+After=dbus.service systemd-logind.service
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/ha-computer-linkd --boot-next
+StandardInput=socket
+StandardOutput=socket
+# Not the socket, which systemd would use by default.
+StandardError=journal
+
+# It runs as root, because only root can write UEFI variables, but without any capability.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+# The only exception. It doesn't exist on a computer started in the BIOS mode.
+ReadWritePaths=-/sys/firmware/efi/efivars
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

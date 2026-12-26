@@ -31,6 +31,8 @@ jobs:
           /etc/xdg/autostart/io.github.mmacierzanka.ha-computer-link.desktop
           /usr/bin/ha-computer-link-tray
           /usr/bin/ha-computer-linkd
+          /usr/lib/systemd/system/ha-computer-link-boot-next.socket
+          /usr/lib/systemd/system/ha-computer-link-boot-next@.service
           /usr/lib/systemd/system/ha-computer-linkd.service
           /usr/lib/sysusers.d/ha-computer-link.conf
           /usr/share/applications/io.github.mmacierzanka.ha-computer-link.desktop
@@ -64,3 +66,4 @@ jobs:
           cd packaging/arch
           sudo -u builder makepkg -si --noconfirm
           pacman -Ql ha-computer-link ha-computer-link-tray
+      - run: systemd-analyze verify /usr/lib/systemd/system/ha-computer-link*

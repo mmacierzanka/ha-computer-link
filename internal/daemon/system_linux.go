@@ -40,12 +40,13 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("system bus: %w", err)
 	}
 	defer conn.Close()
-	bus := &systemBus{conn: conn, dryRun: opts.DryRun, countdown: newLock()}
+	bus := &systemBus{conn: conn, call: conn.Object(logindName, logindPath).CallWithContext, dryRun: opts.DryRun, countdown: newLock()}
 	return serve(ctx, opts, bus, bus.watch, func(*daemon) {})
 }
 
 type systemBus struct {
 	conn        *dbus.Conn
+	call        func(ctx context.Context, method string, flags dbus.Flags, args ...any) *dbus.Call // of the manager in logind
 	dryRun      bool
 	polkitCalls atomic.Uint64
 
@@ -115,12 +116,18 @@ func (b *systemBus) watch(d *daemon) error {
 }
 
 func (b *systemBus) preparing(ctx context.Context) (sleep bool, shutdown string, err error) {
-	var metadata map[string]dbus.Variant
-	err = errors.Join(b.property(ctx, "PreparingForSleep", &sleep), b.property(ctx, "PreparingForShutdownWithMetadata", &metadata))
-	if metadata["preparing"].Value() == true {
-		shutdown = byeReason(metadata["type"].Value())
+	active, kind, err := b.shutdownInProgress(ctx)
+	if active {
+		shutdown = byeReason(kind)
 	}
-	return sleep, shutdown, err
+	return sleep, shutdown, errors.Join(b.property(ctx, "PreparingForSleep", &sleep), err)
+}
+
+// shutdownInProgress returns the type that logind has begun, e.g. "reboot".
+func (b *systemBus) shutdownInProgress(ctx context.Context) (active bool, kind any, err error) {
+	var metadata map[string]dbus.Variant
+	err = b.property(ctx, "PreparingForShutdownWithMetadata", &metadata)
+	return metadata["preparing"].Value() == true, metadata["type"].Value(), err
 }
 
 // shutdownReason is for the moment when logind has just announced a shutdown.
@@ -155,7 +162,7 @@ func (b *systemBus) delaySleep(ctx context.Context) (io.Closer, error) {
 func (b *systemBus) logind(ctx context.Context, method string, args ...any) *dbus.Call {
 	ctx, cancel := context.WithTimeout(ctx, logindTimeout)
 	defer cancel()
-	return b.conn.Object(logindName, logindPath).CallWithContext(ctx, method, 0, args...)
+	return b.call(ctx, method, 0, args...)
 }
 
 func (b *systemBus) property(ctx context.Context, name string, value any) error {
