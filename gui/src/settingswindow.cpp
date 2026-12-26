@@ -212,8 +212,10 @@ QScrollArea *SettingsWindow::createTab(const QList<QWidget *> &sections)
 {
     auto *content = new QWidget;
     auto *layout = new QVBoxLayout(content);
-    for (QWidget *section : sections)
+    for (QWidget *section : sections) {
         layout->addWidget(section);
+        section->installEventFilter(this);
+    }
     layout->addStretch();
     content->installEventFilter(this);
     auto *scroll = new QScrollArea;
@@ -433,8 +435,10 @@ bool SettingsWindow::event(QEvent *event)
 
 bool SettingsWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    if (event->type() == QEvent::LayoutRequest)
+    if (event->type() == QEvent::LayoutRequest) {
+        static_cast<QWidget *>(watched)->layout()->activate(); // Qt doesn't do it in a hidden tab
         QMetaObject::invokeMethod(this, &SettingsWindow::growToFit, Qt::QueuedConnection);
+    }
     return QDialog::eventFilter(watched, event);
 }
 

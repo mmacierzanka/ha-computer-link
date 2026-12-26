@@ -688,12 +688,28 @@ private Q_SLOTS:
         if (app.window.frameGeometry().height() >= app.window.screen()->availableGeometry().height())
             QSKIP("The screen is too small");
         const int smallest = app.window.height();
-        for (const int tab : {0, 1}) {
+        for (const int tab : {0, 1, 3}) {
             app.window.findChild<QTabWidget *>()->setCurrentIndex(tab);
             QTest::qWait(50);
             QCOMPARE(app.window.height(), smallest);
             QCOMPARE(hidden(), 0);
         }
+
+        // It also knows about a text that got longer in another tab.
+        const QJsonObject network = m_daemon->status[u"network"].toObject();
+        QJsonObject longNetwork = network;
+        longNetwork[u"interface"_s] = u"interface "_s.repeated(40);
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(0);
+        m_daemon->setStatus({{u"network"_s, longNetwork}});
+        QTRY_VERIFY(app.window.height() > smallest);
+        const int withLongText = app.window.height();
+        app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
+        QTest::qWait(50);
+        QCOMPARE(app.window.height(), withLongText);
+        QCOMPARE(hidden(), 0);
+        m_daemon->setStatus({{u"network"_s, network}});
+        QTRY_COMPARE(app.window.minimumHeight(), smallest);
+        app.window.resize(1, 1);
 
         // The minimum follows the text, the size stays.
         m_daemon->setStatus({{u"restart_into_error"_s, QJsonObject{{u"system"_s, u"Windows"_s}, {u"code"_s, u"internal"_s},
