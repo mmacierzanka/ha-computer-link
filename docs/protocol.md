@@ -697,6 +697,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
 - With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - Whoever controls Home Assistant can start another system of the computer, but only one for which an administrator has chosen an entry on the computer itself, so none by default. That system may be less protected, e.g. log a user in by itself. Home Assistant sends only its `agent_id`, never an entry, a path or a command. The names and suggestions it sends are shown as plain text and start nothing by themselves.
+- Locally, `POST /v1/restart-into` also starts only a system with an administrator-chosen boot entry and does not expose general shutdown or restart. It succeeds without a password or UAC prompt only for a caller who can already restart the computer locally: on Linux, root, the service user, or a process authorized non-interactively by polkit (`io.github.mmacierzanka.ha-computer-link.restart-into` on a single-user machine, or `restart-into-multiple-sessions` when another user has a `user` session in logind); on Windows, LocalSystem, the service user, an elevated administrator, or a caller in the active console session whose token holds `SeShutdownPrivilege` while no other session has a logged-in user. Remote, inactive, unprivileged and multi-user callers receive `403 forbidden`.
 - An `agent_id` isn't a secret. The other systems of the entry and the local users can see it, but without a code or a key it is of no use.
 - On Linux the only part that runs as root is the [helper](#restarting-into-another-system-on-linux) that writes `BootNext`. It takes one ID from the service and checks it against the entries of the firmware, but it can't check the choice of the administrator, because the service itself keeps it. So whoever takes over the service can start any active entry of `BootOrder` once, e.g. a USB stick, but can't add an entry or change the order.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
@@ -767,12 +768,14 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`. On Windows also `allow_unlock` |
-| 403 | `forbidden` | the administrator authorization was refused or dismissed. On Windows the caller isn't an administrator |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`, empty `agent_id`. On Windows also `allow_unlock` |
+| 403 | `forbidden` | authorization was refused or dismissed, or the caller isn't allowed to configure the service or restart the computer |
 | 404 | `not_found` | unknown endpoint |
 | 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
 | 405 | `method_not_allowed` | |
+| 409 | `blocked` | another program is blocking restart (`POST /v1/restart-into`, Linux only) |
 | 422 | `invalid_delay` | the delay is outside 5–600 |
 | 422 | `invalid_boot_entry` | `boot_entries` has a new choice for an unknown system or of an unknown boot entry |
+| 422 | `no_boot_entry` | the system is unknown, has no chosen boot entry, the chosen entry no longer exists, or UEFI variables can't be read (`POST /v1/restart-into`) |
 | 500 | `internal` | anything else, e.g. logind is unavailable |
 | 503 | `not_connected` | a button was clicked without a connection to Home Assistant |
