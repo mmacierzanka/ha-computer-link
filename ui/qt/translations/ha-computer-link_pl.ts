@@ -77,8 +77,8 @@
         <translation>Usługa</translation>
     </message>
     <message>
-        <source>Once enabled, the service starts with the computer and the tray icon appears after you log in.</source>
-        <translation>Włączona usługa uruchamia się razem z komputerem, a ikona w zasobniku pojawia się po zalogowaniu.</translation>
+        <source>The service starts with the computer and the tray icon appears after you log in.</source>
+        <translation>Usługa uruchamia się razem z komputerem, a ikona w zasobniku pojawia się po zalogowaniu.</translation>
     </message>
     <message>
         <source>State:</source>
@@ -143,6 +143,10 @@
     <message>
         <source>MAC address:</source>
         <translation>Adres MAC:</translation>
+    </message>
+    <message>
+        <source>&amp;Enable permanently</source>
+        <translation>&amp;Włącz na stałe</translation>
     </message>
     <message>
         <source>Enable &amp;service</source>
@@ -351,16 +355,16 @@
         <translation>Uruchamianie…</translation>
     </message>
     <message>
-        <source>Running, but it won&apos;t start with the computer</source>
-        <translation>Działa, ale nie uruchomi się razem z komputerem</translation>
+        <source>Enabled (won&apos;t start with the system)</source>
+        <translation>Włączona (nie uruchomi się wraz z systemem)</translation>
     </message>
     <message>
-        <source>Running</source>
-        <translation>Działa</translation>
+        <source>Enabled</source>
+        <translation>Włączona</translation>
     </message>
     <message>
-        <source>Running, but it doesn&apos;t respond. Trying to connect…</source>
-        <translation>Działa, ale nie odpowiada. Próba połączenia…</translation>
+        <source>Enabled, but it doesn&apos;t respond. Trying to connect…</source>
+        <translation>Włączona, ale nie odpowiada. Próba połączenia…</translation>
     </message>
     <message>
         <source>it exited with code %1.</source>

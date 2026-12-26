@@ -552,6 +552,7 @@ private Q_SLOTS:
         QFETCH(const QString, text);
         const ServiceView view = Texts::service(info, false);
         QTEST(view.action, "action");
+        QCOMPARE(view.untilRestart, text == u"won't start"_s);
         QTEST(info.inUse(), "inUse");
         QVERIFY2(view.text.contains(text), qPrintable(view.text));
     }

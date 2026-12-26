@@ -1218,7 +1218,7 @@ private Q_SLOTS:
         QTest::newRow("missing") << info(u"not-found"_s, u"inactive"_s, {}) << false << None << u"ha-computer-link package"_s;
         QTest::newRow("disabled") << info(loaded, u"inactive"_s, disabled) << false << Enable << u"Disabled"_s;
         QTest::newRow("stopped") << info(loaded, u"inactive"_s, enabled) << false << Enable << u"Stopped"_s;
-        QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Running"_s;
+        QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Enabled"_s;
         QTest::newRow("no answer") << info(loaded, u"active"_s, enabled) << false << Disable << u"doesn't respond"_s;
         QTest::newRow("not at boot") << info(loaded, u"active"_s, disabled) << true << Enable << u"won't start"_s;
         QTest::newRow("starting") << info(loaded, u"activating"_s, enabled) << false << Disable << u"Starting"_s;
@@ -1240,6 +1240,7 @@ private Q_SLOTS:
         QFETCH(const QString, text);
         const ServiceView view = Texts::service(info, connected);
         QTEST(view.action, "action");
+        QCOMPARE(view.untilRestart, text == u"won't start"_s);
         QVERIFY2(view.text.contains(text), qPrintable(view.text));
     }
 
@@ -1281,8 +1282,8 @@ private Q_SLOTS:
         m_systemd->setUnit(u"active"_s, u"disabled"_s);
         Fixture app;
         app.window.present();
-        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
-        QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
+        QTRY_VERIFY(button(&app.window, u"Enable permanently"_s));
+        QTRY_VERIFY(button(&app.window, u"Enable permanently"_s)->hasFocus());
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
         openTab(&app.window, u"Power & Lock"_s);

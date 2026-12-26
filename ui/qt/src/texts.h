@@ -11,6 +11,7 @@ enum class ServiceAction { None, Enable, Disable, Restart };
 struct ServiceView {
     QString text;
     ServiceAction action = ServiceAction::None;
+    bool untilRestart = false; // enabled, but won't start with the system
 };
 
 // Turns the state of the service and the daemon into what the user reads.

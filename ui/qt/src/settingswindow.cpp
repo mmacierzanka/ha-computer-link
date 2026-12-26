@@ -237,7 +237,7 @@ QWidget *SettingsWindow::createServiceSection()
     m_serviceButton = new QPushButton;
     connect(m_serviceButton, &QPushButton::clicked, this, &SettingsWindow::changeService);
     auto *note = createValueLabel();
-    note->setText(tr("Once enabled, the service starts with the computer and the tray icon appears after you log in."));
+    note->setText(tr("The service starts with the computer and the tray icon appears after you log in."));
     auto *form = createForm(section);
     addRow(form, tr("State:"), m_serviceState, m_serviceButton);
     form->addRow(note);
@@ -482,7 +482,7 @@ void SettingsWindow::updateState()
     m_action = service.action;
     m_serviceState->setText(service.text);
     if (m_action == ServiceAction::Enable)
-        m_serviceButton->setText(tr("Enable &service"));
+        m_serviceButton->setText(service.untilRestart ? tr("&Enable permanently") : tr("Enable &service"));
     else if (m_action == ServiceAction::Disable)
         m_serviceButton->setText(tr("Disable &service"));
     else
