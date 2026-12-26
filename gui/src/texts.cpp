@@ -202,7 +202,7 @@ QString Texts::connectionError(const QJsonObject &error)
     const QString system = error[u"system"].toString();
     const QString text = system.isEmpty()
         ? tr("Another system of this computer is running at the same time, e.g. in a virtual machine.")
-        : tr("Another system of this computer is running at the same time, e.g. in a virtual machine: %1.")
+        : tr("Another system of this computer is running at the same time: %1 (e.g. in a virtual machine).")
               .arg(breakable(system));
     return text + u' '
            + tr("They push each other out. Give one of them an entry of its own in Home Assistant: remove it with "
@@ -213,16 +213,16 @@ QString Texts::restartError(const QJsonObject &error)
 {
     const QString code = error[u"code"].toString();
     if (code == u"no_boot_entry")
-        return tr("The boot entry chosen for this system no longer exists. Choose another one in the settings, on the "
-                  "Systems tab.");
+        return tr("No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the "
+                  "settings, on the Systems tab.");
     if (code == u"boot_next_failed")
         return tr("The firmware didn't accept the boot entry. Try again. If it doesn't help, restart the computer "
                   "yourself and choose the system in the boot menu of the mainboard.");
     if (code == u"blocked")
         return tr("Another program is blocking the restart, e.g. a system update. Try again when it has finished.");
     if (code == u"internal")
-        return tr("The computer may have been asleep at the end of the countdown. Try again. If this happens again, the "
-                  "log of the service tells why.");
+        return tr("The restart failed, e.g. because the computer was asleep at the end of the countdown. Try again. If "
+                  "this happens again, the log of the service tells why.");
     return Texts::error(code, error[u"message"].toString());
 }
 

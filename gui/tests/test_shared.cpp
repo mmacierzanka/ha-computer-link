@@ -12,6 +12,7 @@
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTranslator>
 #include <QWindow>
 
@@ -510,6 +511,10 @@ private Q_SLOTS:
         QCOMPARE(currentTab(&app.window), u"Systems"_s);
         QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
 
+        change(systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)}, QJsonArray()));
+        QVERIFY(shows(&app.window, u"no boot entry that can be chosen"_s));
+        QCOMPARE(itemsOf(lists()[0]), (QStringList{u"Not chosen"_s, u"The chosen entry no longer exists"_s}));
+
         // The stored choices stay when the lists are unknown.
         change(systemsAnswer(QJsonValue::Null));
         QVERIFY(lists().isEmpty());
@@ -575,7 +580,7 @@ private Q_SLOTS:
         QJsonArray systems;
         QJsonArray entries;
         for (int i = 0; i < 14; ++i) {
-            const QString number = u"%1"_s.arg(i, 4, 16, u'0');
+            const QString number = u"%1"_s.arg(i, 4, 16, QChar(u'0'));
             systems << system(number.repeated(16), QString(98, u'W') + number.last(2));
             entries << entry(number, number, QString(100, u'W'));
         }
@@ -606,6 +611,10 @@ private Q_SLOTS:
                           Qt::NoScrollPhase, false);
         QApplication::sendEvent(lists().last(), &wheel);
         QCOMPARE(last->currentIndex(), 0);
+        auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
+        bar->setFocus();
+        QTest::keyClick(bar, Qt::Key_Tab);
+        QVERIFY(lists().first()->hasFocus());
         lists()[12]->setFocus();
         QTest::keyClick(lists()[12], Qt::Key_Tab);
         QVERIFY(last->hasFocus());
@@ -662,7 +671,7 @@ private Q_SLOTS:
         QJsonObject error{{u"code"_s, u"replaced"_s}, {u"message"_s, u"For the log"_s}};
         QVERIFY(Texts::connectionError(error).contains(u"disk was cloned"));
         error[u"system"_s] = u"Windows"_s;
-        QVERIFY(Texts::connectionError(error).contains(u"in a virtual machine: Windows."));
+        QVERIFY(Texts::connectionError(error).contains(u"at the same time: Windows ("));
         error[u"system"_s] = QString();
         QVERIFY(Texts::connectionError(error).contains(u"in a virtual machine. They"));
     }

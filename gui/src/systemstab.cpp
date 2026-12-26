@@ -26,6 +26,7 @@ public:
         setMinimumContentsLength(20);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         view()->setTextElideMode(Qt::ElideMiddle);
+        setFocusPolicy(Qt::StrongFocus); // not with the wheel
     }
 
 protected:
@@ -89,8 +90,8 @@ void SystemsTab::setSystems(const QJsonObject &answer, const QJsonObject &homeAs
         const bool suggests = std::any_of(systems.begin(), systems.end(), [](const QJsonValue &system) {
             return system[u"suggested_boot_entry"].isString();
         });
-        reason = tr("Home Assistant gets a button “Restart into …” for each system with a chosen boot entry. Choose "
-                    "the one that starts the system directly, as in the boot menu of the mainboard.");
+        reason = tr("The button “Restart into …” in Home Assistant works for each system with a chosen boot entry. "
+                    "Choose the one that starts the system directly, as in the boot menu of the mainboard.");
         if (suggests)
             reason += u' ' + tr("The suggested one is what the system was last started from.");
         if (entries.isEmpty())
@@ -151,6 +152,12 @@ void SystemsTab::createRows(const QJsonArray &systems)
         m_lists << list;
     }
     m_text->parentWidget()->layout()->addWidget(m_rows);
+    // Otherwise what is added later comes after the buttons of the window.
+    QWidget *previous = m_text;
+    for (QComboBox *list : std::as_const(m_lists)) {
+        setTabOrder(previous, list);
+        previous = list;
+    }
 }
 
 void SystemsTab::updateLists(const QJsonObject &edits)

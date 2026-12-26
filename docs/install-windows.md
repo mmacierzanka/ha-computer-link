@@ -54,7 +54,7 @@ For a computer with Windows and another system, e.g. Linux, see [Dual boot](http
 
 Home Assistant can restart the computer from Windows into another system, e.g. Linux, and back. It needs version 0.6.0 of the program and of the integration, a computer that starts with UEFI, and both systems paired as [one device](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
-On the **Systems** tab of the window choose the boot entry that starts the other system directly, as in the boot menu of the mainboard, and select **Apply**. Home Assistant then gets a button **Restart into …**. For the way back choose the entry of Windows [in the other system](install.md#restarting-into-another-system).
+On the **Systems** tab of the window choose the boot entry that starts the other system directly, as in the boot menu of the mainboard, and select **Apply**. The button **Restart into …** of that system then works in Home Assistant. For the way back choose the entry of Windows [in the other system](install.md#restarting-into-another-system).
 
 ## UAC prompts
 

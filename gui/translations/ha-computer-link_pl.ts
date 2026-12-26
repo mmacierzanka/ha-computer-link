@@ -256,8 +256,8 @@
         <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
     </message>
     <message>
-        <source>Home Assistant gets a button “Restart into …” for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
-        <translation>Home Assistant dostanie przycisk „Uruchom ponownie: …” dla każdego systemu z wybranym wpisem rozruchowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu rozruchowym płyty głównej.</translation>
+        <source>The button “Restart into …” in Home Assistant works for each system with a chosen boot entry. Choose the one that starts the system directly, as in the boot menu of the mainboard.</source>
+        <translation>Przycisk „Uruchom ponownie: …” w Home Assistancie działa dla każdego systemu z wybranym wpisem rozruchowym. Wybierz ten, który uruchamia system bezpośrednio, tak jak w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>The suggested one is what the system was last started from.</source>
@@ -627,16 +627,16 @@
         <translation>Jednocześnie działa inny system tego komputera, np. w maszynie wirtualnej.</translation>
     </message>
     <message>
-        <source>Another system of this computer is running at the same time, e.g. in a virtual machine: %1.</source>
-        <translation>Jednocześnie działa inny system tego komputera, np. w maszynie wirtualnej: %1.</translation>
+        <source>Another system of this computer is running at the same time: %1 (e.g. in a virtual machine).</source>
+        <translation>Jednocześnie działa inny system tego komputera: %1 (np. w maszynie wirtualnej).</translation>
     </message>
     <message>
         <source>They push each other out. Give one of them an entry of its own in Home Assistant: remove it with Reconfigure &gt; Remove a system, then pair it with Add integration.</source>
         <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistancie: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
     </message>
     <message>
-        <source>The boot entry chosen for this system no longer exists. Choose another one in the settings, on the Systems tab.</source>
-        <translation>Wpis rozruchowy wybrany dla tego systemu już nie istnieje. Wybierz inny w ustawieniach, w zakładce Systemy.</translation>
+        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Systems tab.</source>
+        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Systemy.</translation>
     </message>
     <message>
         <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>
@@ -647,8 +647,8 @@
         <translation>Inny program blokuje restart, np. aktualizacja systemu. Spróbuj ponownie, gdy się zakończy.</translation>
     </message>
     <message>
-        <source>The computer may have been asleep at the end of the countdown. Try again. If this happens again, the log of the service tells why.</source>
-        <translation>Komputer mógł być uśpiony pod koniec odliczania. Spróbuj ponownie. Jeśli to się powtórzy, przyczyna będzie w dzienniku usługi.</translation>
+        <source>The restart failed, e.g. because the computer was asleep at the end of the countdown. Try again. If this happens again, the log of the service tells why.</source>
+        <translation>Restart się nie udał, np. dlatego, że pod koniec odliczania komputer był uśpiony. Spróbuj ponownie. Jeśli to się powtórzy, przyczyna będzie w dzienniku usługi.</translation>
     </message>
     <message>
         <source>Another computer uses the same key, usually because its disk was cloned. Give one of them a new MachineGuid in the registry, restart that computer and pair it.</source>

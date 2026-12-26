@@ -417,11 +417,17 @@ private Q_SLOTS:
             m_daemon->setStatus({{u"shutdown"_s, shutdown}});
             QTRY_COMPARE(title(), u"This computer is about to restart into "_s + system);
             QVERIFY(m_notifications->visible.first().text.startsWith(
-                u"Restart into %1 at "_s.arg(system.toHtmlEscaped())));
+                u"Restart into %1 at "_s.arg(system))); // the fake server shows no markup
             QCOMPARE(cancel->text(), u"&Cancel restart into "_s + QString(system).replace(u'&', u"&&"_s));
             QVERIFY((plasmaIcon ? plasmaIcon->toolTipTitle() : icon->toolTip())
                         .contains(u"Restarting into %1. At "_s.arg(system)));
         }
+
+        // Without the service nobody restarts the computer.
+        m_daemon->stop();
+        QTRY_VERIFY(!app.client.isConnected());
+        QVERIFY(!app.client.shutdownAt().isValid());
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
     void failedRestartIsReported()
