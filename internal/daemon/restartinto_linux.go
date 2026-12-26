@@ -109,7 +109,9 @@ func (b *systemBus) wait(d *daemon, next shutdownStatus, lead time.Duration) err
 		case left <= 0:
 			return errMissed
 		case err == nil && left <= lead:
-			return nil
+			if sleep, _, err := b.preparing(b.ending); err == nil && !sleep {
+				return nil
+			}
 		}
 		select {
 		case <-changed:
@@ -131,47 +133,56 @@ func (b *systemBus) restart(d *daemon, next shutdownStatus) error {
 	if err := b.wait(d, next, restartLead); err != nil {
 		return err
 	}
-	if !b.setBegun(next, true) {
+	if !b.owns(next, true) {
 		return errReplaced
 	}
 	// Without a time limit: as long as there is no answer, the computer may still restart, so BootNext has to stay.
 	if err := b.call(context.Background(), logindManager+".Reboot", 0, false).Err; err != nil {
-		b.setBegun(next, false)
 		return b.refusal(context.Background(), err)
 	}
 	return nil
 }
 
-// setBegun does nothing and returns false when next is gone.
-func (b *systemBus) setBegun(next shutdownStatus, begun bool) bool {
+// owns tells whether next is still the countdown of this process, and notes whether Reboot is called for it.
+func (b *systemBus) owns(next shutdownStatus, begins bool) bool {
 	b.countdown.acquire(context.Background())
 	defer b.countdown.release()
 	if b.own != next {
 		return false
 	}
-	b.begun = begun
+	b.begun = b.begun || begins
 	return true
 }
 
 // giveUp ends next, which has failed, and tells why unless someone has cancelled or replaced it.
 func (b *systemBus) giveUp(d *daemon, next shutdownStatus, reason error) {
-	if b.ending.Err() != nil {
-		return // finish cancels it
-	}
 	ctx := context.Background()
 	d.scheduling.acquire(ctx)
 	defer d.scheduling.release()
-	if pending, err := b.scheduled(ctx); err == nil && (pending == nil || *pending != next) {
+	b.scheduled(ctx) // forgets what is gone
+	if !b.owns(next, false) {
 		return
 	}
-	if b.dryRun {
+	switch {
+	case b.ending.Err() != nil:
+		log.Printf("%s cancelled, because the service is stopping", next.describe())
+	case b.dryRun:
 		log.Printf("dry run: %s would begin now", next.describe())
-	} else {
+	default:
 		d.restartFailed(next, reason)
 	}
-	// logind may have dropped it already.
-	if err := b.cancel(ctx); err != nil {
-		log.Print(err)
+	b.drop(d, next)
+}
+
+// drop cancels next in logind, which may have dropped it already. d.scheduling must be held.
+func (b *systemBus) drop(d *daemon, next shutdownStatus) {
+	ctx := context.Background()
+	// Cancelling would also stop a sleep or somebody else's shutdown that has just begun, and logind
+	// does nothing at the end of next anyway.
+	if sleep, shutdown, err := b.preparing(ctx); err == nil && !sleep && shutdown == "" {
+		if err := b.cancel(ctx); err != nil {
+			log.Print(err)
+		}
 	}
 	b.forget(d, next)
 }
@@ -180,19 +191,21 @@ func (b *systemBus) giveUp(d *daemon, next shutdownStatus, reason error) {
 // forgotten that it was only a dry run.
 func (b *systemBus) scheduleAgain(d *daemon) {
 	ctx := context.Background()
-	b.scheduled(ctx) // forgets what is gone
+	_, err := b.scheduled(ctx) // forgets what is gone
 	b.countdown.acquire(ctx)
 	defer b.countdown.release()
 	own := b.own
 	if own.Type == "" || b.begun || !b.dryRun && own.agentID == "" {
 		return
 	}
-	err := b.ask(ctx, own)
+	if err == nil {
+		err = b.ask(ctx, own)
+	}
 	if err == nil {
 		return
 	}
 	log.Printf("%s can't be scheduled again after a restart of logind, cancelling it: %v", own.describe(), err)
-	if own.agentID != "" && !b.dryRun {
+	if own.agentID != "" {
 		d.restartFailed(own, err)
 	}
 	if err := b.logind(ctx, logindManager+".CancelScheduledShutdown").Err; err != nil {
@@ -203,20 +216,15 @@ func (b *systemBus) scheduleAgain(d *daemon) {
 
 // finish cancels a countdown that nobody would carry out any more. One whose restart has begun stays.
 func (b *systemBus) finish(d *daemon) {
+	next := b.target()
 	b.end()
 	ctx := context.Background()
-	b.endings.acquire(ctx) // waits for an answer to Reboot and until BootNext is put back
-	d.scheduling.acquire(ctx)
-	defer d.scheduling.release()
-	b.scheduled(ctx) // forgets what is gone
-	next := b.target()
-	if next.agentID == "" {
-		return
+	b.endings.acquire(ctx)                      // waits for an answer to Reboot and until BootNext is put back
+	if left := b.target(); left.agentID != "" { // too new for restartAtEnd
+		next = left
+		b.giveUp(d, next, errStopping)
 	}
-	if err := b.cancel(ctx); err != nil {
-		log.Print(err)
-		return
+	if next.agentID != "" {
+		d.reportStatus()
 	}
-	log.Printf("%s cancelled, because the service is stopping", next.describe())
-	d.reportStatus()
 }

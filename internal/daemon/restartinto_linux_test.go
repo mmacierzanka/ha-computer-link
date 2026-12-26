@@ -22,6 +22,7 @@ type fakeLogind struct {
 	dry       bool
 	preparing string // the type of a shutdown or a restart in progress
 	asleep    bool   // while the computer is going to sleep
+	slept     bool   // a program has asked for sleep, which logind shows for good
 	down      bool   // doesn't answer
 	blocked   bool
 	refuse    error
@@ -86,7 +87,7 @@ func (l *fakeLogind) property(name string) dbus.Variant {
 	switch name {
 	case "ScheduledShutdown":
 		kind, usec := l.kind, uint64(l.at.UnixMicro())
-		if l.asleep {
+		if l.asleep || l.slept {
 			kind, usec = "suspend", 5_000_000
 		}
 		return dbus.MakeVariantWithSignature([]any{kind, usec}, dbus.ParseSignatureMust("(st)"))
@@ -229,12 +230,29 @@ func TestRestartAtEnd(t *testing.T) {
 		"no helper": {left: soon, prepare: func(e *ending) {
 			e.bus.bootNext = func(id string) (func(), error) { return askHelper(e.helper.socket+".missing", id) }
 		}, calls: []string{"cancel"}, failure: "internal"},
-		"slow firmware": {left: 100 * time.Millisecond, during: func(e *ending) {
-			time.Sleep(150 * time.Millisecond)
+		// logind has already dropped the countdown and shows the restart that hasn't begun.
+		"fails in logind": {left: soon, prepare: func(e *ending) {
+			e.logind.onReboot = func() {
+				e.logind.set(func() {
+					e.logind.refuse = errors.New("no reboot.target")
+					e.logind.at, e.logind.dry = time.UnixMicro(0), false
+				})
+			}
+		}, calls: []string{bootNextSet, "Reboot(false)", bootNextBack, "cancel"}, failure: "internal"},
+		"somebody else restarts first": {left: soon, prepare: func(e *ending) {
+			e.logind.onReboot = func() {
+				e.logind.set(func() {
+					e.logind.refuse = errors.New("already in progress")
+					e.logind.at, e.logind.dry, e.logind.preparing = time.UnixMicro(0), false, "reboot"
+				})
+			}
+		}, calls: []string{bootNextSet, "Reboot(false)", bootNextBack}, failure: "internal", stays: true},
+		"slow firmware": {left: 700 * time.Millisecond, during: func(e *ending) {
+			time.Sleep(time.Until(e.next.At))
 		}, prepare: func(e *ending) {
 			write := e.helper.firmware.onWrite
 			e.helper.firmware.onWrite = func(name string, data []byte) error {
-				defer time.Sleep(120 * time.Millisecond)
+				defer time.Sleep(time.Until(e.next.At) + 20*time.Millisecond)
 				return write(name, data)
 			}
 		}, calls: []string{bootNextSet, bootNextBack, "cancel"}, failure: "internal"},
@@ -248,11 +266,28 @@ func TestRestartAtEnd(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			e.change(func() { e.logind.down = false })
 		}, calls: []string{bootNextSet, "Reboot(false)"}, stays: true},
-		"sleep is announced, but doesn't come": {left: soon, during: func(e *ending) {
+		"the lid was closed for a moment": {left: soon, during: func(e *ending) {
 			e.change(func() { e.logind.asleep = true })
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(500 * time.Millisecond) // longer than until Reboot
+			if e.logind.recorded()[len(e.logind.recorded())-1] != bootNextSet {
+				e.t.Errorf("while going to sleep: %v", e.logind.recorded())
+			}
 			e.change(func() { e.logind.asleep = false })
 		}, calls: []string{bootNextSet, "Reboot(false)"}, stays: true},
+		"going to sleep before BootNext is written": {left: soon, prepare: func(e *ending) {
+			e.logind.asleep = true
+			time.AfterFunc(200*time.Millisecond, func() {
+				if got := e.logind.recorded(); len(got) != 1 {
+					e.t.Errorf("while going to sleep: %v", got)
+				}
+				e.change(func() { e.logind.asleep = false })
+			})
+		}, calls: []string{bootNextSet, "Reboot(false)"}, stays: true},
+		"a program asked for sleep": {left: soon, during: func(e *ending) {
+			e.change(func() { e.logind.asleep, e.logind.slept, e.logind.kind, e.logind.dry = true, true, "", false })
+			time.Sleep(50 * time.Millisecond)
+			e.change(func() { e.logind.asleep = false })
+		}, calls: []string{bootNextSet, bootNextBack}},
 		"cancelled after Reboot": {left: soon, during: func(e *ending) {
 			e.waitCall("Reboot(false)")
 			time.Sleep(20 * time.Millisecond)
@@ -389,7 +424,7 @@ func TestLogindRestarts(t *testing.T) {
 		"another countdown":      {true, target, func(l *fakeLogind) { l.at = at.Add(time.Second) }, nil, ""},
 		"nothing left":           {true, target, func(l *fakeLogind) { l.kind = "" }, nil, ""},
 		"refused":                {false, target, func(l *fakeLogind) { l.blocked = true }, []string{"dry-reboot", "cancel"}, "blocked"},
-		"refused in a dry run":   {true, target, func(l *fakeLogind) { l.blocked = true }, []string{"dry-reboot", "cancel"}, ""},
+		"refused in a dry run":   {true, target, func(l *fakeLogind) { l.blocked = true }, []string{"dry-reboot", "cancel"}, "blocked"},
 	} {
 		e := newEnding(t, tc.dryRun)
 		if err := e.bus.schedule(context.Background(), tc.next); err != nil {

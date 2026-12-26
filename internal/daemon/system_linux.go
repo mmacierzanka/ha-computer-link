@@ -58,7 +58,7 @@ type systemBus struct {
 
 	countdown lock           // held while asking logind about it
 	own       shutdownStatus // as this process has last scheduled it, empty once it is gone
-	begun     bool           // Reboot of logind has been called for own, and hasn't been refused
+	begun     bool           // Reboot of logind has been called for own
 }
 
 func newSystemBus(call func(context.Context, string, dbus.Flags, ...any) *dbus.Call, dryRun bool) *systemBus {
@@ -213,11 +213,16 @@ func (b *systemBus) scheduled(ctx context.Context) (*shutdownStatus, error) {
 	}
 	switch shutdown.Type {
 	case "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate", "sleep":
-		// While the computer is going to sleep, logind shows that instead of the countdown, which stays.
-		if own := b.own; own.agentID != "" {
+		// While the computer is going to sleep, logind shows that instead of the countdown. A program that
+		// asks for sleep drops the countdown, and logind then shows the sleep for good. After others,
+		// e.g. a closed lid, the countdown is there again.
+		var sleep bool
+		if err := b.property(ctx, "PreparingForSleep", &sleep); err != nil {
+			return nil, err
+		}
+		if own := b.own; sleep && own.agentID != "" {
 			return &own, nil
 		}
-		return nil, nil
 	}
 	return b.withOwn(pendingShutdown(shutdown.Type, shutdown.Usec)), nil
 }
@@ -230,7 +235,7 @@ func (b *systemBus) withOwn(pending *shutdownStatus) *shutdownStatus {
 		return &own
 	}
 	if b.begun && pending != nil && pending.Type == typeReboot {
-		return &own // logind has another time while it is restarting
+		return &own // logind has another time after Reboot, also when that has failed
 	}
 	if own.agentID != "" && pending == nil && !time.Now().Before(own.At) {
 		return &own // until restartAtEnd has finished with it, so that its end isn't seen without the reason
