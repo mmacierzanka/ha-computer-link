@@ -31,4 +31,4 @@ Connects your computer to Home Assistant.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The GitHub logo in `gui/data` isn't covered by it: it is a trademark of GitHub, Inc. and only marks the links to GitHub.
