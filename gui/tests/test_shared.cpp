@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QImage>
 #include <QLayout>
 #include <QLibraryInfo>
@@ -59,6 +60,20 @@ QStringList itemsOf(const QComboBox *list)
     return items;
 }
 }
+
+// Takes the place of the browser.
+class UrlCatcher : public QObject
+{
+    Q_OBJECT
+
+public:
+    UrlCatcher() { QDesktopServices::setUrlHandler(u"https"_s, this, "open"); }
+    ~UrlCatcher() override { QDesktopServices::unsetUrlHandler(u"https"_s); }
+
+    Q_INVOKABLE void open(const QUrl &url) { opened = url; }
+
+    QUrl opened;
+};
 
 // What needs neither the service control nor the notifications of a platform.
 class TestShared : public QObject
@@ -569,9 +584,10 @@ private Q_SLOTS:
         QTest::qWait(50);
         const auto *tabs = app.window.findChild<QTabWidget *>();
         QVERIFY(!tabs->isTabVisible(2));
-        QTest::keyClick(&app.window, Qt::Key_Tab, Qt::ControlModifier);
-        QTest::keyClick(&app.window, Qt::Key_Tab, Qt::ControlModifier);
-        QCOMPARE(tabs->currentIndex(), 0);
+        for (const int expected : {1, 3, 0}) {
+            QTest::keyClick(&app.window, Qt::Key_Tab, Qt::ControlModifier);
+            QCOMPARE(tabs->currentIndex(), expected);
+        }
         QVERIFY(!shows(&app.window, u"error"_s));
     }
 
@@ -674,6 +690,57 @@ private Q_SLOTS:
         QVERIFY(Texts::connectionError(error).contains(u"at the same time: Windows ("));
         error[u"system"_s] = QString();
         QVERIFY(Texts::connectionError(error).contains(u"in a virtual machine. They"));
+    }
+
+    void aboutTab()
+    {
+        const auto setVersion = [this](const QString &version) { m_daemon->setStatus({{u"version"_s, version}}); };
+        setVersion(QStringLiteral(APP_VERSION));
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(app.client.isConnected());
+        openTab(&app.window, u"About"_s);
+        const QString own = u"Version "_s + QStringLiteral(APP_VERSION);
+        QLabel *version = nullptr;
+        QLabel *link = nullptr;
+        const auto labels = app.window.findChildren<QLabel *>();
+        for (QLabel *label : labels) {
+            if (label->text() == own)
+                version = label;
+            else if (label->text().contains(u"github.com"))
+                link = label;
+        }
+        QVERIFY(version);
+        QVERIFY(link);
+
+        // The keyboard selects the version, then the link and opens it.
+        auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
+        bar->setFocus();
+        QTest::keyClick(bar, Qt::Key_Tab);
+        QVERIFY(version->hasFocus());
+        QCOMPARE(version->selectedText(), own);
+        m_daemon->setStatus(pending(60));
+        QTRY_VERIFY(app.client.shutdownAt().isValid());
+        QCOMPARE(version->selectedText(), own);
+        QTest::keyClick(version, Qt::Key_Tab);
+        QVERIFY(link->hasFocus());
+        QVERIFY(!version->hasSelectedText());
+        QEvent themeChange(QEvent::PaletteChange);
+        QApplication::sendEvent(link, &themeChange);
+        QVERIFY(link->hasSelectedText());
+        UrlCatcher browser;
+        QTest::keyClick(link, Qt::Key_Return);
+        QCOMPARE(browser.opened, QUrl(u"https://github.com/mmacierzanka/ha-computer-link"_s));
+        QTest::keyClick(link, Qt::Key_Tab);
+        QVERIFY(button(&app.window, u"Close"_s)->hasFocus());
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(link->hasFocus());
+        QVERIFY(link->hasSelectedText());
+
+        setVersion(u"0.0.1"_s);
+        QTRY_COMPARE(version->text(), own + u"\nVersion of the service: 0.0.1"_s);
+        m_daemon.reset();
+        QTRY_COMPARE(version->text(), own);
     }
 
     void unencryptedAddress()

@@ -23,6 +23,7 @@
 #include <QStyleOptionFrame>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextDocumentFragment>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -61,6 +62,47 @@ void alignWithLabels(QLineEdit *field)
     const QRect contents = field->style()->subElementRect(QStyle::SE_LineEditContents, &option, field);
     field->setTextMargins(-contents.left() - innerMargin, 0, 0, 0);
 }
+
+// Selects its text when the keyboard reaches it, which shows the focus and lets Ctrl+C copy it and Enter open a link.
+class SelectingLabel : public QLabel
+{
+public:
+    SelectingLabel(Qt::TextFormat format, Qt::TextInteractionFlags flags)
+    {
+        setTextFormat(format);
+        setWordWrap(true);
+        setTextInteractionFlags(flags);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void focusInEvent(QFocusEvent *event) override
+    {
+        QLabel::focusInEvent(event);
+        if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason)
+            selectText();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange && textFormat() == Qt::RichText) {
+            const QString html = text();
+            const bool wasSelected = hasSelectedText();
+            clear();
+            setText(html); // a link keeps the color that it had when the text was set
+            if (wasSelected)
+                selectText();
+        }
+    }
+
+private:
+    void selectText()
+    {
+        const bool rich = textFormat() == Qt::RichText;
+        setSelection(0, int((rich ? QTextDocumentFragment::fromHtml(text()).toPlainText() : text()).size()));
+    }
+};
 }
 
 SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWidget *parent)
@@ -85,10 +127,11 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_tabs = new QTabWidget;
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()}),
-                 createTab({m_systems})};
+                 createTab({m_systems}), createTab({createAboutSection()})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], QString());
     m_tabs->addTab(m_scrolls[Systems], tr("S&ystems"));
+    m_tabs->addTab(m_scrolls[About], tr("A&bout"));
     m_tabs->setTabVisible(Systems, false); // until the service answers that it knows them
     updateScreenSection();
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
@@ -98,8 +141,11 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     });
     // The tab widget handles these keys only while the focus is inside it. QKeySequence::NextChild lacks them in Plasma.
     const auto turn = [this](int step) {
-        const int count = m_tabs->isTabVisible(Systems) ? 3 : 2;
-        m_tabs->setCurrentIndex((m_tabs->currentIndex() + step + count) % count);
+        int index = m_tabs->currentIndex();
+        do
+            index = (index + step + m_tabs->count()) % m_tabs->count();
+        while (!m_tabs->isTabVisible(index));
+        m_tabs->setCurrentIndex(index);
     };
     connect(new QShortcut(Qt::CTRL | Qt::Key_Tab, this), &QShortcut::activated, this, [turn] { turn(1); });
     connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab, this), &QShortcut::activated, this,
@@ -242,6 +288,31 @@ QWidget *SettingsWindow::createWakeOnLanSection()
     return section;
 }
 
+QWidget *SettingsWindow::createAboutSection()
+{
+    auto *section = new QWidget;
+    auto *icon = new QLabel;
+    icon->setPixmap(QIcon(u":/icons/%1.svg"_s.arg(QStringLiteral(APP_ID))).pixmap(64));
+    auto *title = new QLabel(u"HA Computer Link"_s);
+    QFont font = title->font();
+    font.setPointSizeF(font.pointSizeF() * 1.5);
+    font.setBold(true);
+    title->setFont(font);
+    m_version = new SelectingLabel(Qt::PlainText, Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    auto *link = new SelectingLabel(Qt::RichText, Qt::TextBrowserInteraction);
+    link->setOpenExternalLinks(true);
+    link->setText(u"<a href=\"%1\">%1</a>"_s.arg(u"https://github.com/mmacierzanka/ha-computer-link"));
+    auto *texts = new QVBoxLayout;
+    texts->addWidget(title);
+    texts->addWidget(m_version);
+    texts->addWidget(link);
+    auto *layout = new QHBoxLayout(section);
+    layout->setSpacing(16);
+    layout->addWidget(icon, 0, Qt::AlignTop);
+    layout->addLayout(texts, 1);
+    return section;
+}
+
 void SettingsWindow::present()
 {
     m_launch.stop();
@@ -363,6 +434,13 @@ void SettingsWindow::updateState()
     m_serviceButton->setVisible(m_action != ServiceAction::None);
 
     const QJsonObject &status = m_client->status();
+    // Different versions are the sign of an unfinished update.
+    QString version = tr("Version %1").arg(QStringLiteral(APP_VERSION));
+    const QString serviceVersion = connected ? status[u"version"].toString() : QString();
+    if (!serviceVersion.isEmpty() && serviceVersion != QStringLiteral(APP_VERSION))
+        version += u'\n' + tr("Version of the service: %1").arg(serviceVersion);
+    if (version != m_version->text()) // else the selected text would be lost
+        m_version->setText(version);
     const QJsonObject network = connected ? status[u"network"].toObject() : QJsonObject();
     const QString unavailable = tr("Unknown while the service isn't running");
     const QJsonObject homeAssistant = connected ? status[u"home_assistant"].toObject() : QJsonObject();

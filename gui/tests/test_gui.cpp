@@ -1302,7 +1302,7 @@ private Q_SLOTS:
         QTest::qWait(100);
         app.window.resize(1, app.window.height());
         const QTabBar *bar = app.window.findChild<QTabWidget *>()->tabBar();
-        QVERIFY(bar->sizeHint().width() <= app.window.width()); // both tab labels in full
+        QVERIFY(bar->sizeHint().width() <= app.window.width()); // all tab labels in full
         const QMap<QString, QStringList> tabs{{u"General"_s, {u"Disable service"_s, u"Pair again…"_s, u"Disconnect…"_s}},
                                               {u"Power & Lock"_s, {u"Cancel shutdown"_s,
                                                            u"Allow Home Assistant to unlock the screen"_s, u"Copy"_s}}};
@@ -1392,15 +1392,15 @@ private Q_SLOTS:
         // The next step waits for its tab. Ctrl+Tab works also from the buttons below the tabs.
         QAbstractButton *close = button(&app.window, u"Close"_s);
         close->setFocus();
-        QTest::keyClick(close, Qt::Key_Tab, Qt::ControlModifier);
+        QTest::keyClick(close, Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(currentTab(&app.window), u"General"_s);
         QTRY_VERIFY(button(&app.window, u"Pair…"_s)->hasFocus());
         QVERIFY(shows(&app.window, u"Next step: pair"_s));
-        QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab, Qt::ControlModifier);
         QCOMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QVERIFY(app.window.focusWidget()->isVisible());
         app.window.findChild<QSpinBox *>()->setFocus();
-        QTest::keyClick(app.window.focusWidget(), Qt::Key_Tab, Qt::ControlModifier);
+        QTest::keyClick(app.window.focusWidget(), Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(currentTab(&app.window), u"General"_s);
         QTRY_VERIFY(button(&app.window, u"Disable service"_s));
         QVERIFY(!button(&app.window, u"Disable service"_s)->hasFocus());
