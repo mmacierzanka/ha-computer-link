@@ -178,7 +178,7 @@ void ServiceControl::Private::waitFor(const Check &reached, DWORD code, QDeadlin
         done({});
     } else if (deadline.hasExpired() || (m_info.state != State::Starting && m_info.state != State::Stopping)) {
         QString message = m_client->shutdownAt().isValid()
-            ? Texts::cancelFailed(m_client->isRestart())
+            ? Texts::cancelFailed()
             : ServiceControl::tr("The change didn't work. State of the service: %1")
                   .arg(Texts::service(m_info, m_client->isConnected()).text);
         if (code != ERROR_SUCCESS)
@@ -222,7 +222,7 @@ void ServiceControl::Private::cancelShutdown(const Callback &done)
     m_client->cancelShutdown([this, done](const AgentClient::Reply &reply) {
         // A service that doesn't answer can still be disabled, unless we know that a shutdown is pending.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            done({ServiceResult::Failed, Texts::cancelFailed(m_client->isRestart())});
+            done({ServiceResult::Failed, Texts::cancelFailed()});
         else
             done({});
     });

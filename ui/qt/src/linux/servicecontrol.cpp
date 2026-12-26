@@ -203,7 +203,7 @@ void ServiceControl::Private::cancelShutdown(const Callback &done)
     m_client->cancelShutdown([this, done](const AgentClient::Reply &reply) {
         // A service that doesn't answer can still be disabled, unless we know that a shutdown is pending.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            done({ServiceResult::Failed, Texts::cancelFailed(m_client->isRestart())});
+            done({ServiceResult::Failed, Texts::cancelFailed()});
         else
             done({});
     });

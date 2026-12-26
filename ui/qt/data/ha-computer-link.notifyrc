@@ -2,26 +2,26 @@
 IconName=io.github.mmacierzanka.ha-computer-link
 Name=HA Computer Link
 Comment=Shutdowns, restarts and notifications from Home Assistant
-Comment[pl]=Wyłączenia, restarty i powiadomienia z Home Assistant
+Comment[pl]=Wyłączenia, ponowne uruchomienia i powiadomienia z Home Assistant
 DesktopEntry=io.github.mmacierzanka.ha-computer-link
 
 [Event/shutdownScheduled]
 Name=Shutdown or restart scheduled
-Name[pl]=Zaplanowane wyłączenie lub restart
+Name[pl]=Zaplanowane wyłączenie lub ponowne uruchomienie
 Comment=The computer is about to shut down or restart
 Comment[pl]=Komputer zaraz się wyłączy lub uruchomi ponownie
 Action=Popup
 
 [Event/cancelFailed]
-Name=Shutdown or restart not cancelled
-Name[pl]=Nieudane anulowanie wyłączenia lub restartu
-Comment=The scheduled shutdown or restart couldn't be cancelled
-Comment[pl]=Nie udało się anulować zaplanowanego wyłączenia lub restartu
+Name=Countdown not cancelled
+Name[pl]=Nieudane anulowanie odliczania
+Comment=The countdown couldn't be cancelled
+Comment[pl]=Nie udało się anulować odliczania
 Action=Popup
 
 [Event/restartFailed]
 Name=Not restarted into another system
-Name[pl]=Nieudany restart do innego systemu
+Name[pl]=Nieudane ponowne uruchomienie w innym systemie
 Comment=The countdown has ended, but the computer didn't restart into the chosen system
 Comment[pl]=Odliczanie się skończyło, ale komputer nie uruchomił się ponownie w wybranym systemie
 Action=Popup

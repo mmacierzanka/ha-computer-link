@@ -57,7 +57,7 @@ public:
     static QString waiting();
     static QString notAuthorized();
     static QString serviceNotAuthorized();
-    static QString cancelFailed(bool restart);
+    static QString cancelFailed();
 
 private:
     static QString failure(const ServiceInfo &info);

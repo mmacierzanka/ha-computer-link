@@ -395,10 +395,10 @@ private Q_SLOTS:
             QVERIFY(m_notifications->visible.first().text.startsWith(restart ? u"Restart at "_s : u"Shutdown at "_s));
 
             button(&app.window, u"Cancel "_s + noun)->click();
-            QTRY_VERIFY(shows(&app.window, u"The %1 couldn't be cancelled"_s.arg(noun)));
+            QTRY_VERIFY(shows(&app.window, u"The countdown couldn't be cancelled"_s));
             m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
-            QTRY_COMPARE(title(), u"Couldn't cancel the "_s + noun);
-            QVERIFY(m_notifications->visible.first().text.startsWith(u"The %1 couldn't"_s.arg(noun)));
+            QTRY_COMPARE(title(), u"Couldn't cancel the countdown"_s);
+            QVERIFY(m_notifications->visible.first().text.startsWith(u"The countdown couldn't"_s));
         }
         turnInto(u"poweroff"_s);
         QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
@@ -1125,8 +1125,8 @@ private Q_SLOTS:
                 QVERIFY2(notification.text.contains(text), qPrintable(notification.text));
         }
         titles.sort();
-        QCOMPARE(titles, again ? QStringList({u"Front door"_s, u"Home Assistant didn't get your answer"_s})
-                               : QStringList{u"Home Assistant didn't get your answer"_s});
+        QCOMPARE(titles, again ? QStringList({u"Front door"_s, u"Home Assistant didn't get the answer"_s})
+                               : QStringList{u"Home Assistant didn't get the answer"_s});
         QCOMPARE(journal.size(), 1);
         if (!again)
             return;

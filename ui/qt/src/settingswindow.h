@@ -88,6 +88,7 @@ private:
     bool m_loading = false; // the settings are being read
     QString m_connectionState; // of Home Assistant
     bool m_waiting = false;
+    bool m_wasRestart = false;
     QPointer<QWidget> m_focusBefore;
     bool m_enableFocused = false;
     bool m_pairFocused = false;

@@ -126,7 +126,7 @@ QString Texts::error(const QString &code, const QString &message)
     if (code == u"invalid_boot_entry")
         return tr("This system or boot entry no longer exists. Choose again.");
     if (code == u"not_connected")
-        return tr("There is no connection to Home Assistant. Try again when it is back.");
+        return tr("There is no connection to Home Assistant. It can be tried again when the connection is back.");
     if (code == u"unknown_notification")
         return tr("This notification can't be answered any more. It was already answered or removed, or the service has "
                   "been restarted.");
@@ -213,22 +213,23 @@ QString Texts::restartError(const QJsonObject &error)
 {
     const QString code = error[u"code"].toString();
     if (code == u"no_boot_entry")
-        return tr("No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the "
-                  "settings, on the Other systems tab.");
+        return tr("No boot entry is chosen for this system, or the chosen one no longer exists. A boot entry can be "
+                  "chosen in the settings, on the Other systems tab.");
     if (code == u"boot_next_failed")
-        return tr("The firmware didn't accept the boot entry. Try again. If it doesn't help, restart the computer "
-                  "yourself and choose the system in the boot menu of the mainboard.");
+        return tr("The firmware didn't accept the boot entry. If trying again doesn't help, the system can be chosen "
+                  "in the boot menu of the mainboard after a manual restart.");
     if (code == u"blocked")
-        return tr("Another program is blocking the restart, e.g. a system update. Try again when it has finished.");
+        return tr("Another program is blocking the restart, e.g. a system update. Restarting will be possible once it "
+                  "has finished.");
     if (code == u"internal")
-        return tr("The restart failed, e.g. because the computer was asleep at the end of the countdown. Try again. If "
-                  "this happens again, the log of the service tells why.");
+        return tr("The restart failed, e.g. because the computer was asleep at the end of the countdown. If this "
+                  "happens again, the log of the service tells why.");
     return Texts::error(code, error[u"message"].toString());
 }
 
 QString Texts::restartNotAuthorized()
 {
-    return tr("You don't have permission to restart this computer, e.g. because another user is logged in.");
+    return tr("No permission to restart this computer, e.g. because another user is logged in.");
 }
 
 QString Texts::breakable(const QString &text)
