@@ -22,7 +22,8 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git make golang g++ cmake \
             qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev libkf6notifications-dev libkf6statusnotifieritem-dev dbus-daemon desktop-file-utils \
             build-essential debhelper
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # First with Go 1.24 of Debian 13, the oldest supported version.
       - run: make build PREFIX=/usr
       - run: make lint
       - run: make test
@@ -51,13 +52,27 @@ jobs:
         run: |
           make uninstall DESTDIR="$PWD/build/root" PREFIX=/usr
           test -z "$(find build/root -type f)"
+      # Go of Debian 13 gets no fixes for its standard library, so the packages are built and tested with the current one.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version: stable
+          cache: false
       - name: Build the packages
         run: |
           git config --global --add safe.directory "$PWD"
           make deb
+      - name: Check the version of Go in the finished package
+        run: |
+          dpkg-deb -x build/deb/ha-computer-link_*.deb build/package
+          built=$(go version -m build/package/usr/bin/ha-computer-linkd | sed -n '1s/.*: //p')
+          if [ "$built" != "go$VERSION" ]; then
+            echo "::error::The service in the package was built with $built instead of go$VERSION."
+            exit 1
+          fi
         env:
-          DEB_BUILD_OPTIONS: nocheck # tested above
-      - uses: actions/upload-artifact@v7
+          VERSION: ${{ steps.go.outputs.go-version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ha-computer-link-debian
           path: build/deb/*.deb
@@ -74,13 +89,13 @@ jobs:
           pacman -Syu --noconfirm git
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: |
           chown -R builder: .
           cd packaging/arch
           sudo -u builder makepkg -s --noconfirm
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ha-computer-link-arch
           path: packaging/arch/*.pkg.tar.zst
@@ -108,8 +123,8 @@ jobs:
             packages: arch
             prepare: pacman -Syu --noconfirm diffutils polkit
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ha-computer-link-${{ matrix.packages }}
           path: build/packages
@@ -137,12 +152,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ha-computer-link-*
           merge-multiple: true
-      - name: Attach them if their version and commit match the tag
+      - name: Check that their version and commit match the tag
         run: |
           version=${TAG#v}
           for file in ha-computer-link{,-tray}_*.deb ha-computer-link{,-tray}-[0-9]*.pkg.tar.zst; do
@@ -156,8 +177,10 @@ jobs:
             echo "::error::The tag $TAG is now at $commit, but this run built $GITHUB_SHA. Nothing was attached. The run of the newer release attaches its own files."
             exit 1
           fi
-          gh release upload "$TAG" ./*.deb ./*.pkg.tar.zst --clobber
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            *.deb
+            *.pkg.tar.zst
+      - name: Attach them
+        run: gh release upload "$TAG" ./*.deb ./*.pkg.tar.zst --clobber
