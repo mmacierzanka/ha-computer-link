@@ -66,6 +66,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 ```
 
 - `--dry-run` schedules logind's `dry-poweroff` and `dry-reboot`, which count down but don't power off or restart. It only logs a request to lock or unlock the screen.
+- Tests of the countdown on Linux use `fakeLogind` and a fake firmware instead of the system bus and efivarfs.
 - `--dry-run` never reads or writes a UEFI variable and never connects to the helper for `BootNext`, on both systems, and never calls logind's `Reboot`. No test does either: they replace the functions that do it.
 - The daemon's own uid needs no polkit authorization, so everything works without an installed policy.
 - On Windows the socket is a pipe with another name, e.g. `\\.\pipe\ha-computer-link-dev`, and the daemon's own user needs no elevation. `--state-dir` and its `config.json` may belong to that user, the usual ones may not. `--dry-run` counts down, but never calls the real shutdown and only logs a request to lock the screen. Without it the program only starts as a Windows service.
