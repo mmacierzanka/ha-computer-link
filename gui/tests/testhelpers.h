@@ -53,7 +53,7 @@ inline QString currentTab(const QWidget *window)
 inline void openTab(const QWidget *window, const QString &name)
 {
     if (currentTab(window) != name)
-        window->findChild<QTabWidget *>()->setCurrentIndex(name == u"General" ? 0 : 1);
+        window->findChild<QTabWidget *>()->setCurrentIndex(name == u"General" ? 0 : name == u"Systems" ? 2 : 1);
     QCOMPARE(currentTab(window), name);
 }
 

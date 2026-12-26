@@ -2,6 +2,7 @@
 
 #include "pairingdialog.h"
 #include "singleinstance.h"
+#include "systemstab.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -69,6 +70,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
 {
     setWindowTitle(tr("Settings"));
 
+    m_restartError = new MessageArea;
     m_message = new MessageArea;
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close);
@@ -77,11 +79,17 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    m_systems = new SystemsTab;
+    connect(m_systems, &SystemsTab::edited, this, &SettingsWindow::updateButtons);
+
     m_tabs = new QTabWidget;
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
-                 createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()})};
+                 createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()}),
+                 createTab({m_systems})};
     m_tabs->addTab(m_scrolls[General], tr("&General"));
     m_tabs->addTab(m_scrolls[Power], QString());
+    m_tabs->addTab(m_scrolls[Systems], tr("S&ystems"));
+    m_tabs->setTabVisible(Systems, false); // until the service answers that it knows them
     updateScreenSection();
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         m_tabChoice.setRemainingTime(0);
@@ -89,12 +97,17 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
         focusNextStep();
     });
     // The tab widget handles these keys only while the focus is inside it. QKeySequence::NextChild lacks them in Plasma.
-    for (const auto key : {Qt::CTRL | Qt::Key_Tab, Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab})
-        connect(new QShortcut(key, this), &QShortcut::activated, this,
-                [this] { m_tabs->setCurrentIndex(m_tabs->currentIndex() == General ? Power : General); });
+    const auto turn = [this](int step) {
+        const int count = m_tabs->isTabVisible(Systems) ? 3 : 2;
+        m_tabs->setCurrentIndex((m_tabs->currentIndex() + step + count) % count);
+    };
+    connect(new QShortcut(Qt::CTRL | Qt::Key_Tab, this), &QShortcut::activated, this, [turn] { turn(1); });
+    connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab, this), &QShortcut::activated, this,
+            [turn] { turn(-1); });
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_tabs, 1);
+    layout->addWidget(m_restartError);
     layout->addWidget(m_message);
     layout->addWidget(buttons);
     m_apply->setDefault(true); // works only once the button is in the window
@@ -311,7 +324,8 @@ void SettingsWindow::growToFit()
     int contentHeight = 0;
     for (const QScrollArea *scroll : std::as_const(m_scrolls)) {
         contentWidth = qMax(contentWidth, scroll->widget()->minimumSizeHint().width());
-        contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(viewport->width()));
+        if (scroll != m_scrolls[Systems]) // many systems would fill the screen, so it scrolls instead
+            contentHeight = qMax(contentHeight, scroll->widget()->layout()->totalHeightForWidth(viewport->width()));
     }
     setMinimumWidth(contentWidth + current->verticalScrollBar()->sizeHint().width() + width() - current->width());
     const int needed = contentHeight + height() - viewport->height();
@@ -355,7 +369,7 @@ void SettingsWindow::updateState()
     const QString connection = connected ? Texts::connection(homeAssistant) : unavailable;
     const QJsonValue problem = homeAssistant[u"error"];
     const QString error =
-        problem.isObject() ? Texts::error(problem[u"code"].toString(), problem[u"message"].toString()) : QString();
+        problem.isObject() ? Texts::connectionError(problem.toObject()) : QString();
     const bool isNews = connection != m_connection->text() || error != m_connectionError->text();
     m_connection->setText(connection);
     m_connectionError->setText(error);
@@ -385,6 +399,21 @@ void SettingsWindow::updateState()
     m_interface->setText(network[u"interface"].toString(tr("–")));
     m_mac->setText(network[u"mac"].toString(tr("–")));
 
+    const QJsonObject restartError = connected ? status[u"restart_into_error"].toObject() : QJsonObject();
+    if (restartError.isEmpty()) {
+        m_restartError->clear();
+    } else {
+        const QString text = tr("The computer didn't restart into %1.")
+                                 .arg(Texts::breakable(restartError[u"system"].toString()))
+                             + u' ' + Texts::restartError(restartError);
+        if (text != m_restartError->text()) // else it would be announced again
+            m_restartError->showMessage(MessageArea::Warning, text);
+    }
+    // Home Assistant tells the systems right after connecting.
+    const QString state = homeAssistant[u"state"].toString();
+    if (std::exchange(m_connectionState, state) != state && wasConnected && connected)
+        loadSystems();
+
     updateTimes();
     updateButtons();
     // When the application has just started, the first status comes after the window has opened.
@@ -406,7 +435,9 @@ void SettingsWindow::updateTimes()
     if (!connected)
         m_pending->setText(tr("Unknown while the service isn't running"));
     else
-        m_pending->setText(at.isValid() ? Texts::countdown(at, now, m_client->isRestart()) : tr("None"));
+        m_pending->setText(at.isValid() ? Texts::countdown(at, now, m_client->isRestart(),
+                                                           Texts::breakable(m_client->restartsInto()))
+                                        : tr("None"));
 }
 
 // Unlocking isn't offered when the service doesn't return the setting.
@@ -428,6 +459,7 @@ void SettingsWindow::updateButtons()
     m_cancel->setEnabled(connected && m_client->shutdownAt().isValid());
     m_copyMac->setEnabled(connected && m_client->status()[u"network"].isObject());
     m_delay->setEnabled(editable);
+    m_systems->setEditable(editable);
     const bool unencrypted = Texts::isUnencrypted(m_client->status()[u"home_assistant"][u"url"].toString());
     const QString warning = Texts::unlockWarning(unencrypted);
     m_unlockWarning->setText(warning);
@@ -583,6 +615,21 @@ void SettingsWindow::loadSettings()
         }
         fillFields(reply.body, true);
         updateButtons();
+        loadSystems();
+    });
+}
+
+void SettingsWindow::loadSystems()
+{
+    if (!m_settings.contains(u"boot_entries")) // an older service
+        return;
+    m_client->loadSystems([this](const AgentClient::Reply &reply) {
+        if (reply.ok())
+            m_systems->setSystems(reply.body, m_client->status()[u"home_assistant"].toObject());
+        else if (reply.status != 404)
+            showRequestError(reply);
+        if (reply.ok() || reply.status == 404)
+            m_tabs->setTabVisible(Systems, reply.ok());
     });
 }
 
@@ -590,6 +637,9 @@ void SettingsWindow::fillFields(QJsonObject settings, bool keepEdits)
 {
     const QJsonObject old = std::exchange(m_settings, std::move(settings));
     updateScreenSection();
+    m_systems->setStored(std::as_const(m_settings)[u"boot_entries"].toObject(), keepEdits);
+    if (!m_settings.contains(u"boot_entries"))
+        m_tabs->setTabVisible(Systems, false);
     // While a number is only half typed, the field still has the old value, which would look like a change to save.
     if (keepEdits && !old.isEmpty() && !m_delay->hasAcceptableInput())
         m_settings[u"shutdown_delay_seconds"] = old[u"shutdown_delay_seconds"];
@@ -608,6 +658,8 @@ QJsonObject SettingsWindow::changes() const
         changes[u"shutdown_delay_seconds"] = m_delay->value();
     if (m_allowUnlock->isChecked() != m_settings[u"allow_unlock"].toBool())
         changes[u"allow_unlock"] = m_allowUnlock->isChecked();
+    if (const QJsonObject choices = m_systems->choices(); choices != m_settings[u"boot_entries"].toObject())
+        changes[u"boot_entries"] = choices;
     return changes;
 }
 
@@ -622,13 +674,18 @@ void SettingsWindow::applyChanges()
             showMessage(MessageArea::Information, tr("Saved."));
             return;
         }
-        // Brings up the rejected field when it is in the other tab.
-        if (reply.body[u"error"][u"code"].toString() == u"invalid_delay" && !m_delay->isVisible()) {
+        // Brings up the rejected field when it is in another tab.
+        const QString code = reply.body[u"error"][u"code"].toString();
+        if (code == u"invalid_delay" && !m_delay->isVisible()) {
             m_tabs->setCurrentIndex(Power);
             m_delay->setFocus();
+        } else if (code == u"invalid_boot_entry") {
+            m_tabs->setCurrentIndex(Systems);
+            loadSystems(); // the lists have changed
         }
         showRequestError(reply);
         layout()->activate(); // the message has just taken some of the height
-        m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(focusWidget());
+        if (focusWidget())
+            m_scrolls[m_tabs->currentIndex()]->ensureWidgetVisible(focusWidget());
     });
 }

@@ -391,6 +391,79 @@ private Q_SLOTS:
         QVERIFY(m_notifications->visible.first().text.startsWith(u"Restart at "));
     }
 
+    void countdownNamesTheSystem_data() { countdownFollowsTheType_data(); }
+
+    void countdownNamesTheSystem()
+    {
+        QFETCH(const QString, desktop);
+        qputenv("XDG_CURRENT_DESKTOP", desktop.toUtf8());
+        Fixture app;
+        const Tray tray(&app.client, &app.service);
+        const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
+        const auto *icon = tray.findChild<QSystemTrayIcon *>();
+        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().first();
+        QTRY_VERIFY(app.client.isConnected());
+        QJsonObject shutdown = pending(300, u"reboot"_s)[u"shutdown"].toObject();
+        const auto title = [this] {
+            return m_notifications->visible.size() == 1 ? m_notifications->visible.first().title.remove(u'\u2060')
+                                                        : QString();
+        };
+        m_daemon->setStatus({{u"shutdown"_s, shutdown}});
+        QTRY_COMPARE(title(), u"This computer is about to restart"_s);
+
+        // The same time, but another target.
+        for (const QString &system : {u"Windows"_s, u"R&D"_s}) {
+            shutdown[u"system"_s] = system;
+            m_daemon->setStatus({{u"shutdown"_s, shutdown}});
+            QTRY_COMPARE(title(), u"This computer is about to restart into "_s + system);
+            QVERIFY(m_notifications->visible.first().text.startsWith(
+                u"Restart into %1 at "_s.arg(system))); // the fake server shows no markup
+            QCOMPARE(cancel->text(), u"&Cancel restart into "_s + QString(system).replace(u'&', u"&&"_s));
+            QVERIFY((plasmaIcon ? plasmaIcon->toolTipTitle() : icon->toolTip())
+                        .contains(u"Restarting into %1. At "_s.arg(system)));
+        }
+
+        // Without the service nobody restarts the computer.
+        m_daemon->stop();
+        QTRY_VERIFY(!app.client.isConnected());
+        QVERIFY(!app.client.shutdownAt().isValid());
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
+    void failedRestartIsReported()
+    {
+        const auto error = [](const QString &code) {
+            return QJsonObject{{u"restart_into_error"_s, QJsonObject{{u"system"_s, u"Windows"_s}, {u"code"_s, code},
+                                                                     {u"message"_s, u"For the log"_s}}}};
+        };
+        const QJsonObject none{{u"restart_into_error"_s, QJsonValue::Null}};
+        m_daemon->setStatus(error(u"blocked"_s));
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(100);
+        QCOMPARE(m_notifications->shown, 0U); // it was there before
+
+        m_daemon->setStatus(none);
+        m_daemon->setStatus(error(u"boot_next_failed"_s));
+        QTRY_COMPARE(m_notifications->visible.size(), 1);
+        const auto notification = m_notifications->visible.first();
+        QVERIFY(notification.title.startsWith(u"The computer didn't restart into Windows"));
+        QVERIFY(notification.text.contains(u"boot menu"));
+
+        // Neither another change nor a reconnect tells about it again.
+        m_daemon->setStatus({{u"hostname"_s, u"other-pc"_s}});
+        m_daemon->drop();
+        QTRY_VERIFY(!client.isConnected());
+        QTRY_VERIFY(client.isConnected());
+        QTest::qWait(100);
+        QCOMPARE(m_notifications->shown, 1U);
+        m_daemon->setStatus(none);
+        QTRY_VERIFY(m_notifications->visible.isEmpty());
+    }
+
     void trayShowsTheState()
     {
         AgentClient client(socketPath());

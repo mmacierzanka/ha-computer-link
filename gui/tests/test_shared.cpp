@@ -5,15 +5,60 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QImage>
 #include <QLayout>
 #include <QLibraryInfo>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTranslator>
 #include <QWindow>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+const QString WindowsId(64, u'a');
+const QString ArchId(64, u'b');
+
+QJsonObject system(const QString &agentId, const QString &name, const QJsonValue &suggested = {})
+{
+    return {{u"agent_id"_s, agentId}, {u"name"_s, name}, {u"suggested_boot_entry"_s, suggested}};
+}
+
+QJsonObject entry(const QString &id, const QString &number, const QString &name)
+{
+    return {{u"id"_s, id}, {u"number"_s, number}, {u"name"_s, name}};
+}
+
+const QJsonArray Entries{entry(u"e0"_s, u"0000"_s, u"Windows Boot Manager"_s), entry(u"e1"_s, u"0001"_s, u"Linux"_s),
+                         entry(u"e2"_s, u"0002"_s, u"Linux"_s)};
+
+QByteArray json(const QJsonObject &object)
+{
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+QByteArray systemsAnswer(const QJsonValue &systems, const QJsonValue &entries = Entries)
+{
+    return json({{u"systems"_s, systems}, {u"boot_entries"_s, entries}});
+}
+
+QByteArray settingsWith(const QJsonObject &bootEntries)
+{
+    return json({{u"shutdown_delay_seconds"_s, 15}, {u"boot_entries"_s, bootEntries}});
+}
+
+QStringList itemsOf(const QComboBox *list)
+{
+    QStringList items;
+    for (int i = 0; i < list->count(); ++i)
+        items << list->itemText(i);
+    return items;
+}
+}
 
 // What needs neither the service control nor the notifications of a platform.
 class TestShared : public QObject
@@ -110,6 +155,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("text");
         QTest::newRow("invalid_delay") << u"between 5 and 600"_s;
+        QTest::newRow("invalid_boot_entry") << u"Choose again"_s;
         QTest::newRow("invalid_url") << u"https://ha.example.com"_s;
         QTest::newRow("invalid_code") << u"8 digits"_s;
         QTest::newRow("already_paired") << u"another computer"_s;
@@ -375,6 +421,259 @@ private Q_SLOTS:
         m_daemon->release({502, apiError("certificate_name")});
         QTRY_VERIFY(shows(&app.window, u"for another name"_s));
         QVERIFY(button(&app.window, u"Pair again…"_s)->isEnabled());
+    }
+
+    void choosesBootEntries()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({{u"removed"_s, u"kept"_s}});
+        m_daemon->responses[u"GET /v1/systems"_s] = {
+            200, systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s, u"e0"_s), system(ArchId, u"R&D <b>x</b>"_s)})};
+        Fixture app;
+        app.window.present();
+        const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
+        QTRY_COMPARE(lists().size(), 2);
+        openTab(&app.window, u"Systems"_s);
+        QVERIFY(shows(&app.window, u"R&D <b>x</b>"_s));
+        QVERIFY(shows(&app.window, u"last started from"_s));
+        QCOMPARE(itemsOf(lists()[0]), (QStringList{u"Not chosen"_s, u"Windows Boot Manager (suggested)"_s,
+                                                   u"0001: Linux"_s, u"0002: Linux"_s}));
+        QCOMPARE(itemsOf(lists()[1])[1], u"Windows Boot Manager"_s);
+
+        // A suggestion selects nothing, so saving another setting doesn't save it.
+        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        QCOMPARE(lists()[0]->currentIndex(), 0);
+        QVERIFY(!apply->isEnabled());
+        auto *delay = app.window.findChild<QSpinBox *>();
+        delay->setValue(30);
+        journal.clear();
+        apply->click();
+        QTRY_COMPARE(journal.value(0), u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s);
+        delay->setValue(15);
+
+        // The stored choice of a system that isn't there is sent back as it was.
+        lists()[0]->setCurrentIndex(1);
+        QTRY_VERIFY(apply->isEnabled());
+        const QJsonObject chosen{{u"removed"_s, u"kept"_s}, {WindowsId, u"e0"_s}};
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {200, settingsWith(chosen)};
+        journal.clear();
+        lists()[0]->setFocus();
+        apply->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings "_s
+                                          + QString::fromUtf8(json({{u"boot_entries"_s, chosen}}))});
+        QTRY_VERIFY(shows(&app.window, u"Saved."_s));
+        QVERIFY(!apply->isEnabled());
+        QCOMPARE(lists()[0]->currentIndex(), 1);
+        QVERIFY(lists()[0]->hasFocus());
+
+        lists()[0]->setCurrentIndex(0);
+        journal.clear();
+        apply->click();
+        QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"boot_entries\":{\"removed\":\"kept\"}}"_s});
+    }
+
+    void bootEntriesChangeMeanwhile()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({{WindowsId, u"gone"_s}});
+        m_daemon->responses[u"GET /v1/systems"_s] = {
+            200, systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s), system(ArchId, u"Arch"_s)})};
+        Fixture app;
+        app.window.present();
+        const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
+        QTRY_COMPARE(lists().size(), 2);
+        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        QCOMPARE(lists()[0]->currentText(), u"The chosen entry no longer exists"_s);
+        QVERIFY(!apply->isEnabled());
+
+        // What the user has chosen stays while it is possible.
+        const auto change = [&](const QByteArray &answer) {
+            journal.clear();
+            m_daemon->responses[u"GET /v1/systems"_s].body = answer;
+            QEvent activated(QEvent::WindowActivate);
+            QApplication::sendEvent(&app.window, &activated);
+            QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
+            QTest::qWait(50);
+        };
+        lists()[0]->setCurrentIndex(2);
+        QCOMPARE(lists()[0]->currentData().toString(), u"e0"_s);
+        lists()[1]->setCurrentIndex(2);
+        QCOMPARE(lists()[1]->currentData().toString(), u"e1"_s);
+        change(systemsAnswer(QJsonArray{system(ArchId, u"Arch"_s), system(WindowsId, u"Windows"_s)},
+                             QJsonArray{Entries[0]}));
+        QCOMPARE(lists().size(), 2);
+        QCOMPARE(lists()[0]->currentIndex(), 0);
+        QCOMPARE(lists()[1]->currentData().toString(), u"e0"_s);
+
+        // The service knows better.
+        m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_boot_entry")};
+        journal.clear();
+        apply->click();
+        QTRY_VERIFY(shows(&app.window, u"Choose again"_s));
+        QCOMPARE(currentTab(&app.window), u"Systems"_s);
+        QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
+
+        change(systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)}, QJsonArray()));
+        QVERIFY(shows(&app.window, u"no boot entry that can be chosen"_s));
+        QCOMPARE(itemsOf(lists()[0]), (QStringList{u"Not chosen"_s, u"The chosen entry no longer exists"_s}));
+
+        // The stored choices stay when the lists are unknown.
+        change(systemsAnswer(QJsonValue::Null));
+        QVERIFY(lists().isEmpty());
+        QVERIFY(!apply->isEnabled());
+    }
+
+    void noSystemsToChooseFor_data()
+    {
+        QTest::addColumn<QJsonObject>("status");
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<QString>("text");
+        const QJsonObject connected = homeAssistant(u"connected"_s);
+        QTest::newRow("no UEFI") << connected << systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)}, {})
+                                 << u"starts with UEFI"_s;
+        QTest::newRow("not paired") << NotPaired << systemsAnswer({}) << u"First pair"_s;
+        QTest::newRow("not connected") << homeAssistant(u"connecting"_s) << systemsAnswer({}) << u"aren't known until"_s;
+        QTest::newRow("old integration") << connected << systemsAnswer({}) << u"too old"_s;
+        QTest::newRow("one system") << connected << systemsAnswer(QJsonArray()) << u"Add another system"_s;
+    }
+
+    void noSystemsToChooseFor()
+    {
+        QFETCH(const QJsonObject, status);
+        QFETCH(const QByteArray, answer);
+        QFETCH(const QString, text);
+        m_daemon->setStatus(status);
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({{WindowsId, u"e0"_s}});
+        m_daemon->responses[u"GET /v1/systems"_s] = {200, answer};
+        Fixture app;
+        app.window.present();
+        const auto *tabs = app.window.findChild<QTabWidget *>();
+        QTRY_VERIFY(tabs->isTabVisible(2));
+        openTab(&app.window, u"Systems"_s);
+        QVERIFY(shows(&app.window, text));
+        QVERIFY(app.window.findChildren<QComboBox *>().isEmpty());
+        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+
+        // The systems are known once the computer is connected.
+        m_daemon->responses[u"GET /v1/systems"_s].body = systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)});
+        m_daemon->setStatus(homeAssistant(u"connecting"_s, Url, u"cannot_connect"_s));
+        m_daemon->setStatus(homeAssistant(u"connected"_s));
+        QTRY_COMPARE(app.window.findChildren<QComboBox *>().size(), 1);
+        QTRY_VERIFY(shows(&app.window, u"boot menu of the mainboard"_s));
+    }
+
+    void oldServiceHasNoSystemsTab()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({}); // and 404 for the systems
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
+        QTest::qWait(50);
+        const auto *tabs = app.window.findChild<QTabWidget *>();
+        QVERIFY(!tabs->isTabVisible(2));
+        QTest::keyClick(&app.window, Qt::Key_Tab, Qt::ControlModifier);
+        QTest::keyClick(&app.window, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(tabs->currentIndex(), 0);
+        QVERIFY(!shows(&app.window, u"error"_s));
+    }
+
+    void manySystemsWithLongNames()
+    {
+        QJsonArray systems;
+        QJsonArray entries;
+        for (int i = 0; i < 14; ++i) {
+            const QString number = u"%1"_s.arg(i, 4, 16, QChar(u'0'));
+            systems << system(number.repeated(16), QString(98, u'W') + number.last(2));
+            entries << entry(number, number, QString(100, u'W'));
+        }
+        m_daemon->responses[u"GET /v1/settings"_s].body = settingsWith({});
+        m_daemon->responses[u"GET /v1/systems"_s] = {200, systemsAnswer(systems, entries)};
+        Fixture app;
+        app.window.present();
+        const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
+        QTRY_COMPARE(lists().size(), 14);
+        const int height = app.window.height();
+        openTab(&app.window, u"Systems"_s);
+        QTest::qWait(100);
+        QCOMPARE(app.window.height(), height);
+        QVERIFY2(app.window.minimumWidth() <= 600, qPrintable(QString::number(app.window.minimumWidth())));
+        app.window.resize(1, app.window.height());
+        QTest::qWait(100);
+        const QWidget *viewport = nullptr;
+        const auto scrolls = app.window.findChildren<QScrollArea *>();
+        for (const QScrollArea *scroll : scrolls) {
+            if (scroll->isVisible())
+                viewport = scroll->viewport();
+        }
+        const QComboBox *last = lists().last();
+        QVERIFY(last->mapTo(viewport, last->rect().topRight()).x() < viewport->width());
+
+        // The wheel scrolls and chooses nothing, the keyboard reaches the last one.
+        QWheelEvent wheel({5, 5}, last->mapToGlobal(QPointF(5, 5)), {}, {0, -120}, Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QApplication::sendEvent(lists().last(), &wheel);
+        QCOMPARE(last->currentIndex(), 0);
+        auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
+        bar->setFocus();
+        QTest::keyClick(bar, Qt::Key_Tab);
+        QVERIFY(lists().first()->hasFocus());
+        lists()[12]->setFocus();
+        QTest::keyClick(lists()[12], Qt::Key_Tab);
+        QVERIFY(last->hasFocus());
+        QVERIFY(viewport->rect().intersects(QRect(last->mapTo(viewport, QPoint()), last->size())));
+    }
+
+    void restartIntoAnotherSystem()
+    {
+        const QDateTime now = QDateTime::fromString(u"2026-12-22T20:15:20Z"_s, Qt::ISODate);
+        QVERIFY(Texts::countdown(now.addSecs(12), now, true, u"%2 %3"_s).startsWith(u"Restarting into %2 %3. At "));
+        QCOMPARE(Texts::shortName(u"Windows"_s), u"Windows"_s);
+        QCOMPARE(Texts::shortName(QString(100, u'W')), QString(39, u'W') + u'…');
+        QCOMPARE(Texts::shortName(u"<b>"_s), u"<\u2060b>"_s);
+
+        QJsonObject restart = pending(60, u"reboot"_s);
+        const QString at = restart[u"shutdown"][u"at"].toString();
+        restart[u"shutdown"_s] =
+            QJsonObject{{u"at"_s, at}, {u"type"_s, u"reboot"_s}, {u"system"_s, u"Windows"_s}};
+        m_daemon->setStatus(restart);
+        Fixture app;
+        app.window.present();
+        QTRY_VERIFY(shows(&app.window, u"Restarting into Windows. At "_s));
+
+        const QJsonObject error{{u"system"_s, u"Windows"_s}, {u"code"_s, u"boot_next_failed"_s}, {u"message"_s, u"Log"_s}};
+        m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}, {u"restart_into_error"_s, error}});
+        QTRY_VERIFY(shows(&app.window, u"The computer didn't restart into Windows. The firmware"_s));
+        app.window.close();
+        app.window.present();
+        QVERIFY(shows(&app.window, u"The computer didn't restart into Windows."_s));
+        m_daemon->setStatus({{u"restart_into_error"_s, QJsonValue::Null}});
+        QTRY_VERIFY(!shows(&app.window, u"didn't restart"_s));
+    }
+
+    void restartErrors_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("no_boot_entry") << u"Systems tab"_s;
+        QTest::newRow("boot_next_failed") << u"boot menu"_s;
+        QTest::newRow("blocked") << u"Another program"_s;
+        QTest::newRow("internal") << u"asleep"_s;
+        QTest::newRow("brand_new") << u"For the log"_s;
+    }
+
+    void restartErrors()
+    {
+        QFETCH(const QString, text);
+        const QString code = QString::fromLatin1(QTest::currentDataTag());
+        const QString message = Texts::restartError({{u"code"_s, code}, {u"message"_s, u"For the log"_s}});
+        QVERIFY2(message.contains(text), qPrintable(message));
+    }
+
+    void replacedByAnotherSystem()
+    {
+        QJsonObject error{{u"code"_s, u"replaced"_s}, {u"message"_s, u"For the log"_s}};
+        QVERIFY(Texts::connectionError(error).contains(u"disk was cloned"));
+        error[u"system"_s] = u"Windows"_s;
+        QVERIFY(Texts::connectionError(error).contains(u"at the same time: Windows ("));
+        error[u"system"_s] = QString();
+        QVERIFY(Texts::connectionError(error).contains(u"in a virtual machine. They"));
     }
 
     void unencryptedAddress()

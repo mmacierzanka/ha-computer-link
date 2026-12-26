@@ -19,6 +19,13 @@ Comment=The scheduled shutdown or restart couldn't be cancelled
 Comment[pl]=Nie udało się anulować zaplanowanego wyłączenia lub restartu
 Action=Popup
 
+[Event/restartFailed]
+Name=Not restarted into another system
+Name[pl]=Nieudany restart do innego systemu
+Comment=The countdown has ended, but the computer didn't restart into the chosen system
+Comment[pl]=Odliczanie się skończyło, ale komputer nie uruchomił się ponownie w wybranym systemie
+Action=Popup
+
 [Event/homeAssistant]
 Name=Notification from Home Assistant
 Name[pl]=Powiadomienie z Home Assistanta
