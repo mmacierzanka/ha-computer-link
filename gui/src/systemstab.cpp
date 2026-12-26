@@ -8,6 +8,7 @@
 #include <QGroupBox>
 #include <QJsonArray>
 #include <QLabel>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -62,8 +63,10 @@ SystemsTab::SystemsTab(QWidget *parent)
     layout->addWidget(section);
 }
 
-void SystemsTab::setSystems(const QJsonObject &answer, const QJsonObject &homeAssistant)
+void SystemsTab::setSystems(const QJsonObject &answer, const QJsonObject &status)
 {
+    const QJsonObject homeAssistant = status[u"home_assistant"].toObject();
+    const QString hostname = status[u"hostname"].toString();
     const QJsonObject changed = edits();
     const QJsonArray systems = answer[u"systems"].toArray();
     const QJsonArray entries = answer[u"boot_entries"].toArray();
@@ -82,18 +85,24 @@ void SystemsTab::setSystems(const QJsonObject &answer, const QJsonObject &homeAs
                     "other system. Then choose Reconfigure > Add another system for this computer in Home Assistant and "
                     "enter the code in that system.");
 
-    const bool sameSystems = m_answer[u"systems"] == answer[u"systems"] && !m_lists.isEmpty() && reason.isEmpty();
+    const bool sameSystems = m_answer[u"systems"] == answer[u"systems"] && m_hostname == hostname && !m_lists.isEmpty()
+                             && reason.isEmpty();
     m_answer = answer;
+    m_hostname = hostname;
     if (!sameSystems)
         createRows(reason.isEmpty() ? systems : QJsonArray());
     if (reason.isEmpty()) {
         const bool suggests = std::any_of(systems.begin(), systems.end(), [](const QJsonValue &system) {
             return system[u"suggested_boot_entry"].isString();
         });
-        reason = tr("The button “Restart into …” in Home Assistant works for each system with a chosen boot entry. "
-                    "Choose the one that starts the system directly, as in the boot menu of the mainboard.");
+        reason = tr("Choose what the computer should start when you press the button of a system in Home Assistant, e.g. "
+                    "“Restart into Windows”. Pick the entry that you would choose in the boot menu of the mainboard.");
         if (suggests)
             reason += u' ' + tr("The suggested one is what the system was last started from.");
+        if (std::any_of(systems.begin(), systems.end(), [this](const QJsonValue &system) { return isNameless(system); }))
+            reason += u"\n\n"_s
+                      + tr("The name of another system and its button in Home Assistant appear once that system has "
+                           "started and connected to Home Assistant.");
         if (entries.isEmpty())
             reason = tr("The firmware of this computer has no boot entry that can be chosen.");
     }
@@ -127,6 +136,15 @@ void SystemsTab::setEditable(bool editable)
         m_rows->setEnabled(editable);
 }
 
+bool SystemsTab::isNameless(const QJsonValue &system) const
+{
+    // Home Assistant adds a number to the second of two such names.
+    static const QRegularExpression number(u" \\d+$"_s);
+    const QString name = system[u"name"].toString();
+    const auto isHostname = [this](const QString &text) { return text.compare(m_hostname, Qt::CaseInsensitive) == 0; };
+    return !name.isEmpty() && (isHostname(name) || isHostname(QString(name).remove(number)));
+}
+
 void SystemsTab::createRows(const QJsonArray &systems)
 {
     const bool enabled = m_rows && m_rows->isEnabled();
@@ -139,13 +157,22 @@ void SystemsTab::createRows(const QJsonArray &systems)
     m_rows->setEnabled(enabled);
     auto *layout = new QVBoxLayout(m_rows);
     layout->setContentsMargins({});
+    const auto nameless = std::count_if(systems.begin(), systems.end(),
+                                        [this](const QJsonValue &system) { return isNameless(system); });
+    int number = 0;
     for (const QJsonValue &system : systems) {
-        const QString name = system[u"name"].toString();
+        QString text;
+        if (!isNameless(system))
+            text = tr("Boot entry of %1:").arg(system[u"name"].toString());
+        else if (nameless == 1)
+            text = tr("Boot entry of another system:");
+        else
+            text = tr("Boot entry of other system %1:").arg(++number);
         // Not a buddy of the list, because “&” in the name would then become a shortcut.
         auto *label = createValueLabel();
-        label->setText(Texts::breakable(name));
+        label->setText(Texts::breakable(text));
         auto *list = new EntryList;
-        list->setAccessibleName(name);
+        list->setAccessibleName(text);
         connect(list, &QComboBox::currentIndexChanged, this, &SystemsTab::edited);
         layout->addWidget(label);
         layout->addWidget(list);

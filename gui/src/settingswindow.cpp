@@ -703,7 +703,7 @@ void SettingsWindow::loadSystems()
         return;
     m_client->loadSystems([this](const AgentClient::Reply &reply) {
         if (reply.ok())
-            m_systems->setSystems(reply.body, m_client->status()[u"home_assistant"].toObject());
+            m_systems->setSystems(reply.body, m_client->status());
         else if (reply.status != 404)
             showRequestError(reply);
         if (reply.ok() || reply.status == 404)
