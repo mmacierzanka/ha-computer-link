@@ -364,7 +364,7 @@ private Q_SLOTS:
         const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
         const auto *icon = tray.findChild<QSystemTrayIcon *>();
         const auto toolTip = [&] { return plasmaIcon ? plasmaIcon->toolTipTitle() : icon->toolTip(); };
-        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().first();
+        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().at(2);
         QTRY_VERIFY(app.client.isConnected());
         QCOMPARE(cancel->text(), u"&Cancel shutdown"_s);
 
@@ -424,7 +424,7 @@ private Q_SLOTS:
         const Tray tray(&app.client, &app.service);
         const auto *plasmaIcon = tray.findChild<KStatusNotifierItem *>();
         const auto *icon = tray.findChild<QSystemTrayIcon *>();
-        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().first();
+        const QAction *cancel = (plasmaIcon ? plasmaIcon->contextMenu() : icon->contextMenu())->actions().at(2);
         QTRY_VERIFY(app.client.isConnected());
         QJsonObject shutdown = pending(300, u"reboot"_s)[u"shutdown"].toObject();
         const auto title = [this] {
@@ -493,7 +493,7 @@ private Q_SLOTS:
         ServiceControl service(&client);
         const Tray tray(&client, &service);
         const auto *icon = tray.findChild<QSystemTrayIcon *>();
-        const QAction *cancel = icon->contextMenu()->actions().first();
+        const QAction *cancel = icon->contextMenu()->actions().at(2);
         QVERIFY(icon->toolTip().contains(u"not running"));
         QCOMPARE(icon->icon().name(), QStringLiteral(APP_ID "-offline-symbolic"));
         QVERIFY(!cancel->isEnabled());
@@ -524,9 +524,9 @@ private Q_SLOTS:
 
     void trayOpensHomeAssistant_data()
     {
-        QTest::addColumn<QString>("page");
+        QTest::addColumn<QString>("address");
         QTest::addColumn<bool>("opens");
-        QTest::newRow("https") << u"https://ha.example.com/config/devices/device/0123"_s << true;
+        QTest::newRow("https") << u"https://ha.example.com"_s << true;
         QTest::newRow("http") << u"http://ha.example.com:8123"_s << true;
         QTest::newRow("null") << QString() << false;
         QTest::newRow("file") << u"file:///etc/passwd"_s << false;
@@ -537,10 +537,10 @@ private Q_SLOTS:
 
     void trayOpensHomeAssistant()
     {
-        QFETCH(const QString, page);
+        QFETCH(const QString, address);
         QFETCH(const bool, opens);
         QJsonObject status = m_daemon->status[u"home_assistant"].toObject();
-        status[u"page_url"] = page.isEmpty() ? QJsonValue() : page;
+        status[u"url"] = address.isEmpty() ? QJsonValue() : address; // `page_url` stays another one
         m_daemon->status[u"home_assistant"_s] = status;
 
         AgentClient client(socketPath());
@@ -565,7 +565,7 @@ private Q_SLOTS:
         Q_EMIT icon->activated(QSystemTrayIcon::Trigger);
         QCOMPARE(settings.count(), opens ? 1 : 2);
         open->trigger();
-        QCOMPARE(m_opened, opens ? QStringList({page, page}) : QStringList());
+        QCOMPARE(m_opened, opens ? QStringList({address, address}) : QStringList());
     }
 
     void trayCountsDown()
@@ -701,7 +701,7 @@ private Q_SLOTS:
             if (action->text().remove(u'&') == u"Settings")
                 settingsAction = action;
         }
-        QCOMPARE(entries, QStringList({u"Cancel shutdown"_s, QString(), u"Open Home Assistant"_s, u"Settings"_s,
+        QCOMPARE(entries, QStringList({u"Open Home Assistant"_s, u"Cancel shutdown"_s, QString(), u"Settings"_s,
                                        u"Quit"_s}));
         QVERIFY(settingsAction);
         icon->activate(); // the service isn't running
@@ -774,6 +774,14 @@ private Q_SLOTS:
         QTRY_VERIFY(client.isConnected());
         QTRY_VERIFY(switchAction->isVisible());
         QVERIFY(switchAction->isEnabled());
+        QStringList entries;
+        const auto actions = menu->actions();
+        for (const QAction *action : actions) {
+            if (action->isVisible())
+                entries << action->text().remove(u'&');
+        }
+        QCOMPARE(entries, QStringList({u"Open Home Assistant"_s, u"Switch system"_s, u"Cancel shutdown"_s, QString(),
+                                       u"Settings"_s, u"Quit"_s}));
         QMenu *sub = switchAction->menu();
         QCOMPARE(sub->actions().size(), 2);
         QCOMPARE(sub->actions()[0]->text(), u"Debian && Linux"_s);
@@ -797,8 +805,8 @@ private Q_SLOTS:
         QJsonObject shutdown = pending(60, u"reboot"_s)[u"shutdown"].toObject();
         shutdown[u"system"_s] = u"Windows"_s;
         m_daemon->setStatus({{u"shutdown"_s, shutdown}});
-        QTRY_COMPARE(menu->actions().first()->text(), u"&Cancel restart into Windows"_s);
-        QVERIFY(menu->actions().first()->isEnabled());
+        QTRY_COMPARE(menu->actions().at(2)->text(), u"&Cancel restart into Windows"_s);
+        QVERIFY(menu->actions().at(2)->isEnabled());
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
 
         // Works while Home Assistant is disconnected as long as daemon keeps cached systems.

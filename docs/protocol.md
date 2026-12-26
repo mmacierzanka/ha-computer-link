@@ -162,7 +162,7 @@ Every message is one JSON object in a text frame, at most 32 KiB, with a string 
 ```
 
 - `version`: of the integration.
-- `device_path`: the page of the computer in Home Assistant, or `null`. A click on the tray icon opens it.
+- `device_path`: the page of the computer in Home Assistant, or `null`.
 
 The agent appends `device_path` to the address entered by the user. It accepts only a path that matches `^(/[A-Za-z0-9_-]+)+$` and has at most 256 characters, and treats anything else as `null`. So `//host`, `\`, a scheme, `@`, `..`, `%`, a query and a fragment are all rejected, and the path can't lead to another server.
 

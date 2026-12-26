@@ -30,7 +30,7 @@ Q_SIGNALS:
     void settingsRequested();
 
 private:
-    // The page of this computer in Home Assistant. Empty when it isn't known or isn't a web page.
+    // The address of Home Assistant. Empty when it isn't known or isn't a web page.
     QUrl page() const;
     void openPage();
     void update();
