@@ -31,6 +31,7 @@ type fakeSystem struct {
 	allow               bool
 	authorizeErr        error
 	asked               int
+	askedFor            access // the last time
 	allowRestart        bool
 	authorizeRestartErr error
 	askedRestart        int
@@ -114,6 +115,7 @@ func (f *fakeSystem) authorize(ctx context.Context, conn net.Conn, to access) (b
 		return f.allowRestart, f.authorizeRestartErr
 	}
 	f.asked++
+	f.askedFor = to
 	select {
 	case <-ctx.Done():
 		return false, ctx.Err()
@@ -264,6 +266,9 @@ func TestAdministrator(t *testing.T) {
 		code, body := f.local(endpoint[0], endpoint[1], `{"shutdown_delay_seconds": 60}`)
 		if code != http.StatusForbidden || errorCode(body) != "forbidden" {
 			t.Errorf("refused: %d %v", code, body)
+		}
+		if pairs := endpoint[0] == "POST"; (f.system.askedFor == pairingAdministrator) != pairs {
+			t.Errorf("%s: asked for %d", endpoint, f.system.askedFor)
 		}
 		f.system.authorizeErr = errors.New("polkit is down")
 		if code, _ := f.local(endpoint[0], endpoint[1], `{}`); code != http.StatusInternalServerError {

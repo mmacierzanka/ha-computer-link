@@ -455,8 +455,8 @@
         <translation>Połączony od %1</translation>
     </message>
     <message>
-        <source>Warning: an address with http:// isn&apos;t encrypted. Others on the network could take over the connection and shut down or restart this computer. Use https:// if you can.</source>
-        <translation>Ostrzeżenie: połączenie z adresem http:// nie jest szyfrowane. Inni w sieci mogliby je przejąć i wyłączyć lub uruchomić ponownie ten komputer. Jeśli możesz, użyj https://.</translation>
+        <source>Warning: an address with http:// isn&apos;t encrypted. Others on the network could take over the connection and shut down or restart this computer, also into another system if a boot entry is chosen for it. Use https:// if you can.</source>
+        <translation>Ostrzeżenie: połączenie z adresem http:// nie jest szyfrowane. Inni w sieci mogliby je przejąć i wyłączyć lub uruchomić ponownie ten komputer, także do innego systemu, jeśli wybrano dla niego wpis rozruchowy. Jeśli możesz, użyj https://.</translation>
     </message>
     <message>
         <source>Warning: anyone who controls Home Assistant can then get into your session without the password. Pairing with another address or disconnecting turns this off.</source>

@@ -27,6 +27,7 @@ const (
 	localCancel
 	localRestart
 	administrator
+	pairingAdministrator // an administrator whose prompt says that it is about pairing
 )
 
 type route struct {
@@ -47,7 +48,7 @@ func (d *daemon) routes() []route {
 		{"GET", "/v1/systems", everyone, d.getSystems},
 		{"GET", "/v1/settings", everyone, d.getSettings},
 		{"PATCH", "/v1/settings", administrator, d.patchSettings},
-		{"POST", "/v1/pairing", administrator, d.postPairing},
+		{"POST", "/v1/pairing", pairingAdministrator, d.postPairing},
 		{"DELETE", "/v1/pairing", administrator, d.deletePairing},
 	}
 }

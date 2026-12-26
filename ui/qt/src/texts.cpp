@@ -28,7 +28,8 @@ bool Texts::isUnencrypted(const QString &url)
 QString Texts::unencrypted()
 {
     return tr("Warning: an address with http:// isn't encrypted. Others on the network could take over the connection "
-              "and shut down or restart this computer. Use https:// if you can.");
+              "and shut down or restart this computer, also into another system if a boot entry is chosen for it. Use "
+              "https:// if you can.");
 }
 
 QString Texts::unlockWarning(bool unencrypted)

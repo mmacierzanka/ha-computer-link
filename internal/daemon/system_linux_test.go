@@ -275,7 +275,8 @@ func TestPolkitActions(t *testing.T) {
 		flags    uint32
 		defaults [3]string // any, inactive, active
 	}{
-		administrator: {polkitAction, allowUserPrompt, [3]string{"auth_admin", "auth_admin", "auth_admin_keep"}},
+		administrator:        {polkitAction, allowUserPrompt, [3]string{"auth_admin", "auth_admin", "auth_admin_keep"}},
+		pairingAdministrator: {polkitPairAction, allowUserPrompt, [3]string{"auth_admin", "auth_admin", "auth_admin_keep"}},
 		// The sessions of other users don't matter, so logind isn't even asked.
 		localCancel: {polkitCancelAction, 0, [3]string{"no", "no", "yes"}},
 	} {

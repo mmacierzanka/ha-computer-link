@@ -91,7 +91,7 @@ func passRequest(requests, user, service, owner string, patience time.Duration) 
 
 func forAdministrators(method, path string) bool {
 	return slices.ContainsFunc((&daemon{}).routes(), func(r route) bool {
-		return r.access == administrator && r.method == method && r.path == path
+		return (r.access == administrator || r.access == pairingAdministrator) && r.method == method && r.path == path
 	})
 }
 

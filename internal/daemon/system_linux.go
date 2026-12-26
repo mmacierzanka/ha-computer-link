@@ -26,6 +26,7 @@ const (
 
 	polkitAuthority                 = "org.freedesktop.PolicyKit1.Authority"
 	polkitAction                    = "io.github.mmacierzanka.ha-computer-link.configure"
+	polkitPairAction                = "io.github.mmacierzanka.ha-computer-link.pair"
 	polkitCancelAction              = "io.github.mmacierzanka.ha-computer-link.cancel-shutdown"
 	polkitRestartIntoAction         = "io.github.mmacierzanka.ha-computer-link.restart-into"
 	polkitRestartIntoMultipleAction = "io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions"
@@ -440,6 +441,8 @@ func (b *systemBus) authorize(ctx context.Context, conn net.Conn, to access) (bo
 	defer syscall.Close(pidfd)
 	action, flags := polkitAction, allowUserPrompt
 	switch to {
+	case pairingAdministrator:
+		action = polkitPairAction
 	case localCancel:
 		action, flags = polkitCancelAction, 0
 	case localRestart:

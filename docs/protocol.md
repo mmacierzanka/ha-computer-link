@@ -690,7 +690,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 
 ## Security
 
-- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. They can't unlock it, because `unlock` doesn't work over `http://`. The settings window warns about it before pairing and as long as such an address is used.
+- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer, show notifications on it and, if an administrator has chosen a boot entry for another system of the computer, start that system. They can't unlock it, because `unlock` doesn't work over `http://`. The settings window warns about it before pairing and as long as such an address is used.
 - Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. They can read the notifications sent to it and press their buttons instead of the user, each notification once. They can't fire `mobile_app_notification_action` with an `action` or data that Home Assistant hasn't sent to this computer.
 - Other local users can neither read the notifications nor answer them. Programs of the same user can.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
@@ -703,6 +703,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - On Linux the only part that runs as root is the [helper](#restarting-into-another-system-on-linux) that writes `BootNext`. It takes one ID from the service and checks it against the entries of the firmware, but it can't check the choice of the administrator, because the service itself keeps it. So whoever takes over the service can start any active entry of `BootOrder` once, e.g. a USB stick, but can't add an entry or change the order.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
 - On Linux the service is an unprivileged user. On Windows it is LocalSystem, because only that account can start a process in the session of a user. The reduced privileges don't contain a flaw in it: it keeps `SeTcbPrivilege` and the access of LocalSystem to files and the registry, so whoever takes over the service has the whole computer. `SeSystemEnvironmentPrivilege` even allows changing every variable of the firmware. They only leave out what it never needs, such as loading drivers. What protects it is how little it accepts: no network port, and the [rules for the pipe](api.md#windows).
+- On Linux the password prompt for pairing says that it is about pairing, and has a [polkit action](api.md#transport) of its own. It doesn't name the address.
 - On Windows the UAC prompt names only the program, not the request. Any program of the user can start the [elevated helper](api.md#elevated-helper-on-windows) with a request of its own, e.g. to pair the computer with another Home Assistant, and the prompt looks the same. So approve it only right after your own action in the settings window.
 
 ## Error codes
