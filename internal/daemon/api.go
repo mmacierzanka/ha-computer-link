@@ -24,8 +24,10 @@ type access int
 
 const (
 	everyone access = iota
+	localCancel
 	localRestart
 	administrator
+	pairingAdministrator // an administrator whose prompt says that it is about pairing
 )
 
 type route struct {
@@ -39,14 +41,14 @@ func (d *daemon) routes() []route {
 		{"GET", "/v1/ping", everyone, d.ping},
 		{"GET", "/v1/status", everyone, d.getStatus},
 		{"GET", "/v1/events", everyone, d.getEvents},
-		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
+		{"DELETE", "/v1/shutdown", localCancel, d.deleteShutdown},
 		{"POST", "/v1/restart-into", localRestart, d.postRestartInto},
 		{"GET", "/v1/notifications", everyone, d.getNotifications},
 		{"POST", "/v1/notifications/action", everyone, d.postNotificationAction},
 		{"GET", "/v1/systems", everyone, d.getSystems},
 		{"GET", "/v1/settings", everyone, d.getSettings},
 		{"PATCH", "/v1/settings", administrator, d.patchSettings},
-		{"POST", "/v1/pairing", administrator, d.postPairing},
+		{"POST", "/v1/pairing", pairingAdministrator, d.postPairing},
 		{"DELETE", "/v1/pairing", administrator, d.deletePairing},
 	}
 }
@@ -80,6 +82,11 @@ func (d *daemon) handler() http.Handler {
 }
 
 func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
+	// It stays for a request that is refused, because net/http then reads the rest of the body.
+	control := http.NewResponseController(w)
+	if err := control.SetReadDeadline(time.Now().Add(d.timing.body)); err != nil {
+		return err
+	}
 	var allowed []string
 	for _, rt := range d.routes() {
 		if rt.path != r.URL.Path {
@@ -94,15 +101,12 @@ func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fail(http.StatusBadRequest, "invalid_request", err.Error())
 		}
-		switch rt.access {
-		case administrator:
-			if err := d.checkAdministrator(r); err != nil {
-				return err
-			}
-		case localRestart:
-			if err := d.checkRestart(r); err != nil {
-				return err
-			}
+		// Otherwise it would cut the password prompt and the event streams.
+		if err := control.SetReadDeadline(time.Time{}); err != nil {
+			return err
+		}
+		if err := d.check(r, rt.access); err != nil {
+			return err
 		}
 		return rt.handle(w, r, body)
 	}
@@ -124,7 +128,11 @@ func callerConn(r *http.Request) net.Conn {
 	return r.Context().Value(connKey{}).(net.Conn)
 }
 
-func (d *daemon) checkAdministrator(r *http.Request) error {
+// check returns an error unless the caller may use an endpoint with this access.
+func (d *daemon) check(r *http.Request, to access) error {
+	if to == everyone {
+		return nil
+	}
 	conn := callerConn(r)
 	user, err := peerUser(conn)
 	if err != nil {
@@ -133,31 +141,12 @@ func (d *daemon) checkAdministrator(r *http.Request) error {
 	if user == superuser || user == d.ownUser {
 		return nil
 	}
-	ok, err := d.system.authorize(r.Context(), conn)
+	ok, err := d.system.authorize(r.Context(), conn, to)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return fail(http.StatusForbidden, "forbidden", "Administrator authorization was refused")
-	}
-	return nil
-}
-
-func (d *daemon) checkRestart(r *http.Request) error {
-	conn := callerConn(r)
-	user, err := peerUser(conn)
-	if err != nil {
-		return err
-	}
-	if user == superuser || user == d.ownUser {
-		return nil
-	}
-	ok, err := d.system.authorizeRestart(r.Context(), conn)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fail(http.StatusForbidden, "forbidden", "Restart authorization was refused")
+		return fail(http.StatusForbidden, "forbidden", "Authorization was refused")
 	}
 	return nil
 }
@@ -241,7 +230,11 @@ func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) err
 }
 
 func (d *daemon) deleteShutdown(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	if err := d.cancelShutdown(r.Context(), func() error { return nil }); err != nil {
+	user, err := peerUser(callerConn(r))
+	if err != nil {
+		return err
+	}
+	if err := d.cancelShutdown(r.Context(), "user "+user, func() error { return nil }); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -275,7 +268,32 @@ func (d *daemon) postRestartInto(w http.ResponseWriter, r *http.Request, body []
 	return nil
 }
 
+// openEvents counts a stream of /v1/events until closeEvents.
+func (d *daemon) openEvents(user string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.eventStreams[user] >= maxStreams {
+		return errManyStreams
+	}
+	d.eventStreams[user]++
+	return nil
+}
+
+func (d *daemon) closeEvents(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.eventStreams[user]--
+}
+
 func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) error {
+	user, err := peerUser(callerConn(r))
+	if err != nil {
+		return err
+	}
+	if err := d.openEvents(user); err != nil {
+		return err
+	}
+	defer d.closeEvents(user)
 	send := eventStream(w)
 	ticker := time.NewTicker(keepaliveInterval)
 	defer ticker.Stop()

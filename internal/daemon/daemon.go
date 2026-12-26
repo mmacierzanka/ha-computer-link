@@ -84,6 +84,7 @@ type daemon struct {
 
 	notifications []*notification // the last ones, the oldest first
 	streams       map[*stream]struct{}
+	eventStreams  map[string]int // how many of /v1/events each user has open
 
 	// Used only while handling the events of the system, which come one at a time.
 	sleepLock    io.Closer
@@ -107,6 +108,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 		pairing:      newLock(),
 		changed:      make(chan struct{}),
 		streams:      make(map[*stream]struct{}),
+		eventStreams: make(map[string]int),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
@@ -117,7 +119,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 	}
 	if ha := d.config.HomeAssistant; ha != nil && ha.AgentID != d.agentID {
 		log.Print("the configuration comes from another computer, forgetting its pairing")
-		d.config.HomeAssistant = nil
+		d.config = d.config.withPairing(nil)
 		if err := d.config.save(d.configPath); err != nil {
 			return nil, err
 		}
@@ -357,8 +359,7 @@ func (d *daemon) unpair(ctx context.Context) error {
 
 func (d *daemon) setPairing(ha *pairing) error {
 	return d.relink(byeUnpaired, websocket.StatusNormalClosure, func() error {
-		next := d.config
-		next.HomeAssistant = ha
+		next := d.config.withPairing(ha)
 		if err := next.save(d.configPath); err != nil {
 			return err
 		}
@@ -480,7 +481,7 @@ func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, by s
 	return nil
 }
 
-func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
+func (d *daemon) cancelShutdown(ctx context.Context, by string, check func() error) error {
 	if err := d.scheduling.acquire(ctx); err != nil {
 		return err
 	}
@@ -499,7 +500,7 @@ func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
 	if err := d.system.cancel(ctx); err != nil {
 		return err
 	}
-	log.Printf("%s cancelled", pending.describe())
+	log.Printf("%s cancelled by %s", pending.describe(), by)
 	return nil
 }
 

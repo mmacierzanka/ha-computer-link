@@ -44,6 +44,8 @@ public:
     // For `restart_into_error` of the status, without the name of the system.
     static QString restartError(const QJsonObject &error);
     static QString restartNotAuthorized();
+    // For the HTTP status of a cancel that failed.
+    static QString cancelError(int status);
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
     static QString pairingNeeded();

@@ -41,11 +41,12 @@ Within a version changes are only additive:
 - An integration older than 0.5.0 shows a restart as a shutdown and can cancel its countdown.
 - An entry can have several [systems](#several-systems-of-one-computer) with any agent. An integration up to 0.5.0 has one system in each entry.
 - An agent older than 0.6.0 sends no `restart_targets`, so in Home Assistant its [other systems](#restarting-into-another-system) can't be started from it. An integration older than 0.6.0 doesn't name the other systems, so the agent has nothing to choose a boot entry for. It keeps the choices already made.
+- An integration older than 0.6.3 gives a system that still has a key in an entry a new one also with a code from **Add integration**, instead of answering `already_paired`.
 - An unknown error code is shown with its `message`. That text comes from the other side, so both sides cut it to 200 characters, remove line breaks and show it as plain text.
 
 ## Pairing
 
-1. In Home Assistant the user adds the integration, which shows a code.
+1. In Home Assistant the user adds the integration, or selects **Reconfigure** of a computer that is already there, which shows a code.
 2. On the computer an administrator enters the address and the code.
 3. The agent sends:
 
@@ -75,21 +76,22 @@ Within a version changes are only additive:
 
 For Home Assistant the `agent_id` is an opaque string, and that of the first system is the unique ID of the config entry. A clone of the disk has the same one, so it needs its own machine ID and a restart of the service before it is paired.
 
-The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key without connecting and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
+The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key, turns off `allow_unlock`, doesn't connect and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
 
 Home Assistant checks the request in this order. Only step 3 counts as a wrong code, and only success uses the code up.
 
-1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`.
+1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`. The body must arrive within 10 seconds, otherwise the answer is the same. Home Assistant removes control characters (U+0000–U+001F, U+007F–U+009F) from `hostname` before it checks the length.
 2. A common version, otherwise `400 agent_outdated` or `400 integration_outdated`.
 3. The code, otherwise `403 invalid_code`.
-4. The system doesn't belong to another entry, otherwise `409 already_paired` (see the table).
+4. The table below allows it, otherwise `409 already_paired`: nothing changes, and the code stays valid.
 
 An entry can have [several systems](#several-systems-of-one-computer). *Unknown* is an `agent_id` that no entry has, neither as its first system nor as a further one. Disabled entries count too.
 
 | Code from | `agent_id` | Result |
 |---|---|---|
 | **Add integration** | unknown | new entry titled with the host name |
-| **Add integration** | of any system of an entry | that system gets the new key, no second entry is created |
+| **Add integration** | of any system of an entry that still has a key there | `already_paired`: the user pairs it with **Reconfigure**, pair again or replace, of that entry |
+| **Add integration** | of a system of an entry that has no key there any more | that system gets the new key, no second entry is created |
 | **Reconfigure**, pair again or replace | of the chosen system | the system gets the new key |
 | **Reconfigure**, pair again or replace | unknown | the chosen system gets the new key and `agent_id` and keeps its place: it was reinstalled or the computer replaced |
 | **Reconfigure**, pair again or replace | of another system of this entry | that other system gets the new key, the chosen one stays as it is |
@@ -98,6 +100,8 @@ An entry can have [several systems](#several-systems-of-one-computer). *Unknown*
 | Reauthentication | the unique ID of the entry | the entry gets the new key |
 | Reauthentication | unknown | the entry gets the new key and `agent_id` |
 | **Reconfigure** or reauthentication | of any system of another entry | `already_paired` |
+
+So a code meant for a new computer can't take over an existing entry. A system has no key any more when it was disconnected on the computer and was the only one of its entry. If Home Assistant couldn't be reached then, it still has the key, and the answer is `already_paired`, as after a reinstallation of the agent.
 
 What the entry has at the moment of the request decides, not what it had when the code was shown. If the chosen system has been removed meanwhile, the code adds another system. If the entry has no system with a key any more, the code works like one from reauthentication.
 
@@ -112,9 +116,9 @@ A browser that was offline meanwhile may not show the result once it is back, ev
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
-**Pairing a computer that is already paired** replaces the old address and key only when the new key has been saved. The agent then sends `bye` with `unpaired` on the old connection, which matters if it leads to another Home Assistant.
+**Pairing a computer that is already paired** replaces the old address and key only when the new key has been saved. The agent then sends `bye` with `unpaired` on the old connection, which matters if it leads to another Home Assistant. If the address is another one than before, it turns off [`allow_unlock`](api.md#patch-v1settings) in the same write of its configuration. For the same Home Assistant the code comes from **Reconfigure**, see the table.
 
-**Disconnecting on the computer** deletes the address and the key, also when Home Assistant can't be reached, and then sends `bye` with `unpaired` on the open connection.
+**Disconnecting on the computer** deletes the address and the key and turns off `allow_unlock`, also when Home Assistant can't be reached, and then sends `bye` with `unpaired` on the open connection.
 
 ## Connecting
 
@@ -196,7 +200,8 @@ Always the complete state, sent right after connecting and whenever a field othe
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
-- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. On Windows it is always `Windows`. A missing field means an agent older than 0.5.0.
+- `hostname`: Home Assistant removes control characters and cuts it to 64 characters.
+- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. On Windows it is always `Windows`. Home Assistant removes control characters too, before it checks the length. If nothing is left, it is a `protocol_error`. A missing field means an agent older than 0.5.0.
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the agent (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
   - `type`: `poweroff` or `reboot`. `reboot` also covers logind's `kexec` and `soft-reboot`. A missing or unknown type means `poweroff`.
 - `locked`: whether the screen is locked. It covers the graphical sessions of users on this computer, also those in the background after switching users, but no remote ones:
@@ -206,7 +211,7 @@ Always the complete state, sent right after connecting and whenever a field othe
 - `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`, so never on Windows. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 - `boot_entry`: the [ID of the boot entry](#boot-entries) that this system was started from, or `null` when it isn't known. The agent finds it out once, when it starts. A missing field, from an agent older than 0.6.0, means `null`.
-- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. A missing field, from an agent older than 0.6.0, means an empty list.
+- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. At most 64, each 64 lowercase hexadecimal digits, otherwise it is a `protocol_error`. A missing field, from an agent older than 0.6.0, means an empty list.
 - `restart_into_error`: why the last countdown to a restart into another system ended without that restart, otherwise `null`:
 
   ```json
@@ -436,7 +441,7 @@ A system is shown as `my-pc (Windows)`. Without a known host name the title of t
 
 - Its key becomes invalid at once, so its agent gets `invalid_key`. Its connection is closed with `1001`, unless the `bye` did it. The connection of another system stays.
 - If the first system goes and others remain, the oldest of `more_systems` takes over: its `agent_id` becomes the unique ID, its other fields move to the entry, and it leaves the list, all in one change. Nothing else in the entry changes and its key stays valid.
-- Reauthentication starts only when none is left, so there is always only one system to pair again. The unique ID then stays, and with it **Add integration** still recognizes the computer.
+- Reauthentication starts only when none is left, so there is always only one system to pair again. The unique ID then stays, and with it **Add integration** still recognizes the computer and gives it a new key.
 - A removed system is forgotten while others remain. It comes back with **Add another system**. The code of **Add integration** would create a new entry for it.
 
 **A system with an entry of its own** can't join another entry: `already_paired`. The user first removes that entry, or removes the system from it if it has others.
@@ -690,18 +695,20 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 
 ## Security
 
-- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer and show notifications on it. They can't unlock it, because `unlock` doesn't work over `http://`. The settings window warns about it before pairing and as long as such an address is used.
+- With `http://` anyone who can read the traffic can take over the code or the key and read the notifications, and anyone who can change it can shut down, restart or lock the computer, show notifications on it and, if an administrator has chosen a boot entry for another system of the computer, start that system. They can't unlock it, because `unlock` doesn't work over `http://`. The settings window warns about it before pairing and as long as such an address is used.
 - Whoever has the key can pretend to be the computer, but can't log in to Home Assistant. They can read the notifications sent to it and press their buttons instead of the user, each notification once. They can't fire `mobile_app_notification_action` with an `action` or data that Home Assistant hasn't sent to this computer.
 - Other local users can neither read the notifications nor answer them. Programs of the same user can.
-- Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
+- Anyone who can reach Home Assistant can use up the five attempts while a code is shown. An attack that goes on does that with every new code, so it can block pairing as long as it lasts. It doesn't affect computers that are already paired. The integration logs the address of the sender, so that it can be blocked.
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
-- With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
+- With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It is allowed only for the address that the computer is paired with, so pairing with another one and disconnecting turn it off. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - Whoever controls Home Assistant can start another system of the computer, but only one for which an administrator has chosen an entry on the computer itself, so none by default. That system may be less protected, e.g. log a user in by itself. Home Assistant sends only its `agent_id`, never an entry, a path or a command. The names and suggestions it sends are shown as plain text and start nothing by themselves.
 - Locally, `POST /v1/restart-into` also starts only a system with an administrator-chosen boot entry and does not expose general shutdown or restart. It succeeds without a password or UAC prompt only for a caller who can already restart the computer locally: on Linux, root, the service user, or a process authorized non-interactively by polkit (`io.github.mmacierzanka.ha-computer-link.restart-into` on a single-user machine, or `restart-into-multiple-sessions` when another user has a `user` session in logind); on Windows, LocalSystem, the service user, an elevated administrator, or a caller in the active console session whose token holds `SeShutdownPrivilege` while no other session has a logged-in user. Remote, inactive, unprivileged and multi-user callers receive `403 forbidden`.
-- An `agent_id` isn't a secret. The other systems of the entry and the local users can see it, but without a code or a key it is of no use.
+- Locally, only the user at the screen, on Windows the user of any active session, and administrators can cancel a countdown, whoever has scheduled it: [`DELETE /v1/shutdown`](api.md#delete-v1shutdown). Another account, e.g. that of a web server, can't keep the computer from shutting down. The service logs who cancelled.
+- An `agent_id` isn't a secret. The other systems of the entry and the local users can see it, but without a code or a key it is of no use. With a code from **Add integration** it is of no use either while the system has a key, because such a code never replaces one. A code from **Reconfigure** or reauthentication can replace a key, but only in its own entry.
 - On Linux the only part that runs as root is the [helper](#restarting-into-another-system-on-linux) that writes `BootNext`. It takes one ID from the service and checks it against the entries of the firmware, but it can't check the choice of the administrator, because the service itself keeps it. So whoever takes over the service can start any active entry of `BootOrder` once, e.g. a USB stick, but can't add an entry or change the order.
 - The address changes only by pairing again, so the key is never sent to a server that didn't issue it.
 - On Linux the service is an unprivileged user. On Windows it is LocalSystem, because only that account can start a process in the session of a user. The reduced privileges don't contain a flaw in it: it keeps `SeTcbPrivilege` and the access of LocalSystem to files and the registry, so whoever takes over the service has the whole computer. `SeSystemEnvironmentPrivilege` even allows changing every variable of the firmware. They only leave out what it never needs, such as loading drivers. What protects it is how little it accepts: no network port, and the [rules for the pipe](api.md#windows).
+- On Linux the password prompt for pairing says that it is about pairing, and has a [polkit action](api.md#transport) of its own. It doesn't name the address.
 - On Windows the UAC prompt names only the program, not the request. Any program of the user can start the [elevated helper](api.md#elevated-helper-on-windows) with a request of its own, e.g. to pair the computer with another Home Assistant, and the prompt looks the same. So approve it only right after your own action in the settings window.
 
 ## Error codes
@@ -716,8 +723,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 |---|---|---|---|
 | `invalid_url` | agent | – | the address isn't `http://` or `https://` with a host, or has a user name, a query or a fragment |
 | `invalid_code` | agent, HA 403 | – | not 8 digits, or a wrong, used or expired code |
-| `already_paired` | HA 409 | – | the code belongs to the entry of another computer, and this system is already in an entry: remove it there first |
-| `invalid_request` | HA 400 | – | malformed pairing request |
+| `already_paired` | HA 409 | – | this system is already in an entry, and the code is from **Add integration** while it still has a key there, or belongs to another entry. Get a code with **Reconfigure** of its own entry, or remove it there first. The code stays valid |
+| `invalid_request` | HA 400 | – | malformed pairing request, or its body didn't arrive within 10 seconds |
 | `invalid_key` | HA 401 | slow | the computer or this system of it was removed from Home Assistant or paired again: pair it once more |
 | `not_ready` | HA 503 | normal | the integration is starting, pairing isn't finished in Home Assistant yet, or the computer is disabled there |
 | `agent_outdated` | HA 400 | slow | update the program on the computer |
@@ -768,8 +775,8 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`, empty `agent_id`. On Windows also `allow_unlock` |
-| 403 | `forbidden` | authorization was refused or dismissed, or the caller isn't allowed to configure the service or restart the computer |
+| 400 | `invalid_request` | malformed JSON, unknown field, wrong type, `null`, empty `agent_id`, or a body that is too long or didn't arrive within 10 seconds. On Windows also `allow_unlock` |
+| 403 | `forbidden` | authorization was refused or dismissed, or the caller isn't allowed to configure the service, cancel a countdown or restart the computer |
 | 404 | `not_found` | unknown endpoint |
 | 404 | `unknown_notification` | there is no such button in a notification that this user got and that can still be answered |
 | 405 | `method_not_allowed` | |
@@ -777,5 +784,5 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | 422 | `invalid_delay` | the delay is outside 5–600 |
 | 422 | `invalid_boot_entry` | `boot_entries` has a new choice for an unknown system or of an unknown boot entry |
 | 422 | `no_boot_entry` | the system is unknown, has no chosen boot entry, the chosen entry no longer exists, or UEFI variables can't be read (`POST /v1/restart-into`) |
-| 500 | `internal` | anything else, e.g. logind is unavailable |
+| 500 | `internal` | anything else, e.g. logind is unavailable or the user has too many open streams |
 | 503 | `not_connected` | a button was clicked without a connection to Home Assistant |

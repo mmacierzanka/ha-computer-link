@@ -141,29 +141,27 @@ func tokenSessionID(token windows.Token) (uint32, error) {
 	return sessionID, nil
 }
 
-type callerRestartInfo struct {
+type callerInfo struct {
 	elevated  bool
 	shutdown  bool // token holds SeShutdownPrivilege
 	sessionID uint32
 }
 
-func peerRestartInfo(conn net.Conn) (callerRestartInfo, error) {
+func peerInfo(conn net.Conn) (callerInfo, error) {
 	token, err := callerToken(conn)
 	if err != nil {
-		return callerRestartInfo{}, err
+		return callerInfo{}, err
 	}
 	defer token.Close()
-	elevated, err := tokenElevated(token)
-	if err != nil || elevated {
-		return callerRestartInfo{elevated: elevated}, err
+	var info callerInfo
+	if info.elevated, err = tokenElevated(token); err != nil {
+		return callerInfo{}, err
 	}
-	shutdown, err := tokenHasPrivilege(token, "SeShutdownPrivilege")
-	if err != nil || !shutdown {
-		return callerRestartInfo{shutdown: shutdown}, err
+	if info.shutdown, err = tokenHasPrivilege(token, "SeShutdownPrivilege"); err != nil {
+		return callerInfo{}, err
 	}
-	sessionID, err := tokenSessionID(token)
-	if err != nil {
-		return callerRestartInfo{}, err
+	if info.sessionID, err = tokenSessionID(token); err != nil {
+		return callerInfo{}, err
 	}
-	return callerRestartInfo{shutdown: true, sessionID: sessionID}, nil
+	return info, nil
 }

@@ -165,6 +165,11 @@ func TestCaller(t *testing.T) {
 		if got, err := peerElevated(server); err != nil || got != want {
 			t.Errorf("administrator: %t, %v, want %t", got, err, want)
 		}
+		var session uint32
+		windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session)
+		if info, err := peerInfo(server); err != nil || info.elevated != want || info.sessionID != session {
+			t.Errorf("%+v, %v, want session %d", info, err, session)
+		}
 	}
 	server, _ := connectedPipe(t, dialOwn)
 	check(server, elevated)

@@ -449,7 +449,7 @@ func TestNetworkProblems(t *testing.T) {
 	unused := "http://" + unusedAddress(t)
 	silent := raw(func(conn net.Conn) { io.Copy(io.Discard, conn) })
 	garbage := raw(func(conn net.Conn) {
-		conn.Read(make([]byte, 1))
+		conn.Read(make([]byte, 4096)) // closing with unread data can reset the connection before the reply is read
 		io.WriteString(conn, "SSH-2.0-"+testKey+testCode+"\r\n\r\n")
 		conn.Close()
 	})

@@ -13,7 +13,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `GET /v1/ping` | everyone |
 | `GET /v1/status` | everyone |
 | `GET /v1/events` | everyone |
-| `DELETE /v1/shutdown` | everyone |
+| `DELETE /v1/shutdown` | caller who can cancel a countdown |
 | `POST /v1/restart-into` | caller who can restart this computer |
 | `GET /v1/notifications` | everyone, but each user gets only their own |
 | `POST /v1/notifications/action` | a user who got the notification |
@@ -25,9 +25,16 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 
 The service identifies the calling process and its user by the peer credentials of the socket.
 
+**Limits**, also on Windows, so that no user can use up the service:
+
+- A user can have 16 open streams of `/v1/events` and as many of `/v1/notifications`. Another one gets `500 internal`. A client treats that like any other failure and tries again later.
+- The body of a request has at most 64 KiB and must arrive within 10 seconds, otherwise `400 invalid_request`. The time for typing a password and an open stream don't count.
+
 **administrator**: root and the service's own uid are allowed without asking and without polkit. The service still needs polkit on every computer, because logind asks it whether the service may power off, restart, and lock and unlock the screen.
 
-For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
+For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`, for `POST /v1/pairing` `io.github.mmacierzanka.ha-computer-link.pair`. Both have the same defaults, but the prompt of the second one says that it is about pairing, so that a program can't pass off pairing with a server of its own as another change. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
+
+**caller who can cancel a countdown**: root and the service's own uid are allowed without polkit. For other callers the service checks `io.github.mmacierzanka.ha-computer-link.cancel-shutdown` with polkit, without ever showing a password prompt. `allow_active` is `yes`, `allow_inactive` and `allow_any` are `no`. So the user at the screen can cancel without a password, also while other users are logged in, and anyone else, e.g. a caller over SSH, in the background or in a system service, gets `403 forbidden`. The service cancels with its own permission in logind, also what root has scheduled, so logind itself wouldn't ask the caller.
 
 **caller who can restart this computer**: root and the service's own uid are allowed without polkit. For other callers the service checks polkit non-interactively (never showing a password prompt), following logind's reboot policy:
 
@@ -41,6 +48,8 @@ So a local active desktop user on a single-user computer succeeds without a pass
 The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
 
 **administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then repeats the request through the [elevated helper](#elevated-helper-on-windows).
+
+**caller who can cancel a countdown**: LocalSystem, the service's own user, an elevated administrator, or a caller in a session with a logged-in user that is `WTSActive`, at the console or over remote desktop. Anyone else, i.e. a caller in session 0 or in a disconnected session, gets `403 forbidden` at once. A GUI doesn't repeat `DELETE /v1/shutdown` through the elevated helper.
 
 **caller who can restart this computer**: LocalSystem, the service's own user, an elevated administrator, or a non-elevated caller whose token holds `SeShutdownPrivilege` (enabled or disabled) in the active console session (`WTSGetActiveConsoleSessionId`) while no other session on the computer has a logged-in user. Anyone else — such as a remote desktop user, a background or Session 0 service, a restricted/AppContainer process, a user without the "Shut down the system" right, or a non-elevated user while another user is logged in — gets `403 forbidden` at once, without a UAC prompt. A GUI does not repeat `POST /v1/restart-into` through the elevated helper.
 
@@ -114,7 +123,7 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 - Errors use the HTTP status and one body shape. `code` is stable and meant for programs, `message` is English text for logs. All codes are in [one list](protocol.md#error-codes).
 
 ```json
-{ "error": { "code": "forbidden", "message": "Administrator authorization was refused" } }
+{ "error": { "code": "forbidden", "message": "Authorization was refused" } }
 ```
 
 ## Endpoints
@@ -193,7 +202,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
+Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. The service logs the user who cancelled, as a uid or a SID. `403 forbidden` when the caller isn't allowed to cancel, also when nothing is pending. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
 
 There is no endpoint that schedules a general power-off or restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service. Only restarting into another system that already has an administrator-chosen boot entry is available locally.
 
@@ -331,7 +340,7 @@ Takes any subset of the fields above and returns `200` with the complete setting
 - `restart_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart`. Applies to the next restart, not to a pending one.
 - `restart_into_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart_into`. Applies to the next restart into another system, not to a pending one.
 - `allow_notifications`: boolean, `true` by default. Whether `notify` commands from Home Assistant are shown on this computer. When `false`, `notify` isn't sent to `/v1/notifications` streams and returns `notifications_disabled` to Home Assistant; `clear_notification`, `unlocked` and countdown warnings still work. Already-shown notifications stay until closed, answered or cleared.
-- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
+- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays only when the computer is paired again with the same `url`. [Pairing](#post-v1pairing) with any other address, or after a time without a pairing, and [disconnecting](#delete-v1pairing) turn it off, because the administrator has allowed it for the previous Home Assistant. A GUI reads the settings again then. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
 - `boot_entries`: object, `{}` by default. Which boot entry a restart from Home Assistant into another system [uses](protocol.md#boot-entries). It replaces the whole object, so a system that is left out loses its choice. A choice that is already stored is accepted as it is. A new one must have an `agent_id` and an `id` that `GET /v1/systems` returns now, otherwise `422 invalid_boot_entry`, and nothing is changed. For a restart that is already pending the new choice counts.
 
 ### `POST /v1/pairing`
@@ -345,7 +354,7 @@ Pairs the computer with Home Assistant, or pairs it again. The code comes from H
 - `url`: `http://` or `https://`, a host, optionally a port and a path. No user name, query or fragment. White space around it and trailing slashes are removed.
 - `code`: 8 digits, with spaces and hyphens anywhere.
 
-`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
+`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. Unless the computer was already paired with the same address, this also turns off `allow_unlock` in the [settings](#patch-v1settings). `boot_entries` stay. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
 
 A rejected value returns `422` with `invalid_url` or `invalid_code`, no matter who rejected it. Any other failure to pair returns `502` with its code of [pairing and connection](protocol.md#pairing-and-connection). After the authorization the answer comes within 15 seconds. Simultaneous requests are handled one after another, and the 15 seconds of each start with its turn. A request whose client disconnects before its turn is dropped.
 
@@ -372,4 +381,4 @@ $pipe.Write($request, 0, $request.Length)
 
 ### `DELETE /v1/pairing`
 
-Deletes the address and the key, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown or restart stays.
+Deletes the address and the key and turns off `allow_unlock`, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired, but then nothing changes. A pending shutdown or restart stays.

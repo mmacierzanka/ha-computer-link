@@ -26,6 +26,8 @@ const (
 
 	polkitAuthority                 = "org.freedesktop.PolicyKit1.Authority"
 	polkitAction                    = "io.github.mmacierzanka.ha-computer-link.configure"
+	polkitPairAction                = "io.github.mmacierzanka.ha-computer-link.pair"
+	polkitCancelAction              = "io.github.mmacierzanka.ha-computer-link.cancel-shutdown"
 	polkitRestartIntoAction         = "io.github.mmacierzanka.ha-computer-link.restart-into"
 	polkitRestartIntoMultipleAction = "io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions"
 	allowUserPrompt                 = uint32(1)
@@ -431,30 +433,29 @@ func (b *systemBus) askSession(ctx context.Context, method, id string) error {
 	return nil
 }
 
-func (b *systemBus) authorize(ctx context.Context, conn net.Conn) (bool, error) {
+func (b *systemBus) authorize(ctx context.Context, conn net.Conn, to access) (bool, error) {
 	uid, pidfd, err := peerProcess(conn)
 	if err != nil {
 		return false, err
 	}
 	defer syscall.Close(pidfd)
-	return b.polkitCheck(ctx, uid, pidfd, polkitAction, allowUserPrompt)
-}
-
-func (b *systemBus) authorizeRestart(ctx context.Context, conn net.Conn) (bool, error) {
-	uid, pidfd, err := peerProcess(conn)
-	if err != nil {
-		return false, err
+	action, flags := polkitAction, allowUserPrompt
+	switch to {
+	case pairingAdministrator:
+		action = polkitPairAction
+	case localCancel:
+		action, flags = polkitCancelAction, 0
+	case localRestart:
+		other, err := b.otherUserSessions(ctx, uid)
+		if err != nil {
+			return false, err
+		}
+		action, flags = polkitRestartIntoAction, 0
+		if other {
+			action = polkitRestartIntoMultipleAction
+		}
 	}
-	defer syscall.Close(pidfd)
-	other, err := b.otherUserSessions(ctx, uid)
-	if err != nil {
-		return false, err
-	}
-	action := polkitRestartIntoAction
-	if other {
-		action = polkitRestartIntoMultipleAction
-	}
-	return b.polkitCheck(ctx, uid, pidfd, action, 0)
+	return b.polkitCheck(ctx, uid, pidfd, action, flags)
 }
 
 func (b *systemBus) checkPolkit(ctx context.Context, uid uint32, pidfd int, action string, flags uint32) (bool, error) {

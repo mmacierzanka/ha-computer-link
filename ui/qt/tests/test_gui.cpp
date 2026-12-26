@@ -331,9 +331,19 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void failedCancelIsReported_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("failed") << 500 << u"shutdown -c"_s;
+        QTest::newRow("refused") << 403 << u"No permission to cancel"_s;
+    }
+
     void failedCancelIsReported()
     {
-        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        QFETCH(const int, status);
+        QFETCH(const QString, text);
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {status, apiError(status == 403 ? "forbidden" : "internal")};
         AgentClient client(socketPath());
         ServiceControl service(&client);
         const Tray tray(&client, &service);
@@ -342,7 +352,7 @@ private Q_SLOTS:
         QTRY_COMPARE(m_notifications->visible.size(), 1);
         m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
         QTRY_COMPARE(m_notifications->visible.size(), 1);
-        QVERIFY(m_notifications->visible.first().text.contains(u"shutdown -c"));
+        QVERIFY(m_notifications->visible.first().text.contains(text));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
@@ -1685,18 +1695,28 @@ private Q_SLOTS:
         QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
     }
 
+    void failedCancelMessageGoesAway_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("failed") << 500 << u"couldn't be cancelled"_s;
+        QTest::newRow("refused") << 403 << u"No permission to cancel"_s;
+    }
+
     void failedCancelMessageGoesAway()
     {
+        QFETCH(const int, status);
+        QFETCH(const QString, text);
         m_daemon->setStatus(pending(60));
-        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {status, apiError(status == 403 ? "forbidden" : "internal")};
         Fixture app;
         app.window.present();
         QTRY_COMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QTRY_VERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         button(&app.window, u"Cancel shutdown"_s)->click();
-        QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_VERIFY(shows(&app.window, text));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
-        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_VERIFY(!shows(&app.window, text));
     }
 
     void readyAndCountingDown()
@@ -1819,11 +1839,14 @@ private Q_SLOTS:
         QVERIFY(allow->isChecked());
 
         // Over http:// it can still be turned off, but not on again.
+        m_daemon->responses[u"GET /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
         m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
         QTRY_VERIFY(shows(&app.window, u"doesn't work with an http://"_s));
-        QVERIFY(allow->isEnabled());
+        QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
+        QTRY_VERIFY(allow->isEnabled());
         QVERIFY(allow->isChecked());
         journal.clear();
+        m_daemon->responses[u"GET /v1/settings"_s] = {200, Settings};
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, Settings};
         allow->click();
         button(&app.window, u"Save"_s)->click();
@@ -1839,6 +1862,28 @@ private Q_SLOTS:
         QTRY_VERIFY(!allow->isEnabled());
         QVERIFY(!allow->isChecked());
         QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
+    }
+
+    // The service turns it off, whoever has paired or disconnected the computer.
+    void anotherPairingTurnsUnlockingOff()
+    {
+        const FakeDaemon::Response allowed{200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
+        const FakeDaemon::Response off{200, Settings};
+        m_daemon->responses[u"GET /v1/settings"_s] = allowed;
+        Fixture app;
+        app.window.present();
+        const auto *allow = checkBox(&app.window, u"unlock"_s);
+        QTRY_VERIFY(allow->isChecked());
+        for (const QJsonObject &status : {homeAssistant(u"connecting"_s, u"https://other.example.com"_s), NotPaired}) {
+            m_daemon->responses[u"GET /v1/settings"_s] = off;
+            m_daemon->setStatus(status);
+            QTRY_VERIFY(!allow->isChecked());
+            QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
+
+            m_daemon->responses[u"GET /v1/settings"_s] = allowed;
+            m_daemon->setStatus(homeAssistant(u"connected"_s));
+            QTRY_VERIFY(allow->isChecked());
+        }
     }
 
     void pairs()

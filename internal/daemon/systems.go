@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	maxSystems      = 32
-	bootEntriesAge  = 5 * time.Second // of an answer to GET /v1/systems
-	systemsFileName = "systems.json"
+	maxSystems        = 32
+	maxRestartTargets = 64              // Home Assistant closes the connection for more
+	bootEntriesAge    = 5 * time.Second // of an answer to GET /v1/systems
+	systemsFileName   = "systems.json"
 )
 
 // idPattern matches the ID of a system and that of a boot entry.
@@ -130,7 +131,8 @@ func (d *daemon) checkChoices(next choices) error {
 	return nil
 }
 
-// restartTargets returns the systems whose chosen boot entry still exists. d.mu must be held.
+// restartTargets returns the systems whose chosen boot entry still exists. Choices from earlier
+// pairings stay, so there can be too many. d.mu must be held.
 func (d *daemon) restartTargets() []string {
 	targets := []string{}
 	for agentID, id := range d.choices {
@@ -139,7 +141,7 @@ func (d *daemon) restartTargets() []string {
 		}
 	}
 	slices.Sort(targets)
-	return targets
+	return targets[:min(len(targets), maxRestartTargets)]
 }
 
 // suggestion returns the entry that only this system was started from. d.mu must be held.

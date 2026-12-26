@@ -122,6 +122,7 @@ public:
     bool sendFirstEvent = true;
     bool knowsNotifications = true; // unlike a daemon older than 0.5.0
     int notificationRequests = 0;
+    int refusedStreams = 0; // how many of the next ones, as when the user has too many
     bool hold = false; // Leave everything except GET without an answer until release().
 
 private:
@@ -145,6 +146,11 @@ private:
 
         const QList<QByteArray> words = head.first().split(' ');
         const QString request = QString::fromUtf8(words[0] + ' ' + words[1]);
+        if (request == u"GET /v1/events" && refusedStreams > 0) {
+            --refusedStreams;
+            answer(socket, {500, R"({"error":{"code":"internal","message":"This user has too many open streams"}})"});
+            return;
+        }
         if (request == u"GET /v1/events") {
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: identity\r\n\r\n");
             m_streams << socket;

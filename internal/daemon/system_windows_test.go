@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // clockwork is a windowsSystem whose clocks only move when told.
@@ -228,7 +230,7 @@ func TestDryRun(t *testing.T) {
 
 func TestAuthorizeRestartWindows(t *testing.T) {
 	for name, tc := range map[string]struct {
-		info     callerRestartInfo
+		info     callerInfo
 		infoErr  error
 		console  uint32
 		sessions []windowsSession
@@ -237,43 +239,43 @@ func TestAuthorizeRestartWindows(t *testing.T) {
 		wantErr  bool
 	}{
 		"elevated admin even with other sessions and no console": {
-			info:     callerRestartInfo{elevated: true, sessionID: 2},
+			info:     callerInfo{elevated: true, sessionID: 2},
 			console:  noConsoleSession,
 			sessions: []windowsSession{{id: 1, loggedIn: true}, {id: 2, loggedIn: true}},
 			wantOK:   true,
 		},
 		"console user with shutdown privilege and single session": {
-			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			info:     callerInfo{shutdown: true, sessionID: 1},
 			console:  1,
 			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}, {id: 0, loggedIn: false}},
 			wantOK:   true,
 		},
 		"missing shutdown privilege": {
-			info:     callerRestartInfo{shutdown: false, sessionID: 1},
+			info:     callerInfo{shutdown: false, sessionID: 1},
 			console:  1,
 			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}},
 			wantOK:   false,
 		},
 		"session 0 service": {
-			info:     callerRestartInfo{shutdown: true, sessionID: 0},
+			info:     callerInfo{shutdown: true, sessionID: 0},
 			console:  1,
 			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}},
 			wantOK:   false,
 		},
 		"rdp or background session": {
-			info:     callerRestartInfo{shutdown: true, sessionID: 2},
+			info:     callerInfo{shutdown: true, sessionID: 2},
 			console:  1,
 			sessions: []windowsSession{{id: 2, loggedIn: true}},
 			wantOK:   false,
 		},
 		"no active console session": {
-			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			info:     callerInfo{shutdown: true, sessionID: 1},
 			console:  noConsoleSession,
 			sessions: []windowsSession{{id: 1, loggedIn: true}},
 			wantOK:   false,
 		},
 		"another user logged in": {
-			info:     callerRestartInfo{shutdown: true, sessionID: 1},
+			info:     callerInfo{shutdown: true, sessionID: 1},
 			console:  1,
 			sessions: []windowsSession{{id: 1, console: true, loggedIn: true}, {id: 2, loggedIn: true}},
 			wantOK:   false,
@@ -283,7 +285,7 @@ func TestAuthorizeRestartWindows(t *testing.T) {
 			wantErr: true,
 		},
 		"sessions error": {
-			info:    callerRestartInfo{shutdown: true, sessionID: 1},
+			info:    callerInfo{shutdown: true, sessionID: 1},
 			console: 1,
 			sessErr: errors.New("wts failed"),
 			wantErr: true,
@@ -291,13 +293,48 @@ func TestAuthorizeRestartWindows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWindowsSystem()
-			w.callerRestart = func(net.Conn) (callerRestartInfo, error) { return tc.info, tc.infoErr }
+			w.caller = func(net.Conn) (callerInfo, error) { return tc.info, tc.infoErr }
 			w.consoleSession = func() uint32 { return tc.console }
 			w.calls = &windowsCalls{sessions: func() ([]windowsSession, error) { return tc.sessions, tc.sessErr }}
-			ok, err := w.authorizeRestart(context.Background(), nil)
+			ok, err := w.authorize(context.Background(), nil, localRestart)
 			if (err != nil) != tc.wantErr || ok != tc.wantOK {
 				t.Errorf("got (%t, %v), want (%t, err=%t)", ok, err, tc.wantOK, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestAuthorizeCancelWindows(t *testing.T) {
+	sessions := []windowsSession{
+		{id: 0, state: windows.WTSActive, loggedIn: true}, // Windows doesn't show it like this, but it must not count anyway
+		{id: 1, console: true, state: windows.WTSActive, loggedIn: true},
+		{id: 2, state: windows.WTSActive, loggedIn: true},
+		{id: 3, state: windows.WTSDisconnected, loggedIn: true},
+		{id: 4, state: windows.WTSActive},
+	}
+	for name, tc := range map[string]struct {
+		info    callerInfo
+		infoErr error
+		sessErr error
+		want    bool
+	}{
+		"console":                       {info: callerInfo{sessionID: 1}, want: true},
+		"remote desktop":                {info: callerInfo{sessionID: 2}, want: true},
+		"disconnected":                  {info: callerInfo{sessionID: 3}},
+		"login screen":                  {info: callerInfo{sessionID: 4}},
+		"ended session":                 {info: callerInfo{sessionID: 5}},
+		"service":                       {info: callerInfo{sessionID: 0, shutdown: true}},
+		"administrator, disconnected":   {info: callerInfo{sessionID: 3, elevated: true}, want: true},
+		"administrator, not in session": {info: callerInfo{sessionID: 0, elevated: true}, want: true},
+		"token error":                   {infoErr: errors.New("token failed")},
+		"sessions error":                {info: callerInfo{sessionID: 1}, sessErr: errors.New("wts failed")},
+	} {
+		w := newWindowsSystem()
+		w.caller = func(net.Conn) (callerInfo, error) { return tc.info, tc.infoErr }
+		w.calls = &windowsCalls{sessions: func() ([]windowsSession, error) { return sessions, tc.sessErr }}
+		ok, err := w.authorize(context.Background(), nil, localCancel)
+		if ok != tc.want || (err != nil) != (tc.infoErr != nil || tc.sessErr != nil) {
+			t.Errorf("%s: %t, %v", name, ok, err)
+		}
 	}
 }

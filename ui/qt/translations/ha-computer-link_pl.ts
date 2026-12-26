@@ -51,6 +51,10 @@
         <translation>W Home Assistant otwórz Ustawienia &gt; Urządzenia oraz usługi &gt; Dodaj integrację i wybierz HA Computer Link. Wyświetlony kod działa raz, przez 10 minut.</translation>
     </message>
     <message>
+        <source>If this computer is still in Home Assistant, get the code there with Reconfigure &gt; Pair again or replace a system, otherwise with Add integration. It works once, for 10 minutes.</source>
+        <translation>Jeśli ten komputer jest nadal w Home Assistant, pobierz tam kod przez Rekonfiguracja &gt; Sparuj ponownie lub zastąp system, a jeśli nie, przez „Dodaj integrację”. Kod działa raz, przez 10 minut.</translation>
+    </message>
+    <message>
         <source>&amp;Pair</source>
         <translation>S&amp;paruj</translation>
     </message>
@@ -455,12 +459,12 @@
         <translation>Połączony od %1</translation>
     </message>
     <message>
-        <source>Warning: an address with http:// isn&apos;t encrypted. Others on the network could take over the connection and shut down or restart this computer. Use https:// if you can.</source>
-        <translation>Ostrzeżenie: połączenie z adresem http:// nie jest szyfrowane. Inni w sieci mogliby je przejąć i wyłączyć lub uruchomić ponownie ten komputer. Jeśli możesz, użyj https://.</translation>
+        <source>Warning: an address with http:// isn&apos;t encrypted. Others on the network could take over the connection and shut down or restart this computer, also into another system if a boot entry is chosen for it. Use https:// if you can.</source>
+        <translation>Ostrzeżenie: połączenie z adresem http:// nie jest szyfrowane. Inni w sieci mogliby je przejąć i wyłączyć lub uruchomić ponownie ten komputer, także do innego systemu, jeśli wybrano dla niego wpis rozruchowy. Jeśli możesz, użyj https://.</translation>
     </message>
     <message>
-        <source>Warning: anyone who controls Home Assistant can then get into your session without the password.</source>
-        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistant, będzie mógł wtedy dostać się do Twojej sesji bez hasła.</translation>
+        <source>Warning: anyone who controls Home Assistant can then get into your session without the password. Pairing with another address or disconnecting turns this off.</source>
+        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistant, będzie mógł wtedy dostać się do Twojej sesji bez hasła. Sparowanie z innym adresem lub rozłączenie wyłącza tę opcję.</translation>
     </message>
     <message>
         <source>This doesn&apos;t work with an http:// address, because others on the network could use it too. To turn it on, pair this computer with an https:// address.</source>
@@ -551,8 +555,8 @@
         <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź wszystkie 8 cyfr albo pobierz nowy w Home Assistant.</translation>
     </message>
     <message>
-        <source>This code is for another computer in Home Assistant, and this one is already there too. Get a code with Add integration or by reconfiguring this computer.</source>
-        <translation>Ten kod jest dla innego komputera w Home Assistant, a ten komputer też już tam jest. Pobierz kod przez „Dodaj integrację” albo „Rekonfiguracja” przy tym komputerze.</translation>
+        <source>This computer is already in Home Assistant. To pair it again, get a code there with Reconfigure &gt; Pair again or replace a system. To use this code instead, first remove this computer there.</source>
+        <translation>Ten komputer jest już w Home Assistant. Aby sparować go ponownie, pobierz tam kod przez Rekonfiguracja &gt; Sparuj ponownie lub zastąp system. Aby zamiast tego użyć tego kodu, najpierw usuń tam ten komputer.</translation>
     </message>
     <message>
         <source>The request wasn&apos;t understood. Update HA Computer Link on this computer and in Home Assistant.</source>
@@ -653,6 +657,10 @@
     <message>
         <source>No permission to restart this computer, e.g. because another user is logged in.</source>
         <translation>Brak uprawnień do ponownego uruchomienia tego komputera, np. dlatego, że zalogowany jest inny użytkownik.</translation>
+    </message>
+    <message>
+        <source>No permission to cancel the countdown. Only the user whose session is on the screen or an administrator can cancel it.</source>
+        <translation>Brak uprawnień do anulowania odliczania. Może je anulować tylko użytkownik, którego sesja jest na ekranie, albo administrator.</translation>
     </message>
     <message>
         <source>The service didn&apos;t respond.</source>

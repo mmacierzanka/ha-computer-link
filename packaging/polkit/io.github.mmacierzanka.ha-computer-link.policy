@@ -21,6 +21,34 @@
     <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
   </action>
 
+  <action id="io.github.mmacierzanka.ha-computer-link.pair">
+    <description>Pair this computer with Home Assistant</description>
+    <description xml:lang="pl">Sparowanie tego komputera z Home Assistant</description>
+    <message>Authentication is required to pair this computer with a Home Assistant server, which can then control it</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby sparować ten komputer z serwerem Home Assistant, który będzie mógł nim wtedy sterować</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <!-- Without this only root may ask polkit about another user's process. -->
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
+  </action>
+
+  <action id="io.github.mmacierzanka.ha-computer-link.cancel-shutdown">
+    <description>Cancel a shutdown or restart</description>
+    <description xml:lang="pl">Anulowanie wyłączenia lub ponownego uruchomienia</description>
+    <message>Authentication is required to cancel a shutdown or restart of this computer</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby anulować wyłączenie lub ponowne uruchomienie tego komputera</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <!-- Without this only root may ask polkit about another user's process. -->
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ha-computer-link</annotate>
+  </action>
+
   <action id="io.github.mmacierzanka.ha-computer-link.restart-into">
     <description>Restart into another operating system</description>
     <description xml:lang="pl">Uruchomienie ponownie do innego systemu operacyjnego</description>

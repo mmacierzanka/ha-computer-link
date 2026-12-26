@@ -37,8 +37,12 @@ PairingDialog::PairingDialog(const QString &url, QWidget *parent)
     m_url = addField(tr("&Address:"), u"https://ha.example.com"_s,
                      tr("The address that opens Home Assistant in a browser, without the page after it."));
     m_code = addField(tr("Co&de:"), u"1234-5678"_s,
-                      tr("In Home Assistant, go to Settings > Devices & services > Add integration and choose HA "
-                         "Computer Link. The code it shows works once, for 10 minutes."));
+                      url.isEmpty()
+                          ? tr("In Home Assistant, go to Settings > Devices & services > Add integration and choose HA "
+                               "Computer Link. The code it shows works once, for 10 minutes.")
+                          : tr("If this computer is still in Home Assistant, get the code there with Reconfigure > Pair "
+                               "again or replace a system, otherwise with Add integration. It works once, for 10 "
+                               "minutes."));
     m_url->setText(url);
 
     m_warning = new MessageArea;
