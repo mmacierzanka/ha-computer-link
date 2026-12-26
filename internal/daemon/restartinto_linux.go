@@ -91,7 +91,7 @@ func (b *systemBus) carryOut(d *daemon, next shutdownStatus) {
 	}
 	log.Printf("%s was cancelled in its last seconds", next.describe())
 	undo()
-	b.forget(d, next)
+	b.giveUp(d, next, nil)
 }
 
 // wait returns nil at the given time before the end of next, by the clock of the computer like
@@ -154,7 +154,7 @@ func (b *systemBus) owns(next shutdownStatus, begins bool) bool {
 	return true
 }
 
-// giveUp ends next, which has failed, and tells why unless someone has cancelled or replaced it.
+// giveUp ends next and tells the reason, if there is one, unless someone has cancelled or replaced it.
 func (b *systemBus) giveUp(d *daemon, next shutdownStatus, reason error) {
 	ctx := context.Background()
 	d.scheduling.acquire(ctx)
@@ -164,6 +164,7 @@ func (b *systemBus) giveUp(d *daemon, next shutdownStatus, reason error) {
 		return
 	}
 	switch {
+	case reason == nil:
 	case b.ending.Err() != nil:
 		log.Printf("%s cancelled, because the service is stopping", next.describe())
 	case b.dryRun:

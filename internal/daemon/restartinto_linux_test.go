@@ -27,6 +27,7 @@ type fakeLogind struct {
 	blocked   bool
 	refuse    error
 	onReboot  func()
+	onSleep   func()   // before the answer whether the computer is going to sleep, with mu held
 	calls     []string // that change something, and what is written to BootNext
 }
 
@@ -92,6 +93,9 @@ func (l *fakeLogind) property(name string) dbus.Variant {
 		}
 		return dbus.MakeVariantWithSignature([]any{kind, usec}, dbus.ParseSignatureMust("(st)"))
 	case "PreparingForSleep":
+		if l.onSleep != nil {
+			l.onSleep()
+		}
 		return dbus.MakeVariant(l.asleep)
 	case "PreparingForShutdownWithMetadata":
 		if l.preparing == "" {
@@ -297,6 +301,12 @@ func TestRestartAtEnd(t *testing.T) {
 			}
 			e.notify()
 		}, calls: []string{bootNextSet, "Reboot(false)", bootNextBack}},
+		// logind has already answered, and goes on showing the restart.
+		"fails after Reboot": {left: soon, during: func(e *ending) {
+			e.waitCall("Reboot(false)")
+			time.Sleep(20 * time.Millisecond)
+			e.change(func() { e.logind.preparing = "" })
+		}, calls: []string{bootNextSet, "Reboot(false)", bootNextBack, "cancel"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnding(t, false)
@@ -354,6 +364,29 @@ func TestTimesBeforeEnd(t *testing.T) {
 		if tc.got > tc.want || tc.got < tc.want-300*time.Millisecond {
 			t.Errorf("%s before the end, want %s", tc.got, tc.want)
 		}
+	}
+}
+
+func TestCountdownDuringSleep(t *testing.T) {
+	ctx := context.Background()
+	e := newEnding(t, false)
+	e.schedule(time.Minute)
+	e.logind.asleep = true
+	e.logind.onSleep = func() { e.logind.asleep = false } // wakes up between two questions
+	if pending, err := e.bus.scheduled(ctx); err != nil || pending == nil || *pending != e.next {
+		t.Errorf("waking up: %+v, %v", pending, err)
+	}
+
+	e = newEnding(t, true)
+	plain := shutdownStatus{At: time.Now().Add(time.Minute).Truncate(time.Second), Type: typePowerOff}
+	e.bus.schedule(ctx, plain)
+	e.logind.asleep = true
+	if pending, err := e.bus.scheduled(ctx); err != nil || pending != nil {
+		t.Errorf("a power-off while going to sleep: %+v, %v", pending, err)
+	}
+	e.logind.asleep, e.logind.dry = false, false
+	if e.bus.scheduleAgain(e.daemon); !e.logind.dry {
+		t.Error("after a restart of logind the dry run would shut down")
 	}
 }
 

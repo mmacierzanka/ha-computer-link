@@ -223,6 +223,13 @@ func (b *systemBus) scheduled(ctx context.Context) (*shutdownStatus, error) {
 		if own := b.own; sleep && own.agentID != "" {
 			return &own, nil
 		}
+		if sleep {
+			return nil, nil
+		}
+		// It may have woken up between the two reads.
+		if err := b.property(ctx, "ScheduledShutdown", &shutdown); err != nil {
+			return nil, err
+		}
 	}
 	return b.withOwn(pendingShutdown(shutdown.Type, shutdown.Usec)), nil
 }
