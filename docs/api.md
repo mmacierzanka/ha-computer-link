@@ -266,7 +266,7 @@ The other systems of this computer, and the [boot entries](protocol.md#boot-entr
 
 The entries are at most 5 seconds old. There is no event for a change, so a GUI asks when it shows them, and again when `home_assistant.state` changes to `connected`. The systems are already known then.
 
-The settings window has a tab **Systems** for this, with a list of entries for each system:
+The settings window has a tab **Other systems** for this, with a list of entries for each system:
 
 - A service older than 0.6.0 answers `404`, and then there is no tab.
 - When one of the two lists is `null` or `systems` is empty, the tab tells why instead. The window then doesn't send `boot_entries`, which would delete the stored choices.

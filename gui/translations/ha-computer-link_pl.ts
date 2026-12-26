@@ -221,8 +221,8 @@
         <translation>Zapisano.</translation>
     </message>
     <message>
-        <source>S&amp;ystems</source>
-        <translation>&amp;Systemy</translation>
+        <source>Other s&amp;ystems</source>
+        <translation>Inne &amp;systemy</translation>
     </message>
     <message>
         <source>A&amp;bout</source>
@@ -256,8 +256,8 @@
 <context>
     <name>SystemsTab</name>
     <message>
-        <source>Restart into another system</source>
-        <translation>Restart do innego systemu</translation>
+        <source>Boot entries</source>
+        <translation>Wpisy rozruchowe</translation>
     </message>
     <message>
         <source>The boot entries of this computer can&apos;t be read. They exist only if it starts with UEFI, not in the BIOS mode (CSM, Legacy).</source>
@@ -280,28 +280,28 @@
         <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
     </message>
     <message>
-        <source>Choose what the computer should start when you press the button of a system in Home Assistant, e.g. “Restart into Windows”. Pick the entry that you would choose in the boot menu of the mainboard.</source>
-        <translation>Wybierz, co komputer ma uruchomić, gdy w Home Assistancie naciśniesz przycisk danego systemu, np. „Uruchom ponownie: Windows”. Wskaż ten wpis, który wybiera się w menu rozruchowym płyty głównej.</translation>
+        <source>When you press one of these buttons in Home Assistant, the computer starts from the entry chosen here. Pick the same one as in the boot menu of the mainboard.</source>
+        <translation>Gdy naciśniesz jeden z tych przycisków w Home Assistancie, komputer uruchomi się z wybranego tu wpisu. Wskaż ten sam, który wybiera się w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>The suggested one is what the system was last started from.</source>
         <translation>Proponowany to ten, z którego system ostatnio się uruchomił.</translation>
     </message>
     <message>
-        <source>The name of another system and its button in Home Assistant appear once that system has started and connected to Home Assistant.</source>
-        <translation>Nazwa innego systemu i jego przycisk w Home Assistancie pojawią się, gdy ten system się uruchomi i połączy z Home Assistantem.</translation>
+        <source>The button and the name of this system appear after it connects to Home Assistant.</source>
+        <translation>Przycisk i nazwa tego systemu pojawią się, gdy połączy się on z Home Assistantem.</translation>
     </message>
     <message>
-        <source>Boot entry of %1:</source>
-        <translation>Wpis rozruchowy: %1</translation>
+        <source>Restart into %1</source>
+        <translation>Uruchom ponownie: %1</translation>
     </message>
     <message>
-        <source>Boot entry of another system:</source>
-        <translation>Wpis rozruchowy: inny system</translation>
+        <source>Restart into another system</source>
+        <translation>Uruchom ponownie: inny system</translation>
     </message>
     <message>
-        <source>Boot entry of other system %1:</source>
-        <translation>Wpis rozruchowy: inny system %1</translation>
+        <source>Restart into another system (%1)</source>
+        <translation>Uruchom ponownie: inny system (%1)</translation>
     </message>
     <message>
         <source>The firmware of this computer has no boot entry that can be chosen.</source>
@@ -675,8 +675,8 @@
         <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistancie: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
     </message>
     <message>
-        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Systems tab.</source>
-        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Systemy.</translation>
+        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Other systems tab.</source>
+        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Inne systemy.</translation>
     </message>
     <message>
         <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>

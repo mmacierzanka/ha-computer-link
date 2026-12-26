@@ -214,7 +214,7 @@ QString Texts::restartError(const QJsonObject &error)
     const QString code = error[u"code"].toString();
     if (code == u"no_boot_entry")
         return tr("No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the "
-                  "settings, on the Systems tab.");
+                  "settings, on the Other systems tab.");
     if (code == u"boot_next_failed")
         return tr("The firmware didn't accept the boot entry. Try again. If it doesn't help, restart the computer "
                   "yourself and choose the system in the boot menu of the mainboard.");
