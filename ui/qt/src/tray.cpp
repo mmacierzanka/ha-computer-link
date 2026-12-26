@@ -9,9 +9,11 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDesktopServices>
+#include <QJsonArray>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QSet>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -89,16 +91,25 @@ Tray::Tray(AgentClient *client, ServiceControl *service, QObject *parent)
 {
     m_cancel = m_menu.addAction(QString(), this, &Tray::cancelShutdown); // update() gives it a text
     m_menu.addSeparator();
+    m_switchMenu = m_menu.addMenu(tr("S&witch system"));
+    m_switchMenu->menuAction()->setVisible(false);
     m_openPage = m_menu.addAction(tr("&Open Home Assistant"), this, &Tray::openPage);
     m_menu.addAction(tr("&Settings"), this, &Tray::settingsRequested);
     m_menu.addAction(tr("&Quit"), this, &Tray::quit);
     m_icon = std::make_unique<TrayIcon>(&m_menu, this);
     connect(m_icon.get(), &TrayIcon::activated, this, &Tray::openPage);
+    connect(m_icon.get(), &TrayIcon::menuAboutToShow, this, &Tray::refreshSwitchMenu);
     m_grace.setSingleShot(true);
     connect(&m_grace, &QTimer::timeout, this, [this] { m_icon->setRelevant(true); });
     connect(client, &AgentClient::changed, this, &Tray::update);
     connect(client, &AgentClient::changed, this, &Tray::updateRestartError);
     connect(client, &AgentClient::changed, this, &Tray::updateQuestion);
+    connect(client, &AgentClient::settingsChanged, this, [this](const QJsonObject &settings) {
+        ++m_settingsGeneration;
+        m_bootEntries = settings[u"boot_entries"].toObject();
+        updateSwitchMenu();
+        refreshSystems();
+    });
     m_clock.setSingleShot(true);
     m_clock.setTimerType(Qt::PreciseTimer);
     connect(&m_clock, &QTimer::timeout, this, &Tray::update);
@@ -166,6 +177,16 @@ void Tray::update()
         m_cancel->setText(restart ? tr("&Cancel restart") : tr("&Cancel shutdown"));
     m_cancel->setEnabled(connected && at.isValid());
     m_openPage->setEnabled(!page().isEmpty());
+
+    const QString haState = connected ? m_client->status()[u"home_assistant"][u"state"].toString() : QString();
+    const bool justConnected = connected && !m_wasConnected;
+    const bool haStateChanged = connected && m_wasConnected && haState != m_homeAssistantState;
+    m_wasConnected = connected;
+    if (connected)
+        m_homeAssistantState = haState;
+    if (justConnected || haStateChanged)
+        refreshSwitchMenu();
+    updateSwitchMenu();
 }
 
 void Tray::updateRelevance()
@@ -260,6 +281,111 @@ void Tray::updateNotice(const QString &text)
 {
     if (m_notification && m_notificationCountsDown)
         m_notification->update(text);
+}
+
+void Tray::refreshSwitchMenu()
+{
+    if (!m_client->isConnected() || m_client->operatingSystem().isEmpty()) {
+        updateSwitchMenu();
+        return;
+    }
+    const int generation = ++m_settingsGeneration;
+    m_client->loadSettings([this, generation](const AgentClient::Reply &reply) {
+        if (generation != m_settingsGeneration || !reply.ok())
+            return;
+        m_bootEntries = reply.body[u"boot_entries"].toObject();
+        updateSwitchMenu();
+    });
+    refreshSystems();
+}
+
+void Tray::refreshSystems()
+{
+    if (!m_client->isConnected() || m_client->operatingSystem().isEmpty()) {
+        updateSwitchMenu();
+        return;
+    }
+    const int generation = ++m_systemsGeneration;
+    m_client->loadSystems([this, generation](const AgentClient::Reply &reply) {
+        if (generation != m_systemsGeneration)
+            return;
+        if (reply.ok())
+            m_systemsAnswer = reply.body;
+        else if (reply.status == 404)
+            m_systemsAnswer = {};
+        updateSwitchMenu();
+    });
+}
+
+void Tray::updateSwitchMenu()
+{
+    const QString os = m_client->operatingSystem();
+    QSet<QString> existingEntries;
+    const QJsonArray entries = m_systemsAnswer[u"boot_entries"].toArray();
+    for (const QJsonValue &entry : entries) {
+        if (const QString id = entry[u"id"].toString(); !id.isEmpty())
+            existingEntries.insert(id);
+    }
+    QList<SwitchTarget> targets;
+    const QJsonArray systems = m_systemsAnswer[u"systems"].toArray();
+    for (const QJsonValue &system : systems) {
+        const QString agentId = system[u"agent_id"].toString();
+        const QString chosen = std::as_const(m_bootEntries)[agentId].toString();
+        if (!agentId.isEmpty() && !chosen.isEmpty() && existingEntries.contains(chosen))
+            targets << SwitchTarget{agentId, system[u"name"].toString()};
+    }
+    if (os.isEmpty() || targets.isEmpty()) {
+        m_switchMenu->menuAction()->setVisible(false);
+        if (!m_shownOs.isEmpty() || !m_shownTargets.isEmpty()) {
+            m_switchMenu->clear();
+            m_shownOs.clear();
+            m_shownTargets.clear();
+        }
+        return;
+    }
+    if (os != m_shownOs || targets != m_shownTargets) {
+        m_switchMenu->clear();
+        QAction *current = m_switchMenu->addAction(Texts::shortName(os).replace(u'&', u"&&"_s));
+        current->setCheckable(true);
+        current->setChecked(true);
+        current->setEnabled(false);
+        for (const SwitchTarget &target : std::as_const(targets)) {
+            const QString label = target.name.isEmpty() ? tr("Another system") : target.name;
+            m_switchMenu->addAction(Texts::shortName(label).replace(u'&', u"&&"_s), this,
+                                    [this, id = target.agentId, label] { restartInto(id, label); });
+        }
+        m_shownOs = os;
+        m_shownTargets = targets;
+    }
+    m_switchMenu->menuAction()->setVisible(true);
+    m_switchMenu->menuAction()->setEnabled(m_client->isConnected());
+}
+
+void Tray::restartInto(const QString &agentId, const QString &name)
+{
+    m_client->restartInto(agentId, [this, name](const AgentClient::Reply &reply) {
+        if (reply.ok())
+            return;
+        if (m_restartFailed)
+            m_restartFailed->close();
+        const QJsonObject error = reply.body[u"error"].toObject();
+        const QString code = error[u"code"].toString();
+        QString text;
+        if (reply.status == 0 && reply.body.isEmpty())
+            text = Texts::requestError(reply.status, reply.body);
+        else if (reply.status == 403)
+            text = Texts::restartNotAuthorized();
+        else if (code == u"no_boot_entry" || code == u"blocked")
+            text = Texts::restartError(error);
+        else
+            text = Texts::requestError(reply.status, reply.body);
+        m_restartFailed = new DesktopNotification(DesktopNotification::Kind::RestartFailed,
+                                                  tr("Couldn't restart into %1").arg(Texts::shortName(name)),
+                                                  text, this);
+        m_restartFailed->show();
+        if (code == u"no_boot_entry")
+            refreshSwitchMenu();
+    });
 }
 
 void Tray::cancelShutdown()

@@ -226,6 +226,16 @@ private Q_SLOTS:
         QTRY_COMPARE(status, 0);
     }
 
+    void restartIntoDoesNotElevate()
+    {
+        AgentClient client(socketPath());
+        m_daemon->responses[u"POST /v1/restart-into"_s] = {403, apiError("forbidden")};
+        AgentClient::Reply answer{-1, {}};
+        client.restartInto(QString(64, u'a'), [&answer](const AgentClient::Reply &reply) { answer = reply; });
+        QTRY_COMPARE(answer.status, 403);
+        QCOMPARE(answer.body[u"error"][u"code"].toString(), u"forbidden"_s);
+    }
+
     void countdownEndsWithTheService()
     {
         AgentClient client(socketPath());

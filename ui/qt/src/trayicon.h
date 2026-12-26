@@ -28,6 +28,7 @@ public:
 
 Q_SIGNALS:
     void activated();
+    void menuAboutToShow();
 
 private:
     struct Private;

@@ -177,7 +177,7 @@ void PipeReply::complete()
     }
     m_socket.disconnect(this);
     m_socket.abort();
-    if (status() == 403)
+    if (status() == 403 && request().attribute(AdminRequestAttribute).toBool())
         askAdministrator();
     else
         finish();

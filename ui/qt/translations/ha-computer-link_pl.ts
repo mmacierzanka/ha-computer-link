@@ -643,6 +643,10 @@
         <translation>Usługa zgłosiła błąd: %1</translation>
     </message>
     <message>
+        <source>You don&apos;t have permission to restart this computer, e.g. because another user is logged in.</source>
+        <translation>Nie masz uprawnień do ponownego uruchomienia tego komputera, np. dlatego, że zalogowany jest inny użytkownik.</translation>
+    </message>
+    <message>
         <source>The service didn&apos;t respond.</source>
         <translation>Usługa nie odpowiedziała.</translation>
     </message>
@@ -730,6 +734,10 @@
         <translation>Zakończ</translation>
     </message>
     <message>
+        <source>S&amp;witch system</source>
+        <translation>Zmień &amp;system</translation>
+    </message>
+    <message>
         <source>&amp;Open Home Assistant</source>
         <translation>&amp;Otwórz Home Assistant</translation>
     </message>
@@ -780,6 +788,14 @@
     <message>
         <source>Cancel</source>
         <translation>Anuluj</translation>
+    </message>
+    <message>
+        <source>Another system</source>
+        <translation>Inny system</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t restart into %1</source>
+        <translation>Nie udało się uruchomić ponownie: %1</translation>
     </message>
     <message>
         <source>Couldn&apos;t cancel the restart</source>

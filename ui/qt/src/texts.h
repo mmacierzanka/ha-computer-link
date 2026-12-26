@@ -43,6 +43,7 @@ public:
     static QString connectionError(const QJsonObject &error);
     // For `restart_into_error` of the status, without the name of the system.
     static QString restartError(const QJsonObject &error);
+    static QString restartNotAuthorized();
     // For a failed API request: its status and body.
     static QString requestError(int status, const QJsonObject &body);
     static QString pairingNeeded();
