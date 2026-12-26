@@ -52,7 +52,7 @@ uninstall-daemon:
 
 # Without /etc, autostart would land in /usr/local/etc, which desktops don't read.
 build-gui:
-	cmake -S gui -B $(BUILD)/gui -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION=$(VERSION) \
+	cmake -S ui/qt -B $(BUILD)/gui -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION=$(VERSION) \
 		-DCMAKE_INSTALL_PREFIX="$(PREFIX)" -DCMAKE_INSTALL_SYSCONFDIR=/etc
 	cmake --build $(BUILD)/gui --parallel
 
@@ -60,7 +60,7 @@ test-gui:
 	QT_QPA_PLATFORM=offscreen ctest --test-dir $(BUILD)/gui --output-on-failure --no-tests=error
 
 lint-gui:
-	desktop-file-validate $$(find gui -name '*.desktop')
+	desktop-file-validate $$(find ui/qt -name '*.desktop')
 
 install-gui:
 	DESTDIR="$(DESTDIR)" cmake --install $(BUILD)/gui --prefix "$(PREFIX)"

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths: &paths
-      - gui/**
+      - ui/qt/**
       - packaging/windows/**
       # The installer contains the service and has the version from the Makefile.
       - cmd/**
@@ -34,10 +34,10 @@ jobs:
             libkf6notifications-dev libkf6statusnotifieritem-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins \
             qt6-tools-dev qt6-translations-l10n
       - uses: actions/checkout@v7
-      - run: cmake -S gui -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake -S ui/qt -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --parallel
       - run: ctest --test-dir build/gui --output-on-failure
-      - run: desktop-file-validate gui/data/*.desktop
+      - run: desktop-file-validate ui/qt/data/*.desktop
 
   windows:
     name: Build and test (Windows)
@@ -71,7 +71,7 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$(cygpath -m "$PWD")" >> "$GITHUB_ENV"
         env:
           QT_URL: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64
-      - run: cmake -S gui -B build/gui -A x64 -DAPP_VERSION="$VERSION" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake -S ui/qt -B build/gui -A x64 -DAPP_VERSION="$VERSION" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --config Release --parallel
       - run: go build -trimpath -buildvcs=false -ldflags "-X main.version=$VERSION" -o build/daemon/ha-computer-linkd.exe ./cmd/ha-computer-linkd
         env:
