@@ -55,12 +55,10 @@ QString Texts::serviceNotAuthorized()
     return tr("The service wasn't changed: the authorization was cancelled or refused.");
 }
 
-QString Texts::cancelFailed(bool restart)
+QString Texts::cancelFailed()
 {
-    return restart ? tr("The restart couldn't be cancelled. If the computer isn't restarting yet, stop the service: run "
-                        "“sc stop ha-computer-linkd” in a terminal as an administrator.")
-                   : tr("The shutdown couldn't be cancelled. If the computer isn't shutting down yet, stop the service: "
-                        "run “sc stop ha-computer-linkd” in a terminal as an administrator.");
+    return tr("The countdown couldn't be cancelled. If the computer is still running, the service can be stopped by "
+              "running “sc stop ha-computer-linkd” in an administrator terminal.");
 }
 
 QString Texts::keyUsedTwice()

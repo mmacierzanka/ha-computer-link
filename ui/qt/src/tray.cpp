@@ -396,11 +396,8 @@ void Tray::cancelShutdown()
             return;
         if (m_cancelFailed)
             m_cancelFailed->close();
-        const bool restart = m_client->isRestart();
         m_cancelFailed = new DesktopNotification(DesktopNotification::Kind::CancelFailed,
-                                                 restart ? tr("Couldn't cancel the restart")
-                                                         : tr("Couldn't cancel the shutdown"),
-                                                 Texts::cancelFailed(restart));
+                                                 tr("Couldn't cancel the countdown"), Texts::cancelFailed());
         m_cancelFailed->setUrgency(DesktopNotification::Urgency::Critical);
         m_cancelFailed->show();
     });

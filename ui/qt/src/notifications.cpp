@@ -93,7 +93,7 @@ void Notifications::answer(const QJsonObject &notification, const QString &actio
             return;
         if (reply.body[u"error"][u"code"].toString() == u"not_connected" && !cleared)
             show(notification); // it can still be answered
-        auto *failed = new DesktopNotification(AnswerFailed, tr("Home Assistant didn't get your answer"),
+        auto *failed = new DesktopNotification(AnswerFailed, tr("Home Assistant didn't get the answer"),
                                                Texts::requestError(reply.status, reply.body), this);
         failed->show();
     });

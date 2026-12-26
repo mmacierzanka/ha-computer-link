@@ -533,7 +533,7 @@ private Q_SLOTS:
         m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
         QString message;
         service.disable([&message](const ServiceResult &result) { message = result.message; });
-        QTRY_COMPARE(message, Texts::cancelFailed(false));
+        QTRY_COMPARE(message, Texts::cancelFailed());
     }
 
     void serviceStates_data()

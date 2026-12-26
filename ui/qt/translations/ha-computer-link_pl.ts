@@ -24,8 +24,8 @@
         <translation>Otwórz link</translation>
     </message>
     <message>
-        <source>Home Assistant didn&apos;t get your answer</source>
-        <translation>Home Assistant nie otrzymał Twojej odpowiedzi</translation>
+        <source>Home Assistant didn&apos;t get the answer</source>
+        <translation>Home Assistant nie otrzymał odpowiedzi</translation>
     </message>
 </context>
 <context>
@@ -278,7 +278,7 @@
     </message>
     <message>
         <source>The computer didn&apos;t restart into %1.</source>
-        <translation>Nieudany restart: %1.</translation>
+        <translation>Nieudane ponowne uruchomienie: %1.</translation>
     </message>
 </context>
 <context>
@@ -427,12 +427,8 @@
         <translation>Usługa pozostała bez zmian: autoryzację anulowano lub odrzucono.</translation>
     </message>
     <message>
-        <source>The restart couldn&apos;t be cancelled. To cancel it, run “shutdown -c” in a terminal.</source>
-        <translation>Nie udało się anulować restartu. Aby go anulować, uruchom w terminalu „shutdown -c”.</translation>
-    </message>
-    <message>
-        <source>The shutdown couldn&apos;t be cancelled. To cancel it, run “shutdown -c” in a terminal.</source>
-        <translation>Nie udało się anulować wyłączenia. Aby je anulować, uruchom w terminalu „shutdown -c”.</translation>
+        <source>The countdown couldn&apos;t be cancelled. It can be cancelled by running “shutdown -c” in a terminal.</source>
+        <translation>Nie udało się anulować odliczania. Można je anulować w terminalu poleceniem „shutdown -c”.</translation>
     </message>
     <message>
         <source>Another computer uses the same key, usually because its disk was cloned. Give one of them a new /etc/machine-id, restart that computer and pair it.</source>
@@ -516,7 +512,7 @@
     </message>
     <message>
         <source>Restart at %1</source>
-        <translation>Restart o %1</translation>
+        <translation>Ponowne uruchomienie o %1</translation>
     </message>
     <message>
         <source>Shutdown at %1</source>
@@ -528,7 +524,7 @@
     </message>
     <message>
         <source>Restart at %1, in %2</source>
-        <translation>Restart o %1, za %2</translation>
+        <translation>Ponowne uruchomienie o %1, za %2</translation>
     </message>
     <message>
         <source>Shutdown at %1, in %2</source>
@@ -541,10 +537,6 @@
     <message>
         <source>%1h</source>
         <translation>%1h</translation>
-    </message>
-    <message>
-        <source>There is no connection to Home Assistant. Try again when it is back.</source>
-        <translation>Nie ma połączenia z Home Assistant. Spróbuj ponownie, gdy wróci.</translation>
     </message>
     <message>
         <source>This notification can&apos;t be answered any more. It was already answered or removed, or the service has been restarted.</source>
@@ -643,8 +635,24 @@
         <translation>Usługa zgłosiła błąd: %1</translation>
     </message>
     <message>
-        <source>You don&apos;t have permission to restart this computer, e.g. because another user is logged in.</source>
-        <translation>Nie masz uprawnień do ponownego uruchomienia tego komputera, np. dlatego, że zalogowany jest inny użytkownik.</translation>
+        <source>No boot entry is chosen for this system, or the chosen one no longer exists. A boot entry can be chosen in the settings, on the Other systems tab.</source>
+        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wpis można wybrać w ustawieniach, w zakładce Inne systemy.</translation>
+    </message>
+    <message>
+        <source>The firmware didn&apos;t accept the boot entry. If trying again doesn&apos;t help, the system can be chosen in the boot menu of the mainboard after a manual restart.</source>
+        <translation>Firmware nie przyjął wpisu rozruchowego. Jeśli ponowna próba nie pomoże, system można wybrać ręcznie w menu rozruchowym płyty głównej po ponownym uruchomieniu komputera.</translation>
+    </message>
+    <message>
+        <source>Another program is blocking the restart, e.g. a system update. Restarting will be possible once it has finished.</source>
+        <translation>Inny program blokuje ponowne uruchomienie, np. aktualizacja systemu. Ponowna próba będzie możliwa po jego zakończeniu.</translation>
+    </message>
+    <message>
+        <source>The restart failed, e.g. because the computer was asleep at the end of the countdown. If this happens again, the log of the service tells why.</source>
+        <translation>Ponowne uruchomienie się nie powiodło, np. z powodu uśpienia komputera pod koniec odliczania. Jeśli problem się powtórzy, przyczyna będzie w dzienniku usługi.</translation>
+    </message>
+    <message>
+        <source>No permission to restart this computer, e.g. because another user is logged in.</source>
+        <translation>Brak uprawnień do ponownego uruchomienia tego komputera, np. dlatego, że zalogowany jest inny użytkownik.</translation>
     </message>
     <message>
         <source>The service didn&apos;t respond.</source>
@@ -663,12 +671,8 @@
         <translation>%1 Szczegóły: Podgląd zdarzeń &gt; Dzienniki systemu Windows &gt; Aplikacja</translation>
     </message>
     <message>
-        <source>The restart couldn&apos;t be cancelled. If the computer isn&apos;t restarting yet, stop the service: run “sc stop ha-computer-linkd” in a terminal as an administrator.</source>
-        <translation>Nie udało się anulować restartu. Jeśli komputer jeszcze się nie restartuje, zatrzymaj usługę: uruchom „sc stop ha-computer-linkd” w terminalu jako administrator.</translation>
-    </message>
-    <message>
-        <source>The shutdown couldn&apos;t be cancelled. If the computer isn&apos;t shutting down yet, stop the service: run “sc stop ha-computer-linkd” in a terminal as an administrator.</source>
-        <translation>Nie udało się anulować wyłączenia. Jeśli komputer jeszcze się nie wyłącza, zatrzymaj usługę: uruchom „sc stop ha-computer-linkd” w terminalu jako administrator.</translation>
+        <source>The countdown couldn&apos;t be cancelled. If the computer is still running, the service can be stopped by running “sc stop ha-computer-linkd” in an administrator terminal.</source>
+        <translation>Nie udało się anulować odliczania. Jeśli komputer jeszcze działa, usługę można zatrzymać poleceniem „sc stop ha-computer-linkd” w terminalu z uprawnieniami administratora.</translation>
     </message>
     <message>
         <source>This computer doesn&apos;t trust the certificate of Home Assistant. Add the authority that issued it to the trusted root authorities of the local computer, not of the user, then disable and enable the service.</source>
@@ -680,11 +684,11 @@
     </message>
     <message>
         <source>Restart into %1 at %2</source>
-        <translation>Restart: %1, o %2</translation>
+        <translation>Ponowne uruchomienie: %1, o %2</translation>
     </message>
     <message>
         <source>Restart into %1 at %2, in %3</source>
-        <translation>Restart: %1, o %2, za %3</translation>
+        <translation>Ponowne uruchomienie: %1, o %2, za %3</translation>
     </message>
     <message>
         <source>The countdown must be between 5 and 600 seconds.</source>
@@ -693,6 +697,10 @@
     <message>
         <source>This system or boot entry no longer exists. Choose again.</source>
         <translation>Tego systemu lub wpisu rozruchowego już nie ma. Wybierz ponownie.</translation>
+    </message>
+    <message>
+        <source>There is no connection to Home Assistant. It can be tried again when the connection is back.</source>
+        <translation>Brak połączenia z Home Assistant. Ponowna próba będzie możliwa po jego przywróceniu.</translation>
     </message>
     <message>
         <source>Another system of this computer is running at the same time, e.g. in a virtual machine.</source>
@@ -705,22 +713,6 @@
     <message>
         <source>They push each other out. Give one of them an entry of its own in Home Assistant: remove it with Reconfigure &gt; Remove a system, then pair it with Add integration.</source>
         <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistant: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
-    </message>
-    <message>
-        <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Other systems tab.</source>
-        <translation>Dla tego systemu nie wybrano wpisu rozruchowego albo wybrany już nie istnieje. Wybierz wpis w ustawieniach, w zakładce Inne systemy.</translation>
-    </message>
-    <message>
-        <source>The firmware didn&apos;t accept the boot entry. Try again. If it doesn&apos;t help, restart the computer yourself and choose the system in the boot menu of the mainboard.</source>
-        <translation>Firmware nie przyjął wpisu rozruchowego. Spróbuj ponownie. Jeśli to nie pomoże, uruchom komputer ponownie samodzielnie i wybierz system w menu rozruchowym płyty głównej.</translation>
-    </message>
-    <message>
-        <source>Another program is blocking the restart, e.g. a system update. Try again when it has finished.</source>
-        <translation>Inny program blokuje restart, np. aktualizacja systemu. Spróbuj ponownie, gdy się zakończy.</translation>
-    </message>
-    <message>
-        <source>The restart failed, e.g. because the computer was asleep at the end of the countdown. Try again. If this happens again, the log of the service tells why.</source>
-        <translation>Restart się nie udał, np. dlatego, że pod koniec odliczania komputer był uśpiony. Spróbuj ponownie. Jeśli to się powtórzy, przyczyna będzie w dzienniku usługi.</translation>
     </message>
     <message>
         <source>Another computer uses the same key, usually because its disk was cloned. Give one of them a new MachineGuid in the registry, restart that computer and pair it.</source>
@@ -779,11 +771,11 @@
     </message>
     <message>
         <source>This computer is about to restart</source>
-        <translation>Ten komputer zaraz uruchomi się ponownie</translation>
+        <translation>Zaraz nastąpi ponowne uruchomienie</translation>
     </message>
     <message>
         <source>This computer is about to shut down</source>
-        <translation>Ten komputer zaraz się wyłączy</translation>
+        <translation>Zaraz nastąpi wyłączenie komputera</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -798,12 +790,8 @@
         <translation>Nie udało się uruchomić ponownie: %1</translation>
     </message>
     <message>
-        <source>Couldn&apos;t cancel the restart</source>
-        <translation>Nie udało się anulować restartu</translation>
-    </message>
-    <message>
-        <source>Couldn&apos;t cancel the shutdown</source>
-        <translation>Nie udało się anulować wyłączenia</translation>
+        <source>Couldn&apos;t cancel the countdown</source>
+        <translation>Nie udało się anulować odliczania</translation>
     </message>
     <message>
         <source>Quit HA Computer Link?</source>
@@ -851,11 +839,11 @@
     </message>
     <message>
         <source>This computer is about to restart into %1</source>
-        <translation>Zaraz nastąpi restart: %1</translation>
+        <translation>Zaraz nastąpi ponowne uruchomienie: %1</translation>
     </message>
     <message>
         <source>The computer didn&apos;t restart into %1</source>
-        <translation>Nieudany restart: %1</translation>
+        <translation>Nieudane ponowne uruchomienie: %1</translation>
     </message>
 </context>
 <context>

@@ -54,10 +54,9 @@ QString Texts::serviceNotAuthorized()
     return tr("The service wasn't changed: the authorization was cancelled or refused.");
 }
 
-QString Texts::cancelFailed(bool restart)
+QString Texts::cancelFailed()
 {
-    return restart ? tr("The restart couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.")
-                   : tr("The shutdown couldn't be cancelled. To cancel it, run “shutdown -c” in a terminal.");
+    return tr("The countdown couldn't be cancelled. It can be cancelled by running “shutdown -c” in a terminal.");
 }
 
 QString Texts::keyUsedTwice()

@@ -521,11 +521,10 @@ void SettingsWindow::updateState()
     if (connected && !m_wasConnected)
         loadSettings();
     m_wasConnected = connected;
-    for (const bool restart : {false, true}) {
-        const bool pending = m_client->shutdownAt().isValid() && m_client->isRestart() == restart;
-        if (m_message->text() == Texts::cancelFailed(restart) && !pending)
-            clearMessage();
-    }
+    const bool wasRestart = std::exchange(m_wasRestart, m_client->isRestart());
+    if (m_message->text() == Texts::cancelFailed()
+        && (!m_client->shutdownAt().isValid() || m_client->isRestart() != wasRestart))
+        clearMessage();
 
     const ServiceView service = Texts::service(m_service->info(), connected);
     m_action = service.action;
@@ -739,7 +738,7 @@ void SettingsWindow::cancelShutdown()
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
         // Something else may have cancelled it in the meantime.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            showMessage(MessageArea::Warning, Texts::cancelFailed(m_client->isRestart()));
+            showMessage(MessageArea::Warning, Texts::cancelFailed());
     });
 }
 
