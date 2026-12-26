@@ -2,7 +2,7 @@
 
 pkgbase=ha-computer-link
 pkgname=(ha-computer-link ha-computer-link-tray)
-pkgver=0.6.1
+pkgver=0.6.2
 pkgrel=1
 arch=(x86_64)
 url=https://github.com/mmacierzanka/ha-computer-link
