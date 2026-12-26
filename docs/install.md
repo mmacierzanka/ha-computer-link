@@ -166,6 +166,7 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localho
 `false` turns it off again.
 
 - It works only while the computer is paired with an `https://` address.
+- Pairing with a different Home Assistant address or disconnecting turns `allow_unlock` off, so it has to be turned on again after pairing.
 - It unlocks only the session on the screen, not those of other users in the background. When it does, that user gets a notification if the GUI is running, and the service writes it to its log.
 - It doesn't log anyone in. After a start of the computer you still enter the password yourself.
 - The desktop must take part, as KDE Plasma and GNOME do.
