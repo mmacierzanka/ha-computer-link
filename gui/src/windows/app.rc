@@ -1,1 +1,28 @@
+#include <winver.h>
+
 IDI_ICON1 ICON "../../data/io.github.mmacierzanka.ha-computer-link.ico"
+
+// The Task Manager and the settings of Windows show the name and the company in the list of startup apps.
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION APP_VERSION_NUMBERS
+PRODUCTVERSION APP_VERSION_NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "CompanyName", "Marcin Macierzanka"
+            VALUE "FileDescription", "HA Computer Link"
+            VALUE "FileVersion", APP_VERSION
+            VALUE "OriginalFilename", "ha-computer-link-tray.exe"
+            VALUE "ProductName", "HA Computer Link"
+            VALUE "ProductVersion", APP_VERSION
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x409, 1200
+    }
+}

@@ -125,6 +125,15 @@ if(WIN32)
 
     enable_language(RC)
     target_sources(ha-computer-link-tray PRIVATE src/windows/app.rc)
+    # The numbers of the version without a suffix like -beta.1, four as Windows wants them.
+    string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" version_numbers "${APP_VERSION}")
+    if(version_numbers)
+        string(REPLACE "." "," version_numbers "${version_numbers}.0")
+    else()
+        set(version_numbers "0,0,0,0")
+    endif()
+    set_source_files_properties(src/windows/app.rc PROPERTIES
+        COMPILE_DEFINITIONS "APP_VERSION_NUMBERS=${version_numbers}")
     set_target_properties(ha-computer-link-tray PROPERTIES WIN32_EXECUTABLE ON)
 
     # A directory that can be started as it is, with the libraries of Qt and Visual C++.
