@@ -65,14 +65,17 @@ func RunService(opts Options) error {
 	return err
 }
 
-// serviceMain is the only place that lets the daemon really shut down or lock the computer.
-// Only the service control manager can start it.
+// serviceMain is the only place that lets the daemon really shut down or lock the computer, or use
+// its UEFI variables. Only the service control manager can start it.
 func serviceMain(opts Options) {
 	if events, err := eventlog.Open(serviceName); err == nil {
 		log.SetOutput(eventWriter{events})
 	}
 	w := newWindowsSystem()
-	w.calls = &windowsCalls{initiateShutdown, startLocking, readSessions}
+	w.calls = &windowsCalls{initiateShutdown, startLocking, readSessions, getVariable, setVariable}
+	if err := enablePrivilege("SeSystemEnvironmentPrivilege"); err != nil {
+		log.Printf("the UEFI variables can't be used: %v", err)
+	}
 	s := newService(w)
 	defer s.cancel()
 	handle, err := windows.RegisterServiceCtrlHandlerEx(windows.StringToUTF16Ptr(serviceName), windows.NewCallback(s.control), 0)
@@ -166,7 +169,7 @@ func initiateShutdown(flags uint32) error {
 	const noGracePeriod = 0
 	code, _, _ := initiateShutdownW.Call(0, 0, noGracePeriod, uintptr(flags), windows.SHTDN_REASON_FLAG_PLANNED)
 	if code != 0 {
-		return windows.Errno(code)
+		return fmt.Errorf("InitiateShutdown: %w", windows.Errno(code))
 	}
 	return nil
 }
