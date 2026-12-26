@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +30,8 @@ type pretender struct {
 	answers   []error  // to them, the last one is repeated
 	locks     []uint32
 	sessions  []windowsSession
+	firmware  *fakeVariables // nil for a computer without UEFI
+	steps     []string       // each call but those for the locking and the sessions
 }
 
 func (p *pretender) calls() *windowsCalls {
@@ -36,6 +40,7 @@ func (p *pretender) calls() *windowsCalls {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			p.shutdowns = append(p.shutdowns, flags)
+			p.steps = append(p.steps, "shut down")
 			if len(p.answers) == 0 {
 				return nil
 			}
@@ -51,6 +56,33 @@ func (p *pretender) calls() *windowsCalls {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			return slices.Clone(p.sessions), nil
+		},
+		getVariable: func(name string, buffer []byte) (int, error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.steps = append(p.steps, "read "+name)
+			if p.firmware == nil {
+				return 0, windows.ERROR_INVALID_FUNCTION
+			}
+			content, err := p.firmware.read(name)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return 0, windows.ERROR_ENVVAR_NOT_FOUND
+			case err != nil:
+				return 0, err
+			case len(content) > len(buffer):
+				return 0, windows.ERROR_INSUFFICIENT_BUFFER
+			}
+			return copy(buffer, content), nil
+		},
+		setVariable: func(name string, content []byte) error {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.steps = append(p.steps, fmt.Sprintf("write %s %x", name, content))
+			if p.firmware == nil {
+				return windows.ERROR_INVALID_FUNCTION
+			}
+			return p.firmware.write(name, content)
 		},
 	}
 }
@@ -245,6 +277,9 @@ func TestDryRunCannotReachTheComputer(t *testing.T) {
 	if w.calls != nil {
 		t.Fatal("a system that isn't the service's has the real functions")
 	}
+	if w.bootVariables() != nil {
+		t.Error("it has the UEFI variables")
+	}
 	if err := w.lockScreen(context.Background(), "1"); err != errOnlyDryRun {
 		t.Errorf("lock: %v", err)
 	}
@@ -331,7 +366,10 @@ func TestReadSessions(t *testing.T) {
 // startService starts all but the connection to the service control manager.
 func startService(t *testing.T, ha *homeAssistant) (*service, *pretender, *haConnection) {
 	t.Helper()
-	p := &pretender{sessions: []windowsSession{{id: 1, console: true, state: windows.WTSActive, flags: 1, loggedIn: true, user: ownUser()}}}
+	p := &pretender{
+		sessions: []windowsSession{{id: 1, console: true, state: windows.WTSActive, flags: 1, loggedIn: true, user: ownUser()}},
+		firmware: newFakeVariables(),
+	}
 	w := newWindowsSystem()
 	w.calls = p.calls()
 	d, err := newDaemon(Options{Version: "test", StateDir: t.TempDir()}, w)
@@ -340,6 +378,7 @@ func startService(t *testing.T, ha *homeAssistant) (*service, *pretender, *haCon
 	}
 	d.config.HomeAssistant = &pairing{ha.address(), testKey, d.agentID}
 	d.config.ShutdownDelaySeconds = 1
+	d.choices = choices{linuxID: entryID(t, 1)}
 	s := newService(w)
 	stopped := make(chan struct{})
 	go func() {
@@ -635,14 +674,20 @@ func TestAsLocalSystem(t *testing.T) {
 		t.Fatalf("running as %s", ownUser())
 	}
 	beService(t)
-	if err := enablePrivilege("SeShutdownPrivilege"); err != nil {
-		t.Error(err)
+	for _, name := range []string{"SeShutdownPrivilege", "SeSystemEnvironmentPrivilege"} {
+		if err := enablePrivilege(name); err != nil {
+			t.Error(err)
+		}
 	}
 	have := privileges(t)
 	t.Logf("privileges: %v", have)
 	delete(have, "SeChangeNotifyPrivilege") // Windows always leaves it
+	if on, listed := have["SeSystemEnvironmentPrivilege"]; listed && !on {
+		t.Error("no right to use the UEFI variables")
+	}
+	delete(have, "SeSystemEnvironmentPrivilege") // the workflow may not list it yet
 	if len(have) != 5 || !have["SeShutdownPrivilege"] {
-		t.Error("not the five of the service, or no right to shut down")
+		t.Error("not the other five of the service, or no right to shut down")
 	}
 
 	sessions, err := readSessions()

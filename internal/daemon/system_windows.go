@@ -34,6 +34,8 @@ var (
 	errStopping   = errors.New("the service is stopping")
 	errSuspending = errors.New("the computer is going to sleep")
 	errGoingDown  = errors.New("the computer is already shutting down or restarting")
+	errSlept      = errors.New("the computer was asleep")
+	errStillOn    = errors.New("Windows has begun it, but the computer is still on")
 )
 
 func osName() string { return "Windows" }
@@ -73,6 +75,7 @@ type countdown struct {
 	asleep time.Duration // time spent asleep since the boot, when it began
 	down   bool          // the computer is going down
 	bye    string        // the reason for the bye once Windows has accepted this very shutdown
+	undo   func()        // puts BootNext back, only while this very restart goes into another system
 }
 
 // windowsCalls is what only the real service does to the computer or can read from it. Nothing
@@ -81,6 +84,8 @@ type windowsCalls struct {
 	initiateShutdown func(flags uint32) error
 	lockSession      func(id uint32) error // only starts the locking
 	sessions         func() ([]windowsSession, error)
+	getVariable      func(name string, buffer []byte) (size int, err error)
+	setVariable      func(name string, content []byte) error // no content deletes it
 }
 
 // sleepSignal is what Windows says about sleep.
@@ -97,7 +102,8 @@ type windowsSystem struct {
 	signals chan sleepSignal
 	calls   *windowsCalls // nil in a dry run
 
-	mu           sync.Mutex // also held while calling InitiateShutdown, so that nothing cancels in between
+	mu           sync.Mutex // also held from writing BootNext until InitiateShutdown returns, so that nothing cancels in between
+	daemon       *daemon    // nil until watch runs
 	pending      *countdown
 	stopping     bool // nothing would carry out a new countdown
 	shuttingDown bool // Windows has told the service about a shutdown
@@ -106,8 +112,12 @@ type windowsSystem struct {
 	suspendedBoot, suspendedMonotonic time.Duration
 }
 
-// bootVariables returns nil, because nothing here can restart into another system yet.
-func (w *windowsSystem) bootVariables() bootVariables { return nil }
+func (w *windowsSystem) bootVariables() bootVariables {
+	if w.calls == nil {
+		return nil
+	}
+	return w.calls
+}
 
 func newWindowsSystem() *windowsSystem {
 	return &windowsSystem{clocks: clocks, now: time.Now, changed: make(chan struct{}, 1), signals: make(chan sleepSignal)}
@@ -115,6 +125,9 @@ func newWindowsSystem() *windowsSystem {
 
 // watch carries out the countdown until ctx is done.
 func (w *windowsSystem) watch(ctx context.Context, d *daemon) error {
+	w.mu.Lock()
+	w.daemon = d
+	w.mu.Unlock()
 	for {
 		select {
 		case <-ctx.Done():
@@ -148,8 +161,13 @@ func (w *windowsSystem) advance() time.Duration {
 		return min(left, time.Second) // to notice sleep soon after waking up
 	}
 	if p.down {
-		log.Printf("the %s hasn't happened, giving it up", p.Type)
-		w.replace(nil)
+		if p.undo != nil {
+			if w.stopping {
+				return time.Hour // the restart has come after all
+			}
+			p.undo()
+		}
+		w.giveUp(errStillOn)
 		return 0
 	}
 	if w.calls == nil {
@@ -157,9 +175,17 @@ func (w *windowsSystem) advance() time.Duration {
 		w.replace(nil)
 		return 0
 	}
-	switch err := w.calls.initiateShutdown(shutdownFlags(p.Type)); {
+	begin := func() error { return w.calls.initiateShutdown(shutdownFlags(p.Type)) }
+	var err error
+	if p.agentID == "" {
+		err = begin()
+	} else {
+		p.undo, err = w.daemon.restartInto(context.Background(), p.agentID,
+			func(id string) (func(), error) { return setBootNext(w.calls, id) }, begin)
+	}
+	switch {
 	case err == nil:
-		log.Printf("%s begins", p.Type)
+		log.Printf("%s begins", p.describe())
 		p.down, p.next, p.bye = true, boot+shutdownLimit, byeShutdown
 		if p.Type == typeReboot {
 			p.bye = byeRestart
@@ -167,14 +193,25 @@ func (w *windowsSystem) advance() time.Duration {
 	case errors.Is(err, windows.ERROR_SHUTDOWN_IN_PROGRESS):
 		log.Print("the computer is already shutting down or restarting")
 		p.down, p.next = true, boot+shutdownLimit
+		p.System, p.agentID = nil, "" // someone else's, which doesn't go into the system of this one
+		w.checkAgain()
 	case errors.Is(err, windows.ERROR_NOT_READY) && boot+notReadyRetry-p.end <= notReadyLimit:
-		log.Printf("Windows isn't ready for the %s yet, trying again", p.Type)
+		log.Printf("Windows isn't ready for the %s yet, trying again", p.describe())
 		p.next = boot + notReadyRetry
 	default:
-		log.Printf("the %s failed, the computer stays on: %v", p.Type, err)
-		w.replace(nil)
+		w.giveUp(err)
 	}
 	return 0
+}
+
+// giveUp ends the countdown because of err. w.mu must be held.
+func (w *windowsSystem) giveUp(err error) {
+	if p := w.pending; p.agentID != "" && w.daemon != nil {
+		w.daemon.restartFailed(p.shutdownStatus, err)
+	} else {
+		log.Printf("the %s failed, the computer stays on: %v", p.describe(), err)
+	}
+	w.replace(nil)
 }
 
 func shutdownFlags(kind string) uint32 {
@@ -189,7 +226,7 @@ func shutdownFlags(kind string) uint32 {
 func (w *windowsSystem) dropAfterSleep() (boot time.Duration) {
 	boot, monotonic := w.clocks()
 	if w.pending != nil && boot-monotonic-w.pending.asleep > time.Second {
-		w.dropCountdown("the computer was asleep")
+		w.dropCountdown(errSlept)
 	}
 	return boot
 }
@@ -199,14 +236,16 @@ func (w *windowsSystem) stop() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.stopping = true
-	w.dropCountdown("the service is stopping")
+	if w.pending != nil && !w.pending.down {
+		log.Printf("%s dropped, because the service is stopping", w.pending.describe())
+		w.replace(nil)
+	}
 }
 
-// dropCountdown must be called with w.mu held.
-func (w *windowsSystem) dropCountdown(reason string) {
+// dropCountdown gives up one that hasn't come to its end. w.mu must be held.
+func (w *windowsSystem) dropCountdown(reason error) {
 	if w.pending != nil && !w.pending.down {
-		log.Printf("%s dropped, because %s", w.pending.describe(), reason)
-		w.replace(nil)
+		w.giveUp(reason)
 	}
 }
 
@@ -223,7 +262,7 @@ func (w *windowsSystem) signalSleep(ctx context.Context, asleep bool) {
 	w.suspending = asleep
 	w.suspendedBoot, w.suspendedMonotonic = w.clocks()
 	if asleep {
-		w.dropCountdown("the computer is going to sleep")
+		w.dropCountdown(errSuspending)
 	}
 	w.mu.Unlock()
 	signal := sleepSignal{asleep, make(chan struct{})}
