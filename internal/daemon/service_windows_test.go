@@ -378,6 +378,8 @@ func startService(t *testing.T, ha *homeAssistant) (*service, *pretender, *haCon
 	}
 	d.config.HomeAssistant = &pairing{ha.address(), testKey, d.agentID}
 	d.config.ShutdownDelaySeconds = 1
+	d.extra.RestartDelaySeconds = 1
+	d.extra.RestartIntoDelaySeconds = 1
 	d.choices = choices{linuxID: entryID(t, 1)}
 	s := newService(w)
 	stopped := make(chan struct{})
