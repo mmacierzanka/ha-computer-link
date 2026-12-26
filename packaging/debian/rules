@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+export PREFIX = /usr
+
+%:
+	dh $@
+
+# The user enables the service. An update restarts it only if it is running.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# It can't read the compressed debug information of Go, and dh_strip removes all of it anyway.
+override_dh_dwz:

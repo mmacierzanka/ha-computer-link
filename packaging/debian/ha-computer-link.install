@@ -1,0 +1,4 @@
+usr/bin/ha-computer-linkd
+usr/lib/systemd
+usr/lib/sysusers.d
+usr/share/polkit-1

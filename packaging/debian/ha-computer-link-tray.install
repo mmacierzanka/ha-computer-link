@@ -1,0 +1,5 @@
+etc/xdg/autostart
+usr/bin/ha-computer-link-tray
+usr/share/applications
+usr/share/icons
+usr/share/knotifications6
