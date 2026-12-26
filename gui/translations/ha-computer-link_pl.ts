@@ -225,6 +225,18 @@
         <translation>&amp;Systemy</translation>
     </message>
     <message>
+        <source>A&amp;bout</source>
+        <translation>O progra&amp;mie</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Wersja %1</translation>
+    </message>
+    <message>
+        <source>Version of the service: %1</source>
+        <translation>Wersja usługi: %1</translation>
+    </message>
+    <message>
         <source>The computer didn&apos;t restart into %1.</source>
         <translation>Nieudany restart: %1.</translation>
     </message>

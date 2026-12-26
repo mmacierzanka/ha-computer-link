@@ -38,7 +38,7 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
-    enum Tab { General, Power, Systems };
+    enum Tab { General, Power, Systems, About };
 
     QScrollArea *createTab(const QList<QWidget *> &sections);
     QWidget *createServiceSection();
@@ -46,6 +46,7 @@ private:
     QWidget *createScreenSection();
     QWidget *createShutdownSection();
     QWidget *createWakeOnLanSection();
+    QWidget *createAboutSection();
 
     void decideLaunch();
     void updateState();
@@ -116,6 +117,7 @@ private:
     QLabel *m_mac;
     QPushButton *m_copyMac;
     SystemsTab *m_systems;
+    QLabel *m_version;
     MessageArea *m_restartError;
     MessageArea *m_message;
     QPushButton *m_apply;

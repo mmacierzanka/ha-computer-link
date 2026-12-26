@@ -259,7 +259,7 @@ sudo systemctl restart polkit
 sudo systemctl try-restart ha-computer-linkd
 ```
 
-The GUI runs the new version after you restart it or log in again. KDE Plasma may show new icons only after you log in again.
+The GUI runs the new version after you restart it or log in again. Its **About** tab shows the version, and also that of the service while the two differ. KDE Plasma may show new icons only after you log in again.
 
 To go back to a version older than 0.5.0, install it and then remove the setting `allow_unlock`, which it doesn't know and which would keep the service from starting:
 
