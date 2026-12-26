@@ -18,8 +18,8 @@ ServiceView Texts::service(const ServiceInfo &info, bool connected)
     if (info.activeState == u"activating")
         return {tr("Starting…"), ServiceAction::Disable};
     if (info.unitFileState == u"disabled")
-        return {tr("Running, but it won't start with the computer"), ServiceAction::Enable};
-    return {connected ? tr("Running") : tr("Running, but it doesn't respond. Trying to connect…"),
+        return {tr("Enabled (won't start with the system)"), ServiceAction::Enable, true};
+    return {connected ? tr("Enabled") : tr("Enabled, but it doesn't respond. Trying to connect…"),
             ServiceAction::Disable};
 }
 

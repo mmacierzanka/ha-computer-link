@@ -32,7 +32,7 @@
     <name>PairingDialog</name>
     <message>
         <source>Pair with Home Assistant</source>
-        <translation>Sparuj z Home Assistantem</translation>
+        <translation>Sparuj z Home Assistant</translation>
     </message>
     <message>
         <source>&amp;Address:</source>
@@ -40,7 +40,7 @@
     </message>
     <message>
         <source>The address that opens Home Assistant in a browser, without the page after it.</source>
-        <translation>Adres, pod którym otwierasz Home Assistanta w przeglądarce, bez dalszej ścieżki do strony.</translation>
+        <translation>Adres, pod którym otwierasz Home Assistant w przeglądarce, bez dalszej ścieżki do strony.</translation>
     </message>
     <message>
         <source>Co&amp;de:</source>
@@ -48,7 +48,7 @@
     </message>
     <message>
         <source>In Home Assistant, go to Settings &gt; Devices &amp; services &gt; Add integration and choose HA Computer Link. The code it shows works once, for 10 minutes.</source>
-        <translation>W Home Assistancie otwórz Ustawienia &gt; Urządzenia oraz usługi &gt; Dodaj integrację i wybierz HA Computer Link. Wyświetlony kod działa raz, przez 10 minut.</translation>
+        <translation>W Home Assistant otwórz Ustawienia &gt; Urządzenia oraz usługi &gt; Dodaj integrację i wybierz HA Computer Link. Wyświetlony kod działa raz, przez 10 minut.</translation>
     </message>
     <message>
         <source>&amp;Pair</source>
@@ -69,6 +69,10 @@
         <translation>Ustawienia</translation>
     </message>
     <message>
+        <source>Sa&amp;ve</source>
+        <translation>Zap&amp;isz</translation>
+    </message>
+    <message>
         <source>&amp;General</source>
         <translation>&amp;Ogólne</translation>
     </message>
@@ -77,8 +81,8 @@
         <translation>Usługa</translation>
     </message>
     <message>
-        <source>Once enabled, the service starts with the computer and the tray icon appears after you log in.</source>
-        <translation>Włączona usługa uruchamia się razem z komputerem, a ikona w zasobniku pojawia się po zalogowaniu.</translation>
+        <source>The service starts with the computer and the tray icon appears after you log in.</source>
+        <translation>Usługa uruchamia się razem z komputerem, a ikona w zasobniku pojawia się po zalogowaniu.</translation>
     </message>
     <message>
         <source>State:</source>
@@ -106,7 +110,7 @@
     </message>
     <message>
         <source>Allow Home Assistant to &amp;unlock the screen</source>
-        <translation>Pozwól Home Assistantowi od&amp;blokowywać ekran</translation>
+        <translation>Pozwól, aby Home Assistant od&amp;blokowywał ekran</translation>
     </message>
     <message>
         <source>Shutdown and restart</source>
@@ -143,6 +147,10 @@
     <message>
         <source>MAC address:</source>
         <translation>Adres MAC:</translation>
+    </message>
+    <message>
+        <source>&amp;Enable permanently</source>
+        <translation>&amp;Włącz na stałe</translation>
     </message>
     <message>
         <source>Enable &amp;service</source>
@@ -194,7 +202,7 @@
     </message>
     <message>
         <source>Paired with Home Assistant.</source>
-        <translation>Sparowano z Home Assistantem.</translation>
+        <translation>Sparowano z Home Assistant.</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -202,7 +210,7 @@
     </message>
     <message>
         <source>Disconnect from Home Assistant?</source>
-        <translation>Rozłączyć z Home Assistantem?</translation>
+        <translation>Rozłączyć z Home Assistant?</translation>
     </message>
     <message>
         <source>Home Assistant won&apos;t be able to control this computer. Connecting again needs a new code.</source>
@@ -214,7 +222,7 @@
     </message>
     <message>
         <source>Disconnected from Home Assistant.</source>
-        <translation>Rozłączono z Home Assistantem.</translation>
+        <translation>Rozłączono z Home Assistant.</translation>
     </message>
     <message>
         <source>Saved.</source>
@@ -265,23 +273,23 @@
     </message>
     <message>
         <source>First pair this computer with Home Assistant, on the General tab.</source>
-        <translation>Najpierw sparuj ten komputer z Home Assistantem w zakładce Ogólne.</translation>
+        <translation>Najpierw sparuj ten komputer z Home Assistant w zakładce Ogólne.</translation>
     </message>
     <message>
         <source>The other systems aren&apos;t known until this computer connects to Home Assistant.</source>
-        <translation>Pozostałe systemy będą znane, gdy ten komputer połączy się z Home Assistantem.</translation>
+        <translation>Pozostałe systemy będą znane, gdy ten komputer połączy się z Home Assistant.</translation>
     </message>
     <message>
         <source>The integration in Home Assistant is too old for this. Update HA Computer Link there.</source>
-        <translation>Integracja w Home Assistancie jest na to za stara. Zaktualizuj tam HA Computer Link.</translation>
+        <translation>Integracja w Home Assistant jest na to za stara. Zaktualizuj tam HA Computer Link.</translation>
     </message>
     <message>
         <source>Home Assistant doesn&apos;t know another system of this computer. Install HA Computer Link in the other system. Then choose Reconfigure &gt; Add another system for this computer in Home Assistant and enter the code in that system.</source>
-        <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistancie wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
+        <translation>Home Assistant nie zna innego systemu tego komputera. Zainstaluj HA Computer Link w drugim systemie. Potem przy tym komputerze w Home Assistant wybierz Rekonfiguracja &gt; Dodaj kolejny system i wpisz kod w tamtym systemie.</translation>
     </message>
     <message>
         <source>When you press one of these buttons in Home Assistant, the computer starts from the entry chosen here. Pick the same one as in the boot menu of the mainboard.</source>
-        <translation>Gdy naciśniesz jeden z tych przycisków w Home Assistancie, komputer uruchomi się z wybranego tu wpisu. Wskaż ten sam, który wybiera się w menu rozruchowym płyty głównej.</translation>
+        <translation>Gdy naciśniesz jeden z tych przycisków w Home Assistant, komputer uruchomi się z wybranego tu wpisu. Wskaż ten sam, który wybiera się w menu rozruchowym płyty głównej.</translation>
     </message>
     <message>
         <source>The suggested one is what the system was last started from.</source>
@@ -289,7 +297,7 @@
     </message>
     <message>
         <source>The button and the name of this system appear after it connects to Home Assistant.</source>
-        <translation>Przycisk i nazwa tego systemu pojawią się, gdy połączy się on z Home Assistantem.</translation>
+        <translation>Przycisk i nazwa tego systemu pojawią się, gdy połączy się on z Home Assistant.</translation>
     </message>
     <message>
         <source>Restart into %1</source>
@@ -351,16 +359,16 @@
         <translation>Uruchamianie…</translation>
     </message>
     <message>
-        <source>Running, but it won&apos;t start with the computer</source>
-        <translation>Działa, ale nie uruchomi się razem z komputerem</translation>
+        <source>Enabled (won&apos;t start with the system)</source>
+        <translation>Włączona (nie uruchomi się wraz z systemem)</translation>
     </message>
     <message>
-        <source>Running</source>
-        <translation>Działa</translation>
+        <source>Enabled</source>
+        <translation>Włączona</translation>
     </message>
     <message>
-        <source>Running, but it doesn&apos;t respond. Trying to connect…</source>
-        <translation>Działa, ale nie odpowiada. Próba połączenia…</translation>
+        <source>Enabled, but it doesn&apos;t respond. Trying to connect…</source>
+        <translation>Włączona, ale nie odpowiada. Próba połączenia…</translation>
     </message>
     <message>
         <source>it exited with code %1.</source>
@@ -412,7 +420,7 @@
     </message>
     <message>
         <source>This computer doesn&apos;t trust the certificate of Home Assistant. Add the authority that issued it to the trusted ones in the system, then disable and enable the service.</source>
-        <translation>Ten komputer nie ufa certyfikatowi Home Assistanta. Dodaj urząd, który go wystawił, do zaufanych w systemie, a potem wyłącz i włącz usługę.</translation>
+        <translation>Ten komputer nie ufa certyfikatowi Home Assistant. Dodaj urząd, który go wystawił, do zaufanych w systemie, a potem wyłącz i włącz usługę.</translation>
     </message>
     <message>
         <source>Not paired</source>
@@ -436,7 +444,7 @@
     </message>
     <message>
         <source>Warning: anyone who controls Home Assistant can then get into your session without the password.</source>
-        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistantem, będzie mógł wtedy dostać się do Twojej sesji bez hasła.</translation>
+        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistant, będzie mógł wtedy dostać się do Twojej sesji bez hasła.</translation>
     </message>
     <message>
         <source>This doesn&apos;t work with an http:// address, because others on the network could use it too. To turn it on, pair this computer with an https:// address.</source>
@@ -520,7 +528,7 @@
     </message>
     <message>
         <source>There is no connection to Home Assistant. Try again when it is back.</source>
-        <translation>Nie ma połączenia z Home Assistantem. Spróbuj ponownie, gdy wróci.</translation>
+        <translation>Nie ma połączenia z Home Assistant. Spróbuj ponownie, gdy wróci.</translation>
     </message>
     <message>
         <source>This notification can&apos;t be answered any more. It was already answered or removed, or the service has been restarted.</source>
@@ -532,15 +540,15 @@
     </message>
     <message>
         <source>This code is wrong, already used or expired. Check its 8 digits or get a new one in Home Assistant.</source>
-        <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź wszystkie 8 cyfr albo pobierz nowy w Home Assistancie.</translation>
+        <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź wszystkie 8 cyfr albo pobierz nowy w Home Assistant.</translation>
     </message>
     <message>
         <source>This code is for another computer in Home Assistant, and this one is already there too. Get a code with Add integration or by reconfiguring this computer.</source>
-        <translation>Ten kod jest dla innego komputera w Home Assistancie, a ten komputer też już tam jest. Pobierz kod przez „Dodaj integrację” albo „Rekonfiguracja” przy tym komputerze.</translation>
+        <translation>Ten kod jest dla innego komputera w Home Assistant, a ten komputer też już tam jest. Pobierz kod przez „Dodaj integrację” albo „Rekonfiguracja” przy tym komputerze.</translation>
     </message>
     <message>
         <source>The request wasn&apos;t understood. Update HA Computer Link on this computer and in Home Assistant.</source>
-        <translation>Nie zrozumiano żądania. Zaktualizuj HA Computer Link na tym komputerze i w Home Assistancie.</translation>
+        <translation>Nie zrozumiano żądania. Zaktualizuj HA Computer Link na tym komputerze i w Home Assistant.</translation>
     </message>
     <message>
         <source>Home Assistant doesn&apos;t recognize this computer. It was removed there or paired again. Pair it once more.</source>
@@ -552,15 +560,15 @@
     </message>
     <message>
         <source>This program is too old for Home Assistant. Update HA Computer Link on this computer.</source>
-        <translation>Ten program jest za stary dla Home Assistanta. Zaktualizuj HA Computer Link na tym komputerze.</translation>
+        <translation>Ten program jest za stary dla Home Assistant. Zaktualizuj HA Computer Link na tym komputerze.</translation>
     </message>
     <message>
         <source>The integration in Home Assistant is too old for this program. Update HA Computer Link there.</source>
-        <translation>Integracja w Home Assistancie jest za stara dla tego programu. Zaktualizuj tam HA Computer Link.</translation>
+        <translation>Integracja w Home Assistant jest za stara dla tego programu. Zaktualizuj tam HA Computer Link.</translation>
     </message>
     <message>
         <source>A proxy in front of Home Assistant blocks the connection. Turn on WebSocket support in the proxy.</source>
-        <translation>Serwer proxy przed Home Assistantem blokuje połączenie. Włącz w nim obsługę WebSocket.</translation>
+        <translation>Serwer proxy przed Home Assistant blokuje połączenie. Włącz w nim obsługę WebSocket.</translation>
     </message>
     <message>
         <source>Home Assistant and this computer didn&apos;t understand each other. If this doesn&apos;t go away, update HA Computer Link on both sides.</source>
@@ -568,7 +576,7 @@
     </message>
     <message>
         <source>The connection was interrupted. If this doesn&apos;t go away, check the network and Home Assistant.</source>
-        <translation>Połączenie zostało przerwane. Jeśli to nie minie, sprawdź sieć i Home Assistanta.</translation>
+        <translation>Połączenie zostało przerwane. Jeśli to nie minie, sprawdź sieć i Home Assistant.</translation>
     </message>
     <message>
         <source>There is no server with this name. Check the address and the network connection.</source>
@@ -580,15 +588,15 @@
     </message>
     <message>
         <source>The certificate of Home Assistant has expired or isn&apos;t valid yet. Renew it, or correct the clock of this computer.</source>
-        <translation>Certyfikat Home Assistanta wygasł lub nie jest jeszcze ważny. Odnów go albo popraw zegar tego komputera.</translation>
+        <translation>Certyfikat Home Assistant wygasł lub nie jest jeszcze ważny. Odnów go albo popraw zegar tego komputera.</translation>
     </message>
     <message>
         <source>The certificate of Home Assistant is for another name. Pair with the address that the certificate was issued for.</source>
-        <translation>Certyfikat Home Assistanta jest dla innej nazwy. Sparuj z adresem, dla którego go wystawiono.</translation>
+        <translation>Certyfikat Home Assistant jest dla innej nazwy. Sparuj z adresem, dla którego go wystawiono.</translation>
     </message>
     <message>
         <source>The server doesn&apos;t answer over HTTPS. Check the port, and whether the address of Home Assistant starts with https:// in a browser.</source>
-        <translation>Serwer nie odpowiada przez HTTPS. Sprawdź port oraz czy adres Home Assistanta w przeglądarce zaczyna się od https://.</translation>
+        <translation>Serwer nie odpowiada przez HTTPS. Sprawdź port oraz czy adres Home Assistant w przeglądarce zaczyna się od https://.</translation>
     </message>
     <message>
         <source>This address leads to another one. Pair with the final address, often the same one with https://.</source>
@@ -600,7 +608,7 @@
     </message>
     <message>
         <source>Home Assistant or a proxy blocks this computer. Check the file ip_bans.yaml in Home Assistant and the settings of the proxy.</source>
-        <translation>Home Assistant lub serwer proxy blokuje ten komputer. Sprawdź plik ip_bans.yaml w Home Assistancie i ustawienia serwera proxy.</translation>
+        <translation>Home Assistant lub serwer proxy blokuje ten komputer. Sprawdź plik ip_bans.yaml w Home Assistant i ustawienia serwera proxy.</translation>
     </message>
     <message>
         <source>What answers at this address isn&apos;t Home Assistant. Check the address and the port.</source>
@@ -624,7 +632,7 @@
     </message>
     <message>
         <source>Next step: pair this computer with Home Assistant.</source>
-        <translation>Następny krok: sparuj ten komputer z Home Assistantem.</translation>
+        <translation>Następny krok: sparuj ten komputer z Home Assistant.</translation>
     </message>
     <message>
         <source>Not installed. Install HA Computer Link again, this application only controls the service.</source>
@@ -644,7 +652,7 @@
     </message>
     <message>
         <source>This computer doesn&apos;t trust the certificate of Home Assistant. Add the authority that issued it to the trusted root authorities of the local computer, not of the user, then disable and enable the service.</source>
-        <translation>Ten komputer nie ufa certyfikatowi Home Assistanta. Dodaj urząd, który go wystawił, do zaufanych głównych urzędów certyfikacji komputera lokalnego, a nie użytkownika, a potem wyłącz i włącz usługę.</translation>
+        <translation>Ten komputer nie ufa certyfikatowi Home Assistant. Dodaj urząd, który go wystawił, do zaufanych głównych urzędów certyfikacji komputera lokalnego, a nie użytkownika, a potem wyłącz i włącz usługę.</translation>
     </message>
     <message>
         <source>Restarting into %1. At %2, in %3</source>
@@ -672,7 +680,7 @@
     </message>
     <message>
         <source>They push each other out. Give one of them an entry of its own in Home Assistant: remove it with Reconfigure &gt; Remove a system, then pair it with Add integration.</source>
-        <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistancie: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
+        <translation>Systemy nawzajem przerywają sobie połączenie. Nadaj jednemu z nich osobny wpis w Home Assistant: usuń go przez Rekonfiguracja &gt; Usuń system, a potem sparuj przez „Dodaj integrację”.</translation>
     </message>
     <message>
         <source>No boot entry is chosen for this system, or the chosen one no longer exists. Choose one in the settings, on the Other systems tab.</source>
@@ -703,7 +711,7 @@
     </message>
     <message>
         <source>&amp;Open Home Assistant</source>
-        <translation>&amp;Otwórz Home Assistanta</translation>
+        <translation>&amp;Otwórz Home Assistant</translation>
     </message>
     <message>
         <source>&amp;Settings</source>
@@ -719,15 +727,15 @@
     </message>
     <message>
         <source>Not paired with Home Assistant</source>
-        <translation>Niesparowany z Home Assistantem</translation>
+        <translation>Niesparowany z Home Assistant</translation>
     </message>
     <message>
         <source>Connected to Home Assistant</source>
-        <translation>Połączony z Home Assistantem</translation>
+        <translation>Połączony z Home Assistant</translation>
     </message>
     <message>
         <source>Not connected to Home Assistant</source>
-        <translation>Brak połączenia z Home Assistantem</translation>
+        <translation>Brak połączenia z Home Assistant</translation>
     </message>
     <message>
         <source>HA Computer Link: %1</source>
@@ -818,7 +826,7 @@
     <name>main</name>
     <message>
         <source>Connects this computer to Home Assistant.</source>
-        <translation>Łączy ten komputer z Home Assistantem.</translation>
+        <translation>Łączy ten komputer z Home Assistant.</translation>
     </message>
     <message>
         <source>Start only the tray icon, without a window. Quit if the service is disabled.</source>

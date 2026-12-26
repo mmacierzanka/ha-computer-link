@@ -1218,7 +1218,7 @@ private Q_SLOTS:
         QTest::newRow("missing") << info(u"not-found"_s, u"inactive"_s, {}) << false << None << u"ha-computer-link package"_s;
         QTest::newRow("disabled") << info(loaded, u"inactive"_s, disabled) << false << Enable << u"Disabled"_s;
         QTest::newRow("stopped") << info(loaded, u"inactive"_s, enabled) << false << Enable << u"Stopped"_s;
-        QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Running"_s;
+        QTest::newRow("running") << info(loaded, u"active"_s, enabled) << true << Disable << u"Enabled"_s;
         QTest::newRow("no answer") << info(loaded, u"active"_s, enabled) << false << Disable << u"doesn't respond"_s;
         QTest::newRow("not at boot") << info(loaded, u"active"_s, disabled) << true << Enable << u"won't start"_s;
         QTest::newRow("starting") << info(loaded, u"activating"_s, enabled) << false << Disable << u"Starting"_s;
@@ -1240,6 +1240,7 @@ private Q_SLOTS:
         QFETCH(const QString, text);
         const ServiceView view = Texts::service(info, connected);
         QTEST(view.action, "action");
+        QCOMPARE(view.untilRestart, text == u"won't start"_s);
         QVERIFY2(view.text.contains(text), qPrintable(view.text));
     }
 
@@ -1281,8 +1282,8 @@ private Q_SLOTS:
         m_systemd->setUnit(u"active"_s, u"disabled"_s);
         Fixture app;
         app.window.present();
-        QTRY_VERIFY(button(&app.window, u"Enable service"_s));
-        QTRY_VERIFY(button(&app.window, u"Enable service"_s)->hasFocus());
+        QTRY_VERIFY(button(&app.window, u"Enable permanently"_s));
+        QTRY_VERIFY(button(&app.window, u"Enable permanently"_s)->hasFocus());
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
         openTab(&app.window, u"Power & Lock"_s);
@@ -1428,7 +1429,7 @@ private Q_SLOTS:
         QTRY_VERIFY(delay->isEnabled());
         delay->setValue(30);
         QCOMPARE(currentTab(&app.window), u"General"_s);
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_VERIFY(shows(&app.window, u"between 5 and 600"_s));
         QCOMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QVERIFY(delay->hasFocus());
@@ -1533,7 +1534,7 @@ private Q_SLOTS:
         screenshot(&app.window, u"ready-general"_s);
         openTab(&app.window, u"Power & Lock"_s);
         QVERIFY(!button(&app.window, u"Cancel shutdown"_s)->isEnabled());
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
         button(&app.window, u"Copy"_s)->click();
         QCOMPARE(QApplication::clipboard()->text(), u"aa:bb:cc:dd:ee:ff"_s);
         screenshot(&app.window, u"ready-power"_s);
@@ -1592,7 +1593,7 @@ private Q_SLOTS:
         app.window.present();
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
-        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        QAbstractButton *save = button(&app.window, u"Save"_s);
         journal.clear();
 
         // Only what changed is sent. Updates from the daemon don't touch the fields.
@@ -1605,18 +1606,18 @@ private Q_SLOTS:
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
         QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
         QVERIFY(!delay->isEnabled());
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
 
         m_daemon->release({403, apiError("forbidden")});
         QTRY_VERIFY(shows(&app.window, u"Not changed"_s));
         QCOMPARE(delay->value(), 30);
         QVERIFY(delay->hasFocus());
-        QVERIFY(apply->isEnabled());
+        QVERIFY(save->isEnabled());
 
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":30})"};
-        apply->click();
+        save->click();
         QTRY_VERIFY(shows(&app.window, u"Saved."_s));
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
     }
 
     void allowsUnlocking()
@@ -1636,7 +1637,7 @@ private Q_SLOTS:
         journal.clear();
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
         allow->click();
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"allow_unlock\":true}"_s});
         QTRY_VERIFY(shows(&app.window, u"Saved."_s));
         QVERIFY(allow->isChecked());
@@ -1649,7 +1650,7 @@ private Q_SLOTS:
         journal.clear();
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, Settings};
         allow->click();
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"allow_unlock\":false}"_s});
         QTRY_VERIFY(shows(&app.window, u"Saved."_s));
         QVERIFY(!allow->isEnabled());
@@ -1661,7 +1662,7 @@ private Q_SLOTS:
         m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
         QTRY_VERIFY(!allow->isEnabled());
         QVERIFY(!allow->isChecked());
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
     }
 
     void pairs()

@@ -10,12 +10,16 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontDatabase>
 #include <QMessageBox>
 #include <QNetworkReply>
+#include <QPainter>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QStyleOptionTab>
+#include <QTabBar>
 #include <QVersionNumber>
 
 #include <winrt/Windows.Data.Xml.Dom.h>
@@ -23,6 +27,7 @@
 
 #include <sddl.h>
 
+#include <algorithm>
 #include <future>
 #include <thread>
 
@@ -408,7 +413,7 @@ private Q_SLOTS:
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());
         delay->setValue(30);
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QVERIFY(shows(&app.window, u"Waiting for authorization"_s));
         QTRY_VERIFY_WITH_TIMEOUT(shows(&app.window, u"Saved."_s), 20s);
 
@@ -441,7 +446,7 @@ private Q_SLOTS:
         delay->setValue(30);
         journal.clear();
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":30})"};
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s});
         screenshot(&app.window, u"power"_s);
     }
@@ -547,8 +552,57 @@ private Q_SLOTS:
         QFETCH(const QString, text);
         const ServiceView view = Texts::service(info, false);
         QTEST(view.action, "action");
+        QCOMPARE(view.untilRestart, text == u"won't start"_s);
         QTEST(info.inUse(), "inUse");
         QVERIFY2(view.text.contains(text), qPrintable(view.text));
+    }
+
+    // The style of Windows 10 is also there on 11.
+    void tabLabelsAreWhole_data()
+    {
+        QTest::addColumn<qreal>("scale");
+        for (const qreal scale : {1.0, 1.25, 1.5, 2.0})
+            QTest::addRow("%g", scale) << scale;
+    }
+
+    void tabLabelsAreWhole()
+    {
+        QFETCH(const qreal, scale);
+        const auto reset = qScopeGuard([usual = QApplication::style()->name()] { QApplication::setStyle(usual); });
+        QVERIFY(QApplication::setStyle(u"windowsvista"_s));
+        // The offscreen platform has no fonts on Windows.
+        const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot") + u"/Fonts/segoeui.ttf"_s);
+        QVERIFY(font >= 0);
+        const auto removeFont = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
+        const Fixture app;
+        auto *bar = app.window.findChild<QTabWidget *>()->tabBar();
+        bar->setFont(QFont(u"Segoe UI"_s, 9));
+
+        QStyleOptionTab option;
+        option.initFrom(bar);
+        option.rect = QRect({}, bar->tabRect(0).size());
+        option.rect.setWidth(200);
+        option.text = u"O programie"_s;
+        option.palette.setColor(QPalette::WindowText, Qt::black);
+        const auto textRows = [&](QStyle::State state) {
+            option.state = QStyle::State_Enabled | state;
+            QImage image((QSizeF(option.rect.size()) * scale).toSize(), QImage::Format_RGB32);
+            image.setDevicePixelRatio(scale);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            painter.setFont(bar->font());
+            bar->style()->drawControl(QStyle::CE_TabBarTabLabel, &option, &painter, bar);
+            painter.end();
+            int rows = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                rows += std::any_of(line, line + image.width(), [](QRgb pixel) { return pixel != qRgb(255, 255, 255); });
+            }
+            return rows;
+        };
+        const int selected = textRows(QStyle::State_Selected);
+        QVERIFY(selected > 0);
+        QCOMPARE(textRows(QStyle::State_None), selected);
     }
 
     // Notifications

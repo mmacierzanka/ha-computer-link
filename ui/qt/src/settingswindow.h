@@ -119,6 +119,6 @@ private:
     QLabel *m_version;
     MessageArea *m_restartError;
     MessageArea *m_message;
-    QPushButton *m_apply;
+    QPushButton *m_save;
     QPushButton *m_close;
 };

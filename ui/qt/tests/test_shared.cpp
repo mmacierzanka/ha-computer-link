@@ -312,13 +312,13 @@ private Q_SLOTS:
         QTRY_VERIFY(app.window.findChild<QCheckBox *>()->isChecked());
 
         journal.clear();
-        button(&app.window, u"Apply"_s)->click();
+        button(&app.window, u"Save"_s)->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"shutdown_delay_seconds\":45}"_s});
 
         app.window.close();
         app.window.present();
         QCOMPARE(delay->value(), 20);
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
 
         app.window.showMinimized();
         app.window.present();
@@ -342,7 +342,7 @@ private Q_SLOTS:
         change(R"({"shutdown_delay_seconds":20,"allow_unlock":false})");
         QTRY_COMPARE(delay->value(), 20);
         QCOMPARE(journal, QStringList{u"GET /v1/settings"_s});
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
 
         // What the user has changed stays, also a number that isn't complete.
         auto *allow = app.window.findChild<QCheckBox *>();
@@ -355,7 +355,7 @@ private Q_SLOTS:
         change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
         QTRY_VERIFY(!allow->isChecked());
         QCOMPARE(delay->cleanText(), u"4"_s);
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
         delay->interpretText(); // as when the field loses the focus
         change(R"({"shutdown_delay_seconds":25,"allow_unlock":false})");
         QTRY_COMPARE(delay->value(), 25);
@@ -459,34 +459,34 @@ private Q_SLOTS:
         QCOMPARE(itemsOf(lists()[1])[1], u"Windows Boot Manager"_s);
 
         // A suggestion selects nothing, so saving another setting doesn't save it.
-        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        QAbstractButton *save = button(&app.window, u"Save"_s);
         QCOMPARE(lists()[0]->currentIndex(), 0);
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
         auto *delay = app.window.findChild<QSpinBox *>();
         delay->setValue(30);
         journal.clear();
-        apply->click();
+        save->click();
         QTRY_COMPARE(journal.value(0), u"PATCH /v1/settings {\"shutdown_delay_seconds\":30}"_s);
         delay->setValue(15);
 
         // The stored choice of a system that isn't there is sent back as it was.
         lists()[0]->setCurrentIndex(1);
-        QTRY_VERIFY(apply->isEnabled());
+        QTRY_VERIFY(save->isEnabled());
         const QJsonObject chosen{{u"removed"_s, u"kept"_s}, {WindowsId, u"e0"_s}};
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, settingsWith(chosen)};
         journal.clear();
         lists()[0]->setFocus();
-        apply->click();
+        save->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings "_s
                                           + QString::fromUtf8(json({{u"boot_entries"_s, chosen}}))});
         QTRY_VERIFY(shows(&app.window, u"Saved."_s));
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
         QCOMPARE(lists()[0]->currentIndex(), 1);
         QVERIFY(lists()[0]->hasFocus());
 
         lists()[0]->setCurrentIndex(0);
         journal.clear();
-        apply->click();
+        save->click();
         QTRY_COMPARE(journal, QStringList{u"PATCH /v1/settings {\"boot_entries\":{\"removed\":\"kept\"}}"_s});
     }
 
@@ -531,9 +531,9 @@ private Q_SLOTS:
         app.window.present();
         const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
         QTRY_COMPARE(lists().size(), 2);
-        QAbstractButton *apply = button(&app.window, u"Apply"_s);
+        QAbstractButton *save = button(&app.window, u"Save"_s);
         QCOMPARE(lists()[0]->currentText(), u"The chosen entry no longer exists"_s);
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
 
         // What the user has chosen stays while it is possible.
         const auto change = [&](const QByteArray &answer) {
@@ -557,7 +557,7 @@ private Q_SLOTS:
         // The service knows better.
         m_daemon->responses[u"PATCH /v1/settings"_s] = {422, apiError("invalid_boot_entry")};
         journal.clear();
-        apply->click();
+        save->click();
         QTRY_VERIFY(shows(&app.window, u"Choose again"_s));
         QCOMPARE(currentTab(&app.window), u"Other systems"_s);
         QTRY_VERIFY(journal.contains(u"GET /v1/systems"));
@@ -569,7 +569,7 @@ private Q_SLOTS:
         // The stored choices stay when the lists are unknown.
         change(systemsAnswer(QJsonValue::Null));
         QVERIFY(lists().isEmpty());
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!save->isEnabled());
     }
 
     void noSystemsToChooseFor_data()
@@ -601,7 +601,7 @@ private Q_SLOTS:
         openTab(&app.window, u"Other systems"_s);
         QVERIFY(shows(&app.window, text));
         QVERIFY(app.window.findChildren<QComboBox *>().isEmpty());
-        QVERIFY(!button(&app.window, u"Apply"_s)->isEnabled());
+        QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
 
         // The systems are known once the computer is connected.
         m_daemon->responses[u"GET /v1/systems"_s].body = systemsAnswer(QJsonArray{system(WindowsId, u"Windows"_s)});
