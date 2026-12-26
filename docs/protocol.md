@@ -651,7 +651,7 @@ With `--dry-run` the countdown is the same, but at its end `shutdown` only becom
 - `ERROR_INVALID_FUNCTION` means a computer started in the BIOS mode, `ERROR_ENVVAR_NOT_FOUND` a variable that doesn't exist.
 - `BootNext` is written right before every call of `InitiateShutdown` and put back right after every call that fails, also between the repeated ones after `ERROR_NOT_READY`, and after `ERROR_SHUTDOWN_IN_PROGRESS`, because that shutdown is another one: the target is forgotten without an error. When the agent gives up after any other code, the error is `internal`.
 - If the service hasn't been told to stop within 2 minutes after a success, it puts `BootNext` back too, and the error is `internal`. The same error tells about a countdown dropped because of sleep.
-- A cancel can't come between writing and the call. Only a crash of the service at that very moment, or in the 2 minutes after a success, leaves `BootNext` written for the next start.
+- A cancel can't come between writing and the call. Only a crash of the service at that very moment, or its end for any reason in the 2 minutes after a success, leaves `BootNext` written for the next start. The service can't know whether it is this restart that stops it, so it doesn't put `BootNext` back then.
 
 **Sessions.** The service reads them with the WTS functions and checks them again at once after every `SERVICE_CONTROL_SESSIONCHANGE`. The *console session* is the one from `WTSGetActiveConsoleSessionId`. Only sessions with a logged-in user count for `locked`:
 

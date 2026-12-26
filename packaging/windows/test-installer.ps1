@@ -11,6 +11,7 @@ $activator = '{3C18C890-24E6-41D3-825E-97F006AB2619}'
 $directory = "$env:ProgramFiles\HA Computer Link"
 $tray = "$directory\ha-computer-link-tray.exe"
 $configuration = "$env:ProgramData\ha-computer-link\config.json"
+$systems = "$env:ProgramData\ha-computer-link\systems.json"
 $log = "$env:RUNNER_TEMP\installer.log"
 $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$service"
 $eventKey = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$service"
@@ -51,6 +52,14 @@ function check-status {
   assert ($answer.StartsWith('HTTP/1.1 200 OK') -and $answer.Contains('"state":"not_paired"')) $answer
 }
 
+# The service has read the UEFI variables, unless the runner has none.
+function check-privilege {
+  $events = @((Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = $service }).Message)
+  $failures = @($events -like "restarting into another system isn't available*") + @($events -like "the UEFI variables can't be used*")
+  $failures | Select-Object -Unique | Out-Host
+  assert (-not ($failures -notlike "*wasn't started with UEFI*")) 'The service has no access to the UEFI variables'
+}
+
 function check-files {
   foreach ($file in Get-ChildItem -Recurse -File build\ha-computer-link) {
     $installed = $file.FullName.Replace("$PWD\build\ha-computer-link", $directory)
@@ -84,7 +93,7 @@ function check-registration([int]$start) {
   same $key.ObjectName 'LocalSystem' 'The account'
   same $key.Type 16 'The type'
   same $key.Start $start 'The start'
-  same ($key.RequiredPrivileges -join '/') 'SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege' 'The list of privileges'
+  same ($key.RequiredPrivileges -join '/') 'SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege/SeSystemEnvironmentPrivilege' 'The list of privileges'
   same $key.FailureActionsOnNonCrashFailures 1 'The recovery after an error'
   same $key.PreshutdownTimeout '' 'The preshutdown timeout'
   $recovery = $key.FailureActions
@@ -142,10 +151,14 @@ run-setup $Setup 0
 check-files
 check-registration 2
 check-status
+check-privilege
 
 Write-Host '== Update'
 Stop-Service $service
-Set-Content $configuration '{}' -Encoding Ascii
+Set-Content $configuration, $systems '{}' -Encoding Ascii
+# As a version before 0.6.0 registered it.
+sc.exe privs $service SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
+assert (-not $LASTEXITCODE) 'The list of privileges was not changed'
 Start-Service $service
 $program = Start-Process $tray --background -PassThru
 Start-Sleep 5
@@ -198,7 +211,7 @@ Start-Sleep 5
 assert (-not $program.HasExited) 'The tray program ended, although the service runs'
 run-setup "$directory\unins000.exe" 0
 check-removed
-same (Get-Content -Raw $configuration).Trim() '{}' 'The configuration'
+foreach ($file in $configuration, $systems) { same (Get-Content -Raw $file).Trim() '{}' $file }
 
 Write-Host '== A service that does not start is reported'
 icacls.exe $configuration /setowner '*S-1-5-32-545'

@@ -167,7 +167,7 @@ begin
   try
     ConfigureService(Verb + ' type= own obj= LocalSystem DisplayName= "{#AppName}" binPath= "\"' +
       Directory + '\{#Service}.exe\""');
-    ConfigureService('privs {#Service} SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege');
+    ConfigureService('privs {#Service} SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege/SeSystemEnvironmentPrivilege');
     ConfigureService('failure {#Service} reset= 86400 actions= restart/5000/restart/5000/restart/60000');
     ConfigureService('failureflag {#Service} 1');
     if not ServiceDisabled then
@@ -245,6 +245,8 @@ begin
        (MsgBox(CustomMessage('DeleteConfiguration'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then begin
       DeleteFile(Configuration + '\config.json');
       DeleteFile(Configuration + '\config.json.tmp');
+      DeleteFile(Configuration + '\systems.json');
+      DeleteFile(Configuration + '\systems.json.tmp');
       RemoveDir(Configuration);
     end;
   end;
