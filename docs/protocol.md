@@ -80,7 +80,7 @@ The agent stores the `agent_id` next to the key. If it is different when the ser
 
 Home Assistant checks the request in this order. Only step 3 counts as a wrong code, and only success uses the code up.
 
-1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`. The body must arrive within 10 seconds, otherwise the answer is the same.
+1. `Content-Type: application/json`, a body of at most 4 KiB with the fields above, `agent_id` and `hostname` of 1–64 characters, otherwise `400 invalid_request`. The body must arrive within 10 seconds, otherwise the answer is the same. Home Assistant removes control characters (U+0000–U+001F, U+007F–U+009F) from `hostname` before it checks the length.
 2. A common version, otherwise `400 agent_outdated` or `400 integration_outdated`.
 3. The code, otherwise `403 invalid_code`.
 4. The table below allows it, otherwise `409 already_paired`: nothing changes, and the code stays valid.
@@ -200,7 +200,8 @@ Always the complete state, sent right after connecting and whenever a field othe
 
 - `time`: the computer's clock when the message was sent.
 - `version`: of the agent.
-- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. On Windows it is always `Windows`. A missing field means an agent older than 0.5.0.
+- `hostname`: Home Assistant removes control characters and cuts it to 64 characters.
+- `os`: `NAME` from `/etc/os-release`, or from `/usr/lib/os-release` when the first file doesn't exist, 1–100 characters. It has no version, so it stays the same after an upgrade. The agent reads it when it starts, removes control characters and cuts a longer name. Without a name it is `Linux`. On Windows it is always `Windows`. Home Assistant removes control characters too, before it checks the length. If nothing is left, it is a `protocol_error`. A missing field means an agent older than 0.5.0.
 - `shutdown`: `null` when nothing is scheduled. Covers every power-off and restart scheduled in logind, also one scheduled outside the agent (`shutdown +5`, `shutdown -r +5`). A scheduled halt (`shutdown -H`) is not reported.
   - `type`: `poweroff` or `reboot`. `reboot` also covers logind's `kexec` and `soft-reboot`. A missing or unknown type means `poweroff`.
 - `locked`: whether the screen is locked. It covers the graphical sessions of users on this computer, also those in the background after switching users, but no remote ones:
@@ -210,7 +211,7 @@ Always the complete state, sent right after connecting and whenever a field othe
 - `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`, so never on Windows. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 - `boot_entry`: the [ID of the boot entry](#boot-entries) that this system was started from, or `null` when it isn't known. The agent finds it out once, when it starts. A missing field, from an agent older than 0.6.0, means `null`.
-- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. A missing field, from an agent older than 0.6.0, means an empty list.
+- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. At most 64, each 64 lowercase hexadecimal digits, otherwise it is a `protocol_error`. A missing field, from an agent older than 0.6.0, means an empty list.
 - `restart_into_error`: why the last countdown to a restart into another system ended without that restart, otherwise `null`:
 
   ```json
