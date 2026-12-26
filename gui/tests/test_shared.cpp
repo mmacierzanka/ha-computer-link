@@ -448,9 +448,9 @@ private Q_SLOTS:
         const auto lists = [&app] { return app.window.findChildren<QComboBox *>(); };
         QTRY_COMPARE(lists().size(), 2);
         openTab(&app.window, u"Systems"_s);
-        QVERIFY(shows(&app.window, u"Boot entry of R&D <b>x</b>:"_s));
-        QCOMPARE(lists()[1]->accessibleName(), u"Boot entry of R&D <b>x</b>:"_s);
-        QVERIFY(!shows(&app.window, u"The name of another system"_s));
+        QVERIFY(shows(&app.window, u"Restart into R&D <b>x</b>"_s));
+        QCOMPARE(lists()[1]->accessibleName(), u"Restart into R&D <b>x</b>"_s);
+        QVERIFY(!shows(&app.window, u"The button and the name"_s));
         QVERIFY(shows(&app.window, u"last started from"_s));
         QCOMPARE(itemsOf(lists()[0]), (QStringList{u"Not chosen"_s, u"Windows Boot Manager (suggested)"_s,
                                                    u"0001: Linux"_s, u"0002: Linux"_s}));
@@ -507,17 +507,17 @@ private Q_SLOTS:
             for (const QComboBox *list : lists) {
                 if (shows(&app.window, list->accessibleName()))
                     names << list->accessibleName();
+                if (!list->accessibleDescription().isEmpty() && shows(&app.window, list->accessibleDescription()))
+                    names << u"note"_s;
             }
-            if (shows(&app.window, u"The name of another system and"_s))
-                names << u"note"_s;
             return names;
         };
-        QCOMPARE(namesFor({second, named}), (QStringList{u"Boot entry of another system:"_s,
-                                                        u"Boot entry of my-pc (Windows):"_s, u"note"_s}));
+        QCOMPARE(namesFor({second, named}), (QStringList{u"Restart into another system"_s, u"note"_s,
+                                                        u"Restart into my-pc (Windows)"_s}));
         QCOMPARE(namesFor({first, named, second}),
-                 (QStringList{u"Boot entry of other system 1:"_s, u"Boot entry of my-pc (Windows):"_s,
-                              u"Boot entry of other system 2:"_s, u"note"_s}));
-        QCOMPARE(namesFor({named}), QStringList{u"Boot entry of my-pc (Windows):"_s});
+                 (QStringList{u"Restart into another system (1)"_s, u"note"_s, u"Restart into my-pc (Windows)"_s,
+                              u"Restart into another system (2)"_s, u"note"_s}));
+        QCOMPARE(namesFor({named}), QStringList{u"Restart into my-pc (Windows)"_s});
     }
 
     void bootEntriesChangeMeanwhile()

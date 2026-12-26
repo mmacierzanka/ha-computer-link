@@ -5,6 +5,7 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QGraphicsOpacityEffect>
 #include <QGroupBox>
 #include <QJsonArray>
 #include <QLabel>
@@ -55,7 +56,7 @@ SystemsTab::SystemsTab(QWidget *parent)
     : QWidget(parent)
     , m_text(createValueLabel())
 {
-    auto *section = new QGroupBox(tr("Restart into another system"));
+    auto *section = new QGroupBox(tr("Boot entries"));
     auto *content = new QVBoxLayout(section);
     content->addWidget(m_text);
     auto *layout = new QVBoxLayout(this);
@@ -95,14 +96,10 @@ void SystemsTab::setSystems(const QJsonObject &answer, const QJsonObject &status
         const bool suggests = std::any_of(systems.begin(), systems.end(), [](const QJsonValue &system) {
             return system[u"suggested_boot_entry"].isString();
         });
-        reason = tr("Choose what the computer should start when you press the button of a system in Home Assistant, e.g. "
-                    "“Restart into Windows”. Pick the entry that you would choose in the boot menu of the mainboard.");
+        reason = tr("When you press one of these buttons in Home Assistant, the computer starts from the entry chosen here. "
+                    "Pick the same one as in the boot menu of the mainboard.");
         if (suggests)
             reason += u' ' + tr("The suggested one is what the system was last started from.");
-        if (std::any_of(systems.begin(), systems.end(), [this](const QJsonValue &system) { return isNameless(system); }))
-            reason += u"\n\n"_s
-                      + tr("The name of another system and its button in Home Assistant appear once that system has "
-                           "started and connected to Home Assistant.");
         if (entries.isEmpty())
             reason = tr("The firmware of this computer has no boot entry that can be chosen.");
     }
@@ -161,21 +158,38 @@ void SystemsTab::createRows(const QJsonArray &systems)
                                         [this](const QJsonValue &system) { return isNameless(system); });
     int number = 0;
     for (const QJsonValue &system : systems) {
+        // The name of its button in Home Assistant.
         QString text;
         if (!isNameless(system))
-            text = tr("Boot entry of %1:").arg(system[u"name"].toString());
+            text = tr("Restart into %1").arg(system[u"name"].toString());
         else if (nameless == 1)
-            text = tr("Boot entry of another system:");
+            text = tr("Restart into another system");
         else
-            text = tr("Boot entry of other system %1:").arg(++number);
+            text = tr("Restart into another system (%1)").arg(++number);
         // Not a buddy of the list, because “&” in the name would then become a shortcut.
         auto *label = createValueLabel();
         label->setText(Texts::breakable(text));
+        QFont bold = label->font();
+        bold.setBold(true);
+        label->setFont(bold);
         auto *list = new EntryList;
         list->setAccessibleName(text);
         connect(list, &QComboBox::currentIndexChanged, this, &SystemsTab::edited);
         layout->addWidget(label);
         layout->addWidget(list);
+        if (isNameless(system)) {
+            auto *note = createValueLabel();
+            note->setText(tr("The button and the name of this system appear after it connects to Home Assistant."));
+            QFont small = note->font();
+            small.setPointSizeF(small.pointSizeF() * 0.9);
+            note->setFont(small);
+            auto *dimmed = new QGraphicsOpacityEffect(note); // follows the theme, unlike a color
+            dimmed->setOpacity(0.75);
+            note->setGraphicsEffect(dimmed);
+            list->setAccessibleDescription(note->text());
+            layout->addWidget(note);
+        }
+        layout->addSpacing(6);
         m_lists << list;
     }
     m_text->parentWidget()->layout()->addWidget(m_rows);
