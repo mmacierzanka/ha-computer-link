@@ -214,7 +214,11 @@ void Tray::updateNotification(const QDateTime &now)
     const auto done = [this, at, restart, system, left, countdown = m_countdown](const AgentClient::Reply &reply) {
         if (countdown != m_countdown)
             return;
-        const qint64 delay = reply.body[u"shutdown_delay_seconds"].toInt();
+        const QString key = !system.isEmpty() ? u"restart_into_delay_seconds"_s
+                          : restart           ? u"restart_delay_seconds"_s
+                                              : u"shutdown_delay_seconds"_s;
+        const qint64 delay = reply.body.contains(key) ? reply.body[key].toInt()
+                                                      : reply.body[u"shutdown_delay_seconds"].toInt();
         notify(at, qAbs(left - delay * 1000) <= 1000 ? delay : qRound64(left / 1000.0), restart, system);
         update(); // the connection may be gone since then
     };

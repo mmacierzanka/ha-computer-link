@@ -11,8 +11,8 @@ type unlockSettings struct {
 
 func (s unlockSettings) unlockAllowed() bool { return s.AllowUnlock }
 
-// checkSystemsFile has nothing to check, because only the service can write to its directory.
-func checkSystemsFile(string) error { return nil }
+// checkExtraFile has nothing to check, because only the service can write to its directory.
+func checkExtraFile(string) error { return nil }
 
 // createPrivate creates a file that no other user can read.
 func createPrivate(path string) (*os.File, error) {

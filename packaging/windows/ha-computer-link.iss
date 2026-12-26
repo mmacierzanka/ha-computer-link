@@ -245,6 +245,8 @@ begin
        (MsgBox(CustomMessage('DeleteConfiguration'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then begin
       DeleteFile(Configuration + '\config.json');
       DeleteFile(Configuration + '\config.json.tmp');
+      DeleteFile(Configuration + '\settings.json');
+      DeleteFile(Configuration + '\settings.json.tmp');
       DeleteFile(Configuration + '\systems.json');
       DeleteFile(Configuration + '\systems.json.tmp');
       RemoveDir(Configuration);

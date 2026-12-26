@@ -212,6 +212,29 @@ private Q_SLOTS:
         QVERIFY(m_notifications->visible.first().text.endsWith(u", in 20 s"));
     }
 
+    void notificationUsesMatchingDelay()
+    {
+        m_daemon->responses[u"GET /v1/settings"_s] = {
+            200, R"({"shutdown_delay_seconds":60,"restart_delay_seconds":120,"restart_into_delay_seconds":180})"};
+        AgentClient client(socketPath());
+        ServiceControl service(&client);
+        const Tray tray(&client, &service);
+        client.connectToAgent();
+        QTRY_VERIFY(client.isConnected());
+
+        m_daemon->setStatus(pending(121, u"reboot"_s));
+        QTRY_COMPARE(m_notifications->shown, 1U);
+        QVERIFY(m_notifications->visible.first().text.endsWith(u", in 120 s"));
+
+        QJsonObject restartInto = pending(181, u"reboot"_s);
+        QJsonObject sh = restartInto[u"shutdown"].toObject();
+        sh[u"system"_s] = u"Windows"_s;
+        restartInto[u"shutdown"_s] = sh;
+        m_daemon->setStatus(restartInto);
+        QTRY_COMPARE(m_notifications->shown, 2U);
+        QVERIFY(m_notifications->visible.first().text.endsWith(u", in 180 s"));
+    }
+
     void notificationDoesNotWaitForSettings()
     {
         m_daemon->responses[u"GET /v1/settings"_s] = {0, {}};
@@ -1624,11 +1647,11 @@ private Q_SLOTS:
     {
         Fixture app;
         app.window.present();
-        auto *allow = app.window.findChild<QCheckBox *>();
+        auto *allow = checkBox(&app.window, u"unlock"_s);
         QTRY_VERIFY(allow->isEnabled());
         QVERIFY(!allow->isChecked());
         openTab(&app.window, u"Power & Lock"_s);
-        auto *delay = app.window.findChild<QSpinBox *>();
+        auto *delay = spinBox(&app.window, u"Restart countdown:"_s);
         delay->setFocus();
         QTest::keyClick(delay, Qt::Key_Tab);
         QVERIFY(allow->hasFocus());

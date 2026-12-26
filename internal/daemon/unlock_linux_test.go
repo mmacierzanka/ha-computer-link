@@ -101,7 +101,8 @@ func TestUnlock(t *testing.T) {
 		f.notify()
 	}
 
-	// Two seats, whose desktops confirm it one after the other.
+	// Two seats, whose desktops confirm it one after the other, even with notifications disabled.
+	f.local("PATCH", "/v1/settings", `{"allow_notifications": false}`)
 	sessions(at("1", true), at("2", true), background)
 	c.receive("status")
 	c.send(unlockCommand)

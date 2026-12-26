@@ -87,8 +87,8 @@ func checkStateFile(path string, custom bool) error {
 	return checkOwner(path, trustedOwners(custom), access)
 }
 
-// checkSystemsFile applies the rules for config.json to systems.json.
-func checkSystemsFile(path string) error {
+// checkExtraFile applies the rules for config.json to settings.json and systems.json.
+func checkExtraFile(path string) error {
 	return checkStateFile(path, filepath.Dir(path) != DefaultStateDir())
 }
 

@@ -279,7 +279,9 @@ private Q_SLOTS:
         const auto done = [&answer](const AgentClient::Reply &reply) { answer = reply; };
         client.changeSettings({{u"shutdown_delay_seconds"_s, 30}}, done);
         QTRY_COMPARE(answer.status, 200);
-        QCOMPARE(answer.body, (QJsonObject{{u"shutdown_delay_seconds"_s, 30}, {u"boot_entries"_s, QJsonObject{}}}));
+        QCOMPARE(answer.body, (QJsonObject{{u"shutdown_delay_seconds"_s, 30}, {u"restart_delay_seconds"_s, 15},
+                                           {u"restart_into_delay_seconds"_s, 15}, {u"allow_notifications"_s, true},
+                                           {u"boot_entries"_s, QJsonObject{}}}));
         client.changeSettings({{u"shutdown_delay_seconds"_s, 1}}, done);
         QTRY_COMPARE(answer.status, 422);
         QCOMPARE(answer.body[u"error"][u"code"].toString(), u"invalid_delay"_s);
@@ -438,7 +440,7 @@ private Q_SLOTS:
         app.window.present();
         app.window.findChild<QTabWidget *>()->setCurrentIndex(1);
         QCOMPARE(currentTab(&app.window), u"Power"_s);
-        const auto *allow = app.window.findChild<QCheckBox *>();
+        const auto *allow = checkBox(&app.window, u"unlock"_s);
         QVERIFY(!allow->isVisible());
         auto *delay = app.window.findChild<QSpinBox *>();
         QTRY_VERIFY(delay->isEnabled());

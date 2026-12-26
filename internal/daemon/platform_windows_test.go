@@ -208,7 +208,7 @@ func TestInterfaceType(t *testing.T) {
 
 func TestUnlockSettingIsMissing(t *testing.T) {
 	f := newFixture(t)
-	if code, body := f.local("GET", "/v1/settings", ""); code != 200 || len(body) != 2 || body["allow_unlock"] != nil {
+	if code, body := f.local("GET", "/v1/settings", ""); code != 200 || len(body) != 5 || body["allow_unlock"] != nil {
 		t.Errorf("%d %v", code, body)
 	}
 	if code, body := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 60, "allow_unlock": true}`); errorCode(body) != "invalid_request" || f.config.ShutdownDelaySeconds != defaultDelay {

@@ -43,6 +43,7 @@ private:
     QScrollArea *createTab(const QList<QWidget *> &sections);
     QWidget *createServiceSection();
     QWidget *createHomeAssistantSection();
+    QWidget *createNotificationsSection();
     QWidget *createScreenSection();
     QWidget *createShutdownSection();
     QWidget *createWakeOnLanSection();
@@ -81,6 +82,7 @@ private:
     ServiceControl *const m_service;
     ServiceAction m_action = ServiceAction::None;
     QJsonObject m_settings;
+    bool m_hasOtherSystems = false;
     bool m_wasConnected = false;
     QDeadlineTimer m_tabChoice; // until then the window may still choose the tab by itself
     bool m_loading = false; // the settings are being read
@@ -104,12 +106,17 @@ private:
     QPushButton *m_pair;
     QPushButton *m_disconnect;
     QPointer<PairingDialog> m_pairing;
+    QWidget *m_notifications;
+    QCheckBox *m_allowNotifications;
     QWidget *m_screen;
     QCheckBox *m_allowUnlock;
     QLabel *m_unlockWarning;
+    QFormLayout *m_shutdownForm;
     QLabel *m_pending;
     QPushButton *m_cancel;
-    QSpinBox *m_delay;
+    QSpinBox *m_shutdownDelay;
+    QSpinBox *m_restartDelay;
+    QSpinBox *m_restartIntoDelay;
     QFormLayout *m_wakeOnLanForm;
     QLabel *m_wakeOnLan;
     QLabel *m_interface;

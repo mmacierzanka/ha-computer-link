@@ -231,9 +231,9 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry, whichever 
 
 `id` is a positive integer, unique within the connection. Home Assistant sends no command before the first `status`.
 
-- `shutdown`: schedules a power-off after the delay set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
-- `restart`: the same for a restart. It replaces a pending power-off and a pending restart into another system. On Linux an earlier restart that this process of the agent hasn't scheduled is scheduled again for the same time, because it may be [left by a crash](#restarting-into-another-system-on-linux) and do nothing.
-- `restart_into`: a restart into another system of the computer, whose `agent_id` is in the command next to `action`, a string. Everything is as for `restart`, but only a pending restart into the same system stays, any other countdown is replaced. When this system isn't in `systems`, or no existing boot entry is chosen for it, the answer is `no_boot_entry` and a pending countdown stays as it was. The rest is in [Restarting into another system](#restarting-into-another-system).
+- `shutdown`: schedules a power-off after the shutdown countdown (`shutdown_delay_seconds`) set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
+- `restart`: the same for a restart, using `restart_delay_seconds`. It replaces a pending power-off and a pending restart into another system. On Linux an earlier restart that this process of the agent hasn't scheduled is scheduled again for the same time, because it may be [left by a crash](#restarting-into-another-system-on-linux) and do nothing.
+- `restart_into`: a restart into another system of the computer, whose `agent_id` is in the command next to `action`, a string, using `restart_into_delay_seconds`. Everything is as for `restart`, but only a pending restart into the same system stays, any other countdown is replaced. When this system isn't in `systems`, or no existing boot entry is chosen for it, the answer is `no_boot_entry` and a pending countdown stays as it was. The rest is in [Restarting into another system](#restarting-into-another-system).
 - `cancel_shutdown`: cancels the pending power-off or restart, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled halt is left alone.
 - `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds.
 - `unlock`: unlocks the sessions covered by `locked` that a seat shows now and that are locked. Unlike `lock` it leaves those in the background alone, so it may have something to do also when `locked` is `false`. Succeeds when the ones shown are already unlocked. It is `ok` only after the desktop has confirmed it by clearing `LockedHint` in logind, for which it has 5 seconds. The agent checks right before unlocking that `can_unlock` is still `true`, whatever Home Assistant has been told, and otherwise answers `unlock_not_allowed`.
@@ -306,13 +306,13 @@ A notification is a command:
 - `buttons`: at most three. `action` identifies the button for Home Assistant and may repeat.
 - `urgency`: `low`, `normal` or `critical`, optional. When it is missing, unknown or of a wrong type, the agent uses `normal` and shows the notification anyway.
 
-The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. The result is `ok` as soon as one program has got the notification, otherwise `not_shown`. Nothing is kept for later.
+The agent gives the notification to the programs that show notifications to **the user of the active session**, through the [local API](api.md#get-v1notifications). A session counts as for `locked`, and must be the active one of its seat, so there are several such users only on a computer with several seats. It may be locked: the desktop decides what it shows then. When notifications from Home Assistant are disabled on the computer ([`allow_notifications`](api.md#patch-v1settings) is `false`), the notification isn't sent to any program and the result is `notifications_disabled`; an earlier notification with the same `tag` is still removed, and already-shown notifications stay until closed, answered or cleared. Otherwise the result is `ok` as soon as one program has got the notification, or `not_shown`. Nothing is kept for later.
 
 ```json
 { "type": "command", "id": 9, "action": "clear_notification", "tag": "door" }
 ```
 
-`clear_notification` removes the notification with this `tag`, no matter who got it. Succeeds when there is none.
+`clear_notification` removes the notification with this `tag`, no matter who got it, also when `allow_notifications` is `false`. Succeeds when there is none.
 
 **Links.** A link has at most 1000 characters, only letters and digits of ASCII and ``-._~:/?#[]@!$&'()*+,;=%``, and is one of:
 
@@ -462,7 +462,7 @@ When an entry has several systems, each of them whose `os` is known has a button
 
 Each loaded entry has an action `notify.ha_computer_link_<computer>` that takes the same data as `notify.mobile_app_<device>` of the companion app, and a notify entity for a title and a message only.
 
-**Neither ever fails because of the computer** or of what is in `data`, so a script goes on to the next device. They return without waiting for the computer. Sending, in the order of the calls, and the `result` are left to the background. When there is no connection, no `result` or a failed one, Home Assistant logs a warning with the reason, without the text of the notification.
+**Neither ever fails because of the computer** or of what is in `data`, so a script goes on to the next device. They return without waiting for the computer. Sending, in the order of the calls, and the `result` are left to the background. When there is no connection, no `result` or a failed one, Home Assistant logs a warning with the reason, without the text of the notification — except for `notifications_disabled`, which is intentional and logs no warning.
 
 **Name.** `slugify("ha_computer_link_" + title of the entry)`, so it follows the name of the entry, not that of the device. If several entries have the same one, the oldest keeps it and the next ones get `_2`, `_3`…, the first that is free. Disabled entries count too. All names are worked out again whenever an entry is added, renamed or removed. The action is there also when the computer is off, and disappears when the entry is disabled, unloaded or removed.
 
@@ -501,6 +501,8 @@ A `notification_action` counts only when its `id` is remembered for the entry of
 - **WebSocket library:** `github.com/coder/websocket` v1.8.15. It is the last version that builds with Go 1.24 of Debian 13, v1.8.16 and later need Go 1.26.
 - The agent never logs the text, the links or the buttons of a notification.
 - No failure of the connection stops the service or affects the local API.
+
+**Additional settings.** `restart_delay_seconds`, `restart_into_delay_seconds` and `allow_notifications` are stored in `settings.json` next to `config.json`, with the same permissions, because an agent older than 0.6.1 doesn't start with unknown fields in `config.json`. When reading `settings.json`, unknown fields are ignored so that a later downgrade keeps working. If the file doesn't exist, both restart countdowns inherit `shutdown_delay_seconds` from `config.json` and `allow_notifications` is `true`. If it can't be read, is malformed or on Windows [belongs to anyone else](#windows) than `config.json` may, the agent logs an error and starts with those defaults.
 
 ### Boot entries
 
@@ -543,7 +545,7 @@ A suggestion is only marked in the settings window and never used until an admin
 
 ### Restarting into another system
 
-The countdown, its length, the notification and cancelling are those of a restart, and `shutdown` in the `status` has the type `reboot`. The local API adds [the name of the system](api.md#get-v1status), so that the user sees where the restart goes.
+The countdown, the notification and cancelling are those of a restart, with its own length (`restart_into_delay_seconds`), and `shutdown` in the `status` has the type `reboot`. The local API adds [the name of the system](api.md#get-v1status), so that the user sees where the restart goes.
 
 **At the end of the countdown** the agent:
 
@@ -623,7 +625,7 @@ Windows 11 and Windows 10 22H2, x64. Everything above holds except for what is s
 - the event source `ha-computer-linkd` of the Application log with the messages of `%SystemRoot%\System32\EventCreate.exe`. Every event has the ID 1.
 - a directory of the program where only administrators can write and that every user can read and run, because locking starts the program as the user.
 
-**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are. When the user lets the uninstaller delete the settings, it also deletes `systems.json`.
+**Configuration.** `%ProgramData%\ha-computer-link\config.json`. The directory belongs to SYSTEM or Administrators, only these two have access, and it inherits no permissions. Every user may create directories in `%ProgramData%`, so if the directory or the file belongs to anyone else, the service doesn't read it, logs an error and doesn't start. Only a directory given with `--state-dir`, as during development, and the `config.json` in it may also belong to the user that runs the service, and the service leaves the permissions of the directory as they are. When the user lets the uninstaller delete the settings, it also deletes `settings.json` and `systems.json`.
 
 **Countdown.** Windows has no documented way to read a pending shutdown, so the agent holds the countdown itself, in memory:
 
@@ -746,6 +748,7 @@ HA is Home Assistant with the HTTP status or close code. The agent recognizes th
 | `no_boot_entry` | for `restart_into`: no boot entry is chosen on the computer for this system, the chosen one no longer exists, or the UEFI variables can't be read |
 | `boot_next_failed` | only in `restart_into_error`: `BootNext` couldn't be written, so the computer didn't restart |
 | `not_shown` | nobody is using a desktop on the computer, or no program that shows notifications is running there. `message` tells which |
+| `notifications_disabled` | notifications from Home Assistant are disabled on this computer (`allow_notifications` is `false`) |
 | `unknown_action` | the agent doesn't know the `action`: update it |
 | `internal` | anything else, e.g. logind is unavailable |
 

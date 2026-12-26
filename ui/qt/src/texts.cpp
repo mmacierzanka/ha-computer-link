@@ -122,7 +122,7 @@ QString Texts::shortCountdown(qint64 seconds)
 QString Texts::error(const QString &code, const QString &message)
 {
     if (code == u"invalid_delay")
-        return tr("The delay must be between 5 and 600 seconds.");
+        return tr("The countdown must be between 5 and 600 seconds.");
     if (code == u"invalid_boot_entry")
         return tr("This system or boot entry no longer exists. Choose again.");
     if (code == u"not_connected")

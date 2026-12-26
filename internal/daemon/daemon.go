@@ -45,18 +45,19 @@ func (l lock) acquire(ctx context.Context) error {
 func (l lock) release() { <-l }
 
 type daemon struct {
-	version     string
-	configPath  string
-	systemsPath string
-	ownUser     string
-	agentID     string
-	os          string
-	bootEntry   *string // that this system was started from, nil when not known
-	dryRun      bool
-	system      system
-	variables   bootVariables // nil when there are none
-	timing      timing
-	clocks      func() (boot, monotonic time.Duration)
+	version      string
+	configPath   string
+	settingsPath string
+	systemsPath  string
+	ownUser      string
+	agentID      string
+	os           string
+	bootEntry    *string // that this system was started from, nil when not known
+	dryRun       bool
+	system       system
+	variables    bootVariables // nil when there are none
+	timing       timing
+	clocks       func() (boot, monotonic time.Duration)
 
 	scheduling  lock          // makes "read the pending time, then schedule" atomic
 	reading     lock          // one reading of the boot entries at a time
@@ -64,15 +65,17 @@ type daemon struct {
 	pairing     lock          // one request to pair or to unpair at a time
 	linkMu      sync.Mutex    // one relink at a time
 
-	mu           sync.Mutex // guards the fields below
-	config       config
-	changed      chan struct{} // closed and replaced on every change
-	link         linkStatus
-	run          *run // nil when the computer shouldn't be connected
-	held         bool // no new connections while a pairing request is running
-	asleep       bool
-	shuttingDown bool
-	stopped      bool
+	mu            sync.Mutex // guards the fields below
+	config        config
+	extra         extraSettings
+	settingsSaved bool
+	changed       chan struct{} // closed and replaced on every change
+	link          linkStatus
+	run           *run // nil when the computer shouldn't be connected
+	held          bool // no new connections while a pairing request is running
+	asleep        bool
+	shuttingDown  bool
+	stopped       bool
 
 	systems        []otherSystem // nil when not known
 	choices        choices
@@ -89,20 +92,21 @@ type daemon struct {
 
 func newDaemon(opts Options, sys system) (*daemon, error) {
 	d := &daemon{
-		version:     opts.Version,
-		configPath:  filepath.Join(opts.StateDir, "config.json"),
-		systemsPath: filepath.Join(opts.StateDir, systemsFileName),
-		ownUser:     ownUser(),
-		os:          osName(),
-		dryRun:      opts.DryRun,
-		system:      sys,
-		timing:      defaultTiming,
-		clocks:      clocks,
-		scheduling:  newLock(),
-		reading:     newLock(),
-		pairing:     newLock(),
-		changed:     make(chan struct{}),
-		streams:     make(map[*stream]struct{}),
+		version:      opts.Version,
+		configPath:   filepath.Join(opts.StateDir, "config.json"),
+		settingsPath: filepath.Join(opts.StateDir, settingsFileName),
+		systemsPath:  filepath.Join(opts.StateDir, systemsFileName),
+		ownUser:      ownUser(),
+		os:           osName(),
+		dryRun:       opts.DryRun,
+		system:       sys,
+		timing:       defaultTiming,
+		clocks:       clocks,
+		scheduling:   newLock(),
+		reading:      newLock(),
+		pairing:      newLock(),
+		changed:      make(chan struct{}),
+		streams:      make(map[*stream]struct{}),
 	}
 	var err error
 	if d.agentID, err = agentID(); err != nil {
@@ -118,6 +122,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 			return nil, err
 		}
 	}
+	d.extra, d.settingsSaved = loadExtraSettings(d.settingsPath, d.config.ShutdownDelaySeconds)
 	d.choices = loadChoices(d.systemsPath)
 	if opts.DryRun {
 		d.variables = newMadeUpVariables()
@@ -447,8 +452,15 @@ func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, chec
 		return err
 	}
 	d.mu.Lock()
-	delay := time.Duration(d.config.ShutdownDelaySeconds) * time.Second
+	seconds := d.config.ShutdownDelaySeconds
+	switch {
+	case next.agentID != "":
+		seconds = d.extra.RestartIntoDelaySeconds
+	case next.Type == typeReboot:
+		seconds = d.extra.RestartDelaySeconds
+	}
 	d.mu.Unlock()
+	delay := time.Duration(seconds) * time.Second
 	// Whole seconds, rounded up, so that the reported time is the exact one.
 	next.At = timestamp(time.Now().Add(delay + time.Second - 1))
 	if pending != nil && pending.Type == next.Type && pending.agentID == next.agentID && !pending.At.After(next.At) {

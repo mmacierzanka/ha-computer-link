@@ -554,3 +554,45 @@ func TestNotificationsAreNotReadByOthers(t *testing.T) {
 		t.Errorf("the first one that this user got is %q", lines.Text())
 	}
 }
+
+func TestNotificationsDisabled(t *testing.T) {
+	f, c := connectUsed(t, newHomeAssistant(t))
+	f.users(user("1"))
+	p := f.program("1")
+
+	c.send(notify(1, `"tag": "a"`))
+	c.send(notify(2, `"tag": "b"`))
+	c.result(1, nil)
+	c.result(2, nil)
+	p.expect("notification", 1)
+	p.expect("notification", 2)
+
+	if code, body := f.local("PATCH", "/v1/settings", `{"allow_notifications": false}`); code != 200 || body["allow_notifications"] != false {
+		t.Fatalf("disable notifications: %d %v", code, body)
+	}
+	// Already-shown notifications stay until closed, answered or cleared.
+	p.expectNothing()
+
+	c.send(notify(3, ""))
+	c.result(3, "notifications_disabled")
+	p.expectNothing()
+
+	// A new notification with the same tag still clears the outdated one.
+	c.send(notify(4, `"tag": "a"`))
+	c.result(4, "notifications_disabled")
+	p.expect("clear", 1)
+	p.expectNothing()
+
+	// clear_notification still works while disabled.
+	c.send(`{"type": "command", "id": 5, "action": "clear_notification", "tag": "b"}`)
+	c.result(5, nil)
+	p.expect("clear", 2)
+	p.expectNothing()
+
+	if code, body := f.local("PATCH", "/v1/settings", `{"allow_notifications": true}`); code != 200 || body["allow_notifications"] != true {
+		t.Fatalf("enable notifications: %d %v", code, body)
+	}
+	c.send(notify(6, ""))
+	c.result(6, nil)
+	p.expect("notification", 6)
+}

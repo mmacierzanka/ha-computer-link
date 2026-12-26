@@ -8,18 +8,35 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 )
 
 const (
-	defaultDelay = 15
-	minDelay     = 5
-	maxDelay     = 600
+	defaultDelay     = 15
+	minDelay         = 5
+	maxDelay         = 600
+	settingsFileName = "settings.json"
 )
 
 type settings struct {
 	ShutdownDelaySeconds int `json:"shutdown_delay_seconds"`
 	unlockSettings
+}
+
+// extraSettings are stored in settings.json so that downgrading to 0.6.0 keeps working.
+type extraSettings struct {
+	RestartDelaySeconds     int  `json:"restart_delay_seconds"`
+	RestartIntoDelaySeconds int  `json:"restart_into_delay_seconds"`
+	AllowNotifications      bool `json:"allow_notifications"`
+}
+
+func defaultExtraSettings(shutdownDelay int) extraSettings {
+	return extraSettings{
+		RestartDelaySeconds:     shutdownDelay,
+		RestartIntoDelaySeconds: shutdownDelay,
+		AllowNotifications:      true,
+	}
 }
 
 // pairing is what the service needs to connect to Home Assistant.
@@ -61,6 +78,61 @@ func loadConfig(path string) (config, error) {
 }
 
 func (c config) save(path string) error { return saveFile(path, c) }
+
+// loadExtraSettings returns defaults when settings.json is missing or can't be trusted.
+// Unknown fields are ignored so that a later downgrade keeps working.
+func loadExtraSettings(path string, shutdownDelay int) (extraSettings, bool) {
+	s, exists, err := readExtraSettings(path, shutdownDelay)
+	if err != nil {
+		log.Printf("using default additional settings: %v", err)
+		return defaultExtraSettings(shutdownDelay), false
+	}
+	return s, exists
+}
+
+func readExtraSettings(path string, shutdownDelay int) (s extraSettings, exists bool, err error) {
+	s = defaultExtraSettings(shutdownDelay)
+	var data []byte
+	if err = checkExtraFile(path); err == nil {
+		data, err = os.ReadFile(path)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, false, nil
+	}
+	if err != nil {
+		return s, false, err
+	}
+	var raw map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&raw); err != nil {
+		return s, false, fmt.Errorf("%s is corrupt: %w", path, err)
+	}
+	if _, err := dec.Token(); err != io.EOF || raw == nil {
+		return s, false, fmt.Errorf("%s is corrupt: expected a single JSON object", path)
+	}
+	if v, ok := raw["restart_delay_seconds"]; ok {
+		if err := decodeStrict(v, &s.RestartDelaySeconds); err != nil {
+			return s, false, fmt.Errorf("%s is corrupt: restart_delay_seconds: %w", path, err)
+		}
+	}
+	if v, ok := raw["restart_into_delay_seconds"]; ok {
+		if err := decodeStrict(v, &s.RestartIntoDelaySeconds); err != nil {
+			return s, false, fmt.Errorf("%s is corrupt: restart_into_delay_seconds: %w", path, err)
+		}
+	}
+	if v, ok := raw["allow_notifications"]; ok {
+		if err := decodeStrict(v, &s.AllowNotifications); err != nil {
+			return s, false, fmt.Errorf("%s is corrupt: allow_notifications: %w", path, err)
+		}
+	}
+	if !validDelay(s.RestartDelaySeconds) {
+		return s, false, fmt.Errorf("%s is corrupt: restart_delay_seconds %d is outside %d-%d", path, s.RestartDelaySeconds, minDelay, maxDelay)
+	}
+	if !validDelay(s.RestartIntoDelaySeconds) {
+		return s, false, fmt.Errorf("%s is corrupt: restart_into_delay_seconds %d is outside %d-%d", path, s.RestartIntoDelaySeconds, minDelay, maxDelay)
+	}
+	return s, true, nil
+}
 
 // saveFile replaces the file with v as JSON that no other user can read.
 func saveFile(path string, v any) error {

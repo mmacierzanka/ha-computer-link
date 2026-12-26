@@ -24,12 +24,13 @@ const (
 )
 
 var (
-	errNobody      = &problem{"not_shown", "Nobody is using a desktop on this computer"}
-	errNoProgram   = &problem{"not_shown", "No program that shows notifications is running for the user of this computer"}
-	errOldPairing  = errors.New("the computer has been paired again or disconnected")
-	errUnknown     = fail(http.StatusNotFound, "unknown_notification", "There is no such button that can still be answered")
-	errNotSent     = fail(http.StatusServiceUnavailable, "not_connected", "There is no connection to Home Assistant")
-	errManyStreams = fail(http.StatusInternalServerError, "internal", "This user has too many open streams")
+	errNobody                = &problem{"not_shown", "Nobody is using a desktop on this computer"}
+	errNoProgram             = &problem{"not_shown", "No program that shows notifications is running for the user of this computer"}
+	errNotificationsDisabled = &problem{"notifications_disabled", "Notifications from Home Assistant are disabled on this computer"}
+	errOldPairing            = errors.New("the computer has been paired again or disconnected")
+	errUnknown               = fail(http.StatusNotFound, "unknown_notification", "There is no such button that can still be answered")
+	errNotSent               = fail(http.StatusServiceUnavailable, "not_connected", "There is no connection to Home Assistant")
+	errManyStreams           = fail(http.StatusInternalServerError, "internal", "This user has too many open streams")
 
 	notificationIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	linkPattern           = regexp.MustCompile("^[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+$")
@@ -159,6 +160,19 @@ func (s *session) checkCurrent() error {
 }
 
 func (s *session) showNotification(ctx context.Context, n *notification) error {
+	s.d.mu.Lock()
+	if !s.d.extra.AllowNotifications {
+		err := s.checkCurrent()
+		if err == nil {
+			if n.tag != nil {
+				s.d.forgetTag(*n.tag)
+			}
+			err = errNotificationsDisabled
+		}
+		s.d.mu.Unlock()
+		return err
+	}
+	s.d.mu.Unlock()
 	screens, err := s.d.system.screens(ctx)
 	written, err := s.publishNotification(n, screens, err)
 	if err != nil {
@@ -186,6 +200,9 @@ func (s *session) publishNotification(n *notification, screens []screen, screens
 	// The replaced one is out of date, also when the new one can't be shown.
 	if n.tag != nil {
 		d.forgetTag(*n.tag)
+	}
+	if !d.extra.AllowNotifications {
+		return nil, errNotificationsDisabled
 	}
 	if screensErr != nil {
 		return nil, screensErr

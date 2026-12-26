@@ -267,12 +267,13 @@ func (d *daemon) getEvents(w http.ResponseWriter, r *http.Request, _ []byte) err
 // localSettings are all settings, also those that aren't in config.json.
 type localSettings struct {
 	settings
+	extraSettings
 	BootEntries choices `json:"boot_entries"`
 }
 
 func (d *daemon) getSettings(w http.ResponseWriter, _ *http.Request, _ []byte) error {
 	d.mu.Lock()
-	current := localSettings{d.config.settings, d.choices}
+	current := localSettings{d.config.settings, d.extra, d.choices}
 	d.mu.Unlock()
 	return writeJSON(w, http.StatusOK, current)
 }
@@ -297,32 +298,51 @@ func (d *daemon) updateSettings(ctx context.Context, body []byte) (localSettings
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// Decoding over a copy keeps the omitted fields, but would add to a map.
-	next := localSettings{settings: d.config.settings}
+	next := localSettings{settings: d.config.settings, extraSettings: d.extra}
 	if err := decodeStrict(body, &next); err != nil {
 		return localSettings{}, fail(http.StatusBadRequest, "invalid_request", err.Error())
 	}
-	if !validDelay(next.ShutdownDelaySeconds) {
-		return localSettings{}, fail(http.StatusUnprocessableEntity, "invalid_delay",
-			fmt.Sprintf("shutdown_delay_seconds must be between %d and %d", minDelay, maxDelay))
+	for _, delay := range []struct {
+		name  string
+		value int
+	}{
+		{"shutdown_delay_seconds", next.ShutdownDelaySeconds},
+		{"restart_delay_seconds", next.RestartDelaySeconds},
+		{"restart_into_delay_seconds", next.RestartIntoDelaySeconds},
+	} {
+		if !validDelay(delay.value) {
+			return localSettings{}, fail(http.StatusUnprocessableEntity, "invalid_delay",
+				fmt.Sprintf("%s must be between %d and %d", delay.name, minDelay, maxDelay))
+		}
+	}
+	if next.BootEntries != nil {
+		if err := d.checkChoices(next.BootEntries); err != nil {
+			return localSettings{}, err
+		}
 	}
 	if next.BootEntries == nil {
 		next.BootEntries = d.choices
 	} else {
-		if err := d.checkChoices(next.BootEntries); err != nil {
-			return localSettings{}, err
-		}
 		if err := saveFile(d.systemsPath, systemsFile{next.BootEntries}); err != nil {
 			return localSettings{}, err
 		}
 		d.choices = next.BootEntries
-		d.announce()
 	}
-	config := d.config
-	config.settings = next.settings
-	if err := config.save(d.configPath); err != nil {
-		return localSettings{}, err
+	if next.extraSettings != d.extra || (next.ShutdownDelaySeconds != d.config.ShutdownDelaySeconds && !d.settingsSaved) {
+		if err := saveFile(d.settingsPath, next.extraSettings); err != nil {
+			return localSettings{}, err
+		}
+		d.extra = next.extraSettings
+		d.settingsSaved = true
 	}
-	d.config = config
+	if next.settings != d.config.settings {
+		config := d.config
+		config.settings = next.settings
+		if err := config.save(d.configPath); err != nil {
+			return localSettings{}, err
+		}
+		d.config = config
+	}
 	d.announce()
 	return next, nil
 }

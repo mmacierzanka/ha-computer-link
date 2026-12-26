@@ -142,3 +142,19 @@ func TestForeignSystemsFileIsIgnored(t *testing.T) {
 		t.Errorf("foreign: %v", got)
 	}
 }
+
+func TestForeignSettingsFileIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), settingsFileName)
+	want := extraSettings{RestartDelaySeconds: 30, RestartIntoDelaySeconds: 45, AllowNotifications: false}
+	if err := saveFile(path, want); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivate(t, path)
+	if got, exists := loadExtraSettings(path, defaultDelay); !exists || got != want {
+		t.Errorf("own: %+v (exists=%t)", got, exists)
+	}
+	giveAway(t, path, "S-1-5-32-545")
+	if got, exists := loadExtraSettings(path, defaultDelay); exists || got != defaultExtraSettings(defaultDelay) {
+		t.Errorf("foreign: %+v (exists=%t)", got, exists)
+	}
+}
