@@ -27,6 +27,8 @@ const (
 	shutdownLimit = 2 * time.Minute
 	// How long the computer may go on after the signal for sleep before the signal counts as wrong.
 	sleepLimit = time.Minute
+
+	noConsoleSession = ^uint32(0) // 0xFFFFFFFF from WTSGetActiveConsoleSessionId
 )
 
 var (
@@ -96,11 +98,13 @@ type sleepSignal struct {
 
 // windowsSystem holds the countdown itself, because Windows has no way to read a pending one.
 type windowsSystem struct {
-	clocks  func() (boot, monotonic time.Duration)
-	now     func() time.Time
-	changed chan struct{} // gets a value when the status may have changed
-	signals chan sleepSignal
-	calls   *windowsCalls // nil in a dry run
+	clocks         func() (boot, monotonic time.Duration)
+	now            func() time.Time
+	consoleSession func() uint32
+	callerRestart  func(net.Conn) (callerRestartInfo, error)
+	changed        chan struct{} // gets a value when the status may have changed
+	signals        chan sleepSignal
+	calls          *windowsCalls // nil in a dry run
 
 	mu           sync.Mutex // also held from writing BootNext until InitiateShutdown returns, so that nothing cancels in between
 	daemon       *daemon    // nil until watch runs
@@ -120,7 +124,14 @@ func (w *windowsSystem) bootVariables() bootVariables {
 }
 
 func newWindowsSystem() *windowsSystem {
-	return &windowsSystem{clocks: clocks, now: time.Now, changed: make(chan struct{}, 1), signals: make(chan sleepSignal)}
+	return &windowsSystem{
+		clocks:         clocks,
+		now:            time.Now,
+		consoleSession: windows.WTSGetActiveConsoleSessionId,
+		callerRestart:  peerRestartInfo,
+		changed:        make(chan struct{}, 1),
+		signals:        make(chan sleepSignal),
+	}
 }
 
 // watch carries out the countdown until ctx is done.
@@ -388,6 +399,37 @@ func (w *windowsSystem) unlockScreen(context.Context, string) error { return err
 
 func (w *windowsSystem) authorize(_ context.Context, conn net.Conn) (bool, error) {
 	return peerElevated(conn)
+}
+
+func (w *windowsSystem) authorizeRestart(_ context.Context, conn net.Conn) (bool, error) {
+	info, err := w.callerRestart(conn)
+	if err != nil {
+		return false, err
+	}
+	if info.elevated {
+		return true, nil
+	}
+	if !info.shutdown {
+		return false, nil
+	}
+	console := w.consoleSession()
+	if console == noConsoleSession || info.sessionID != console {
+		return false, nil
+	}
+	list := readSessions
+	if w.calls != nil {
+		list = w.calls.sessions
+	}
+	sessions, err := list()
+	if err != nil {
+		return false, err
+	}
+	for _, s := range sessions {
+		if s.loggedIn && s.id != info.sessionID {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (w *windowsSystem) preparing(context.Context) (sleep bool, shutdown string, err error) {

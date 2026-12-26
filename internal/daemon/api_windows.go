@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"runtime"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -87,6 +88,14 @@ func peerUser(conn net.Conn) (string, error) {
 	return userOfToken(token)
 }
 
+func tokenElevated(token windows.Token) (bool, error) {
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return false, err
+	}
+	return token.IsMember(administrators)
+}
+
 // peerElevated tells whether the program at the other end of conn has the group Administrators enabled.
 func peerElevated(conn net.Conn) (bool, error) {
 	token, err := callerToken(conn)
@@ -94,9 +103,67 @@ func peerElevated(conn net.Conn) (bool, error) {
 		return false, err
 	}
 	defer token.Close()
-	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-	if err != nil {
+	return tokenElevated(token)
+}
+
+// tokenHasPrivilege tells whether privilege name is present in token (enabled or disabled).
+func tokenHasPrivilege(token windows.Token, name string) (bool, error) {
+	var luid windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr(name), &luid); err != nil {
 		return false, err
 	}
-	return token.IsMember(administrators)
+	var size uint32
+	err := windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &size)
+	if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+		return false, err
+	}
+	buf := make([]byte, size)
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, &buf[0], size, &size); err != nil {
+		return false, err
+	}
+	tp := (*windows.Tokenprivileges)(unsafe.Pointer(&buf[0]))
+	if tp.PrivilegeCount == 0 {
+		return false, nil
+	}
+	for _, p := range unsafe.Slice(&tp.Privileges[0], tp.PrivilegeCount) {
+		if p.Luid == luid {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func tokenSessionID(token windows.Token) (uint32, error) {
+	var sessionID, size uint32
+	if err := windows.GetTokenInformation(token, windows.TokenSessionId, (*byte)(unsafe.Pointer(&sessionID)), uint32(unsafe.Sizeof(sessionID)), &size); err != nil {
+		return 0, err
+	}
+	return sessionID, nil
+}
+
+type callerRestartInfo struct {
+	elevated  bool
+	shutdown  bool // token holds SeShutdownPrivilege
+	sessionID uint32
+}
+
+func peerRestartInfo(conn net.Conn) (callerRestartInfo, error) {
+	token, err := callerToken(conn)
+	if err != nil {
+		return callerRestartInfo{}, err
+	}
+	defer token.Close()
+	elevated, err := tokenElevated(token)
+	if err != nil || elevated {
+		return callerRestartInfo{elevated: elevated}, err
+	}
+	shutdown, err := tokenHasPrivilege(token, "SeShutdownPrivilege")
+	if err != nil || !shutdown {
+		return callerRestartInfo{shutdown: shutdown}, err
+	}
+	sessionID, err := tokenSessionID(token)
+	if err != nil {
+		return callerRestartInfo{}, err
+	}
+	return callerRestartInfo{shutdown: true, sessionID: sessionID}, nil
 }

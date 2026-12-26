@@ -24,6 +24,7 @@ type access int
 
 const (
 	everyone access = iota
+	localRestart
 	administrator
 )
 
@@ -39,6 +40,7 @@ func (d *daemon) routes() []route {
 		{"GET", "/v1/status", everyone, d.getStatus},
 		{"GET", "/v1/events", everyone, d.getEvents},
 		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
+		{"POST", "/v1/restart-into", localRestart, d.postRestartInto},
 		{"GET", "/v1/notifications", everyone, d.getNotifications},
 		{"POST", "/v1/notifications/action", everyone, d.postNotificationAction},
 		{"GET", "/v1/systems", everyone, d.getSystems},
@@ -92,8 +94,13 @@ func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fail(http.StatusBadRequest, "invalid_request", err.Error())
 		}
-		if rt.access == administrator {
+		switch rt.access {
+		case administrator:
 			if err := d.checkAdministrator(r); err != nil {
+				return err
+			}
+		case localRestart:
+			if err := d.checkRestart(r); err != nil {
 				return err
 			}
 		}
@@ -132,6 +139,25 @@ func (d *daemon) checkAdministrator(r *http.Request) error {
 	}
 	if !ok {
 		return fail(http.StatusForbidden, "forbidden", "Administrator authorization was refused")
+	}
+	return nil
+}
+
+func (d *daemon) checkRestart(r *http.Request) error {
+	conn := callerConn(r)
+	user, err := peerUser(conn)
+	if err != nil {
+		return err
+	}
+	if user == superuser || user == d.ownUser {
+		return nil
+	}
+	ok, err := d.system.authorizeRestart(r.Context(), conn)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fail(http.StatusForbidden, "forbidden", "Restart authorization was refused")
 	}
 	return nil
 }
@@ -180,6 +206,7 @@ type linkStatus struct {
 type status struct {
 	Version          string          `json:"version"`
 	Hostname         string          `json:"hostname"`
+	OS               string          `json:"os"`
 	Shutdown         *shutdownStatus `json:"shutdown"`
 	RestartIntoError *systemProblem  `json:"restart_into_error"`
 	Network          *networkInfo    `json:"network"`
@@ -198,7 +225,7 @@ func (d *daemon) status(ctx context.Context) (status, error) {
 	if err != nil {
 		return status{}, err
 	}
-	s := status{Version: d.version, Hostname: c.hostname, Shutdown: c.shutdown, Network: c.network, HomeAssistant: link}
+	s := status{Version: d.version, Hostname: c.hostname, OS: d.os, Shutdown: c.shutdown, Network: c.network, HomeAssistant: link}
 	if f := c.restartFailure; f != nil {
 		s.RestartIntoError = &systemProblem{f.problem, f.system}
 	}
@@ -215,6 +242,33 @@ func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) err
 
 func (d *daemon) deleteShutdown(w http.ResponseWriter, r *http.Request, _ []byte) error {
 	if err := d.cancelShutdown(r.Context(), func() error { return nil }); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (d *daemon) postRestartInto(w http.ResponseWriter, r *http.Request, body []byte) error {
+	var request struct {
+		AgentID *string `json:"agent_id"`
+	}
+	if err := decodeStrict(body, &request); err != nil {
+		return fail(http.StatusBadRequest, "invalid_request", err.Error())
+	}
+	if request.AgentID == nil || *request.AgentID == "" {
+		return fail(http.StatusBadRequest, "invalid_request", "agent_id is required")
+	}
+	next, err := d.restartTarget(r.Context(), *request.AgentID)
+	if errors.Is(err, errNoBootEntry) {
+		return fail(http.StatusUnprocessableEntity, errNoBootEntry.Code, errNoBootEntry.Message)
+	}
+	if err != nil {
+		return err
+	}
+	if err := d.scheduleShutdown(r.Context(), next, "a local program", func() error { return nil }); err != nil {
+		if errors.Is(err, errBlocked) {
+			return fail(http.StatusConflict, errBlocked.Code, errBlocked.Message)
+		}
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -665,15 +665,15 @@ func (s *session) carryOut(ctx context.Context, c command) error {
 	case "clear_notification":
 		return s.clearNotification(c.tag)
 	case "shutdown":
-		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typePowerOff}, "Home Assistant", s.checkFresh)
 	case "restart":
-		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typeReboot}, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, shutdownStatus{Type: typeReboot}, "Home Assistant", s.checkFresh)
 	case "restart_into":
 		next, err := s.d.restartTarget(ctx, c.agentID)
 		if err != nil {
 			return err
 		}
-		return s.d.scheduleShutdown(ctx, next, s.checkFresh)
+		return s.d.scheduleShutdown(ctx, next, "Home Assistant", s.checkFresh)
 	case "cancel_shutdown":
 		return s.d.cancelShutdown(ctx, s.checkFresh)
 	case "lock":

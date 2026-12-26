@@ -77,6 +77,8 @@ check_installed() {
   systemd-analyze verify /usr/lib/systemd/system/ha-computer-link*
   same no "$(unit NeedDaemonReload)"
   pkaction --action-id io.github.mmacierzanka.ha-computer-link.configure
+  pkaction --action-id io.github.mmacierzanka.ha-computer-link.restart-into
+  pkaction --action-id io.github.mmacierzanka.ha-computer-link.restart-into-multiple-sessions
 }
 
 check_stopped() { same 'disabled inactive' "$(unit UnitFileState) $(unit ActiveState)"; }

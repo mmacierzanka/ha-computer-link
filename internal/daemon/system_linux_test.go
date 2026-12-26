@@ -1,7 +1,11 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"math"
+	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -89,5 +93,161 @@ func TestRestartIntoKeepsItsSystem(t *testing.T) {
 		if forgotten := b.own == (shutdownStatus{}); forgotten == tc.same {
 			t.Errorf("%s: still known %+v", name, b.own)
 		}
+	}
+}
+
+func TestAuthorizeRestartLinux(t *testing.T) {
+	ownUID := uint32(os.Getuid())
+	otherUID := ownUID + 1
+	l, dial := listenTest(t)
+	defer l.Close()
+
+	makePair := func(t *testing.T) (net.Conn, net.Conn) {
+		t.Helper()
+		accepted := make(chan net.Conn, 1)
+		go func() {
+			c, err := l.Accept()
+			if err == nil {
+				accepted <- c
+			}
+		}()
+		client, err := dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return <-accepted, client
+	}
+
+	for name, tc := range map[string]struct {
+		sessions     []logindSessionInfo
+		props        map[dbus.ObjectPath]map[string]dbus.Variant
+		propErr      map[dbus.ObjectPath]error
+		listErr      error
+		polkitAllow  bool
+		polkitErr    error
+		wantAction   string
+		wantOK       bool
+		wantErr      bool
+		expectPolkit bool
+	}{
+		"single user": {
+			sessions: []logindSessionInfo{
+				{ID: "1", UID: ownUID, Seat: "seat0", Path: "/s/1"},
+				{ID: "2", UID: ownUID, Seat: "", Path: "/s/2"},
+			},
+			polkitAllow:  true,
+			wantAction:   polkitRestartIntoAction,
+			wantOK:       true,
+			expectPolkit: true,
+		},
+		"greeter and background and closing of other users ignored": {
+			sessions: []logindSessionInfo{
+				{ID: "1", UID: ownUID, Seat: "seat0", Path: "/s/1"},
+				{ID: "2", UID: otherUID, Seat: "seat0", Path: "/s/2"},
+				{ID: "3", UID: otherUID + 1, Seat: "", Path: "/s/3"},
+				{ID: "4", UID: otherUID + 2, Seat: "seat0", Path: "/s/4"},
+				{ID: "5", UID: otherUID + 3, Seat: "", Path: "/s/5"},
+			},
+			props: map[dbus.ObjectPath]map[string]dbus.Variant{
+				"/s/2": {"Class": dbus.MakeVariant("greeter"), "State": dbus.MakeVariant("active")},
+				"/s/3": {"Class": dbus.MakeVariant("background"), "State": dbus.MakeVariant("active")},
+				"/s/4": {"Class": dbus.MakeVariant("user"), "State": dbus.MakeVariant("closing")},
+			},
+			propErr: map[dbus.ObjectPath]error{
+				"/s/5": dbus.Error{Name: "org.freedesktop.login1.NoSuchSession"},
+			},
+			polkitAllow:  true,
+			wantAction:   polkitRestartIntoAction,
+			wantOK:       true,
+			expectPolkit: true,
+		},
+		"other user desktop session": {
+			sessions: []logindSessionInfo{
+				{ID: "1", UID: ownUID, Seat: "seat0", Path: "/s/1"},
+				{ID: "2", UID: otherUID, Seat: "seat0", Path: "/s/2"},
+			},
+			props: map[dbus.ObjectPath]map[string]dbus.Variant{
+				"/s/2": {"Class": dbus.MakeVariant("user"), "State": dbus.MakeVariant("online")},
+			},
+			polkitAllow:  false,
+			wantAction:   polkitRestartIntoMultipleAction,
+			wantOK:       false,
+			expectPolkit: true,
+		},
+		"other user ssh session without seat": {
+			sessions: []logindSessionInfo{
+				{ID: "1", UID: ownUID, Seat: "seat0", Path: "/s/1"},
+				{ID: "2", UID: otherUID, Seat: "", Path: "/s/2"},
+			},
+			props: map[dbus.ObjectPath]map[string]dbus.Variant{
+				"/s/2": {"Class": dbus.MakeVariant("user"), "State": dbus.MakeVariant("active")},
+			},
+			polkitAllow:  false,
+			wantAction:   polkitRestartIntoMultipleAction,
+			wantOK:       false,
+			expectPolkit: true,
+		},
+		"polkit refused single user": {
+			sessions:     []logindSessionInfo{{ID: "1", UID: ownUID, Seat: "", Path: "/s/1"}},
+			polkitAllow:  false,
+			wantAction:   polkitRestartIntoAction,
+			wantOK:       false,
+			expectPolkit: true,
+		},
+		"polkit error": {
+			sessions:     []logindSessionInfo{{ID: "1", UID: ownUID, Seat: "seat0", Path: "/s/1"}},
+			polkitErr:    errors.New("polkit down"),
+			wantAction:   polkitRestartIntoAction,
+			wantErr:      true,
+			expectPolkit: true,
+		},
+		"logind error": {
+			listErr:      errors.New("logind down"),
+			wantErr:      true,
+			expectPolkit: false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, cli := makePair(t)
+			defer srv.Close()
+			defer cli.Close()
+			b := newSystemBus(func(_ context.Context, method string, _ dbus.Flags, _ ...any) *dbus.Call {
+				if method != logindManager+".ListSessions" {
+					t.Fatalf("unexpected method %s", method)
+				}
+				if tc.listErr != nil {
+					return &dbus.Call{Err: tc.listErr}
+				}
+				return &dbus.Call{Body: []any{tc.sessions}}
+			}, false)
+			b.sessionProps = func(_ context.Context, path dbus.ObjectPath) (map[string]dbus.Variant, error) {
+				if err := tc.propErr[path]; err != nil {
+					return nil, err
+				}
+				return tc.props[path], nil
+			}
+			var gotAction string
+			var gotFlags uint32
+			polkitCalled := false
+			b.polkitCheck = func(_ context.Context, uid uint32, pidfd int, action string, flags uint32) (bool, error) {
+				polkitCalled = true
+				if uid != ownUID || pidfd < 0 {
+					t.Errorf("bad peer uid=%d pidfd=%d", uid, pidfd)
+				}
+				gotAction, gotFlags = action, flags
+				return tc.polkitAllow, tc.polkitErr
+			}
+
+			ok, err := b.authorizeRestart(context.Background(), srv)
+			if (err != nil) != tc.wantErr || ok != tc.wantOK {
+				t.Errorf("got (%t, %v), want (%t, err=%t)", ok, err, tc.wantOK, tc.wantErr)
+			}
+			if polkitCalled != tc.expectPolkit {
+				t.Errorf("polkitCalled=%t, want %t", polkitCalled, tc.expectPolkit)
+			}
+			if polkitCalled && (gotAction != tc.wantAction || gotFlags != 0) {
+				t.Errorf("polkit(%q, %d), want (%q, 0)", gotAction, gotFlags, tc.wantAction)
+			}
+		})
 	}
 }
