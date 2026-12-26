@@ -75,7 +75,7 @@ Within a version changes are only additive:
 
 For Home Assistant the `agent_id` is an opaque string, and that of the first system is the unique ID of the config entry. A clone of the disk has the same one, so it needs its own machine ID and a restart of the service before it is paired.
 
-The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key without connecting and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
+The agent stores the `agent_id` next to the key. If it is different when the service starts, the configuration comes from another computer: the agent deletes the address and the key, turns off `allow_unlock`, doesn't connect and is not paired. Otherwise a clone would push the original out and, when paired, unpair it with its `bye`.
 
 Home Assistant checks the request in this order. Only step 3 counts as a wrong code, and only success uses the code up.
 
@@ -112,9 +112,9 @@ A browser that was offline meanwhile may not show the result once it is back, ev
 
 While a pairing request is running, the agent keeps an open connection but doesn't open a new one, so that it doesn't use a key that has just been replaced.
 
-**Pairing a computer that is already paired** replaces the old address and key only when the new key has been saved. The agent then sends `bye` with `unpaired` on the old connection, which matters if it leads to another Home Assistant.
+**Pairing a computer that is already paired** replaces the old address and key only when the new key has been saved. The agent then sends `bye` with `unpaired` on the old connection, which matters if it leads to another Home Assistant. If the address is another one than before, it turns off [`allow_unlock`](api.md#patch-v1settings) in the same write of its configuration.
 
-**Disconnecting on the computer** deletes the address and the key, also when Home Assistant can't be reached, and then sends `bye` with `unpaired` on the open connection.
+**Disconnecting on the computer** deletes the address and the key and turns off `allow_unlock`, also when Home Assistant can't be reached, and then sends `bye` with `unpaired` on the open connection.
 
 ## Connecting
 
@@ -695,7 +695,7 @@ So `locked` is `null` when only the login screen is shown and nobody is logged i
 - Other local users can neither read the notifications nor answer them. Programs of the same user can.
 - Anyone who can reach Home Assistant can use up the five attempts while a code is shown. That only means asking for a new code.
 - logind has one polkit action for locking and unlocking, `org.freedesktop.login1.lock-sessions`, so the service account is allowed to do both, also while `allow_unlock` is off. Then only the agent itself refuses to unlock.
-- With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It can't log anyone in: after a start of the computer the login screen still asks for the password.
+- With `allow_unlock` on, whoever controls Home Assistant gets into the session on the screen without the password. So it is off by default, only an administrator can turn it on, only on the computer itself, and it doesn't work over `http://`. It is allowed only for the address that the computer is paired with, so pairing with another one and disconnecting turn it off. It can't log anyone in: after a start of the computer the login screen still asks for the password.
 - Whoever controls Home Assistant can start another system of the computer, but only one for which an administrator has chosen an entry on the computer itself, so none by default. That system may be less protected, e.g. log a user in by itself. Home Assistant sends only its `agent_id`, never an entry, a path or a command. The names and suggestions it sends are shown as plain text and start nothing by themselves.
 - Locally, `POST /v1/restart-into` also starts only a system with an administrator-chosen boot entry and does not expose general shutdown or restart. It succeeds without a password or UAC prompt only for a caller who can already restart the computer locally: on Linux, root, the service user, or a process authorized non-interactively by polkit (`io.github.mmacierzanka.ha-computer-link.restart-into` on a single-user machine, or `restart-into-multiple-sessions` when another user has a `user` session in logind); on Windows, LocalSystem, the service user, an elevated administrator, or a caller in the active console session whose token holds `SeShutdownPrivilege` while no other session has a logged-in user. Remote, inactive, unprivileged and multi-user callers receive `403 forbidden`.
 - Locally, only the user at the screen, on Windows the user of any active session, and administrators can cancel a countdown, whoever has scheduled it: [`DELETE /v1/shutdown`](api.md#delete-v1shutdown). Another account, e.g. that of a web server, can't keep the computer from shutting down. The service logs who cancelled.

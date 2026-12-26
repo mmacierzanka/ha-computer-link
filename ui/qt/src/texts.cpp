@@ -34,7 +34,8 @@ QString Texts::unencrypted()
 QString Texts::unlockWarning(bool unencrypted)
 {
     const QString warning =
-        tr("Warning: anyone who controls Home Assistant can then get into your session without the password.");
+        tr("Warning: anyone who controls Home Assistant can then get into your session without the password. Pairing "
+           "with another address or disconnecting turns this off.");
     if (!unencrypted)
         return warning;
     return warning + u'\n'

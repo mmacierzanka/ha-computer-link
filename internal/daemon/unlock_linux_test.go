@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,58 @@ func TestAllowUnlock(t *testing.T) {
 	want := settings{600, unlockSettings{true}}
 	if saved, err := loadConfig(f.configPath); err != nil || saved.settings != want || f.config.settings != want {
 		t.Errorf("saved %+v (%v), in memory %+v, want %+v", saved, err, f.config, want)
+	}
+}
+
+func TestNewPairingTurnsUnlockingOff(t *testing.T) {
+	first, second := newHomeAssistant(t), newHomeAssistant(t)
+	f := newFixture(t)
+	f.choices = choices{windowsID: entryID(t, 1)}
+	allow := func() {
+		t.Helper()
+		if code, body := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 60, "allow_unlock": true}`); code != 200 {
+			t.Fatalf("%d %v", code, body)
+		}
+	}
+	check := func(what string, want bool) {
+		t.Helper()
+		saved, err := loadConfig(f.configPath)
+		_, body := f.local("GET", "/v1/settings", "")
+		if err != nil || saved.settings != (settings{60, unlockSettings{want}}) || body["allow_unlock"] != want || len(f.choices) != 1 {
+			t.Errorf("%s: saved %+v (%v), shown %v, choices %v, want %t", what, saved.settings, err, body["allow_unlock"], f.choices, want)
+		}
+	}
+	pairWith := func(address string) {
+		t.Helper()
+		if status, code := f.pair(address, testCode); status != 204 {
+			t.Fatalf("%d %v", status, code)
+		}
+	}
+
+	allow() // while not paired
+	pairWith(first.address())
+	check("first pairing", false)
+	allow()
+	if status, _ := f.pair(second.address(), "87654321"); status != 422 {
+		t.Errorf("wrong code: %d", status)
+	}
+	check("failed pairing", true)
+	pairWith(first.address() + "/")
+	check("same address", true)
+	pairWith(second.address())
+	check("another address", false)
+	allow()
+	f.local("DELETE", "/v1/pairing", "")
+	check("disconnected", false)
+
+	allow()
+	pairWith(second.address())
+	allow()
+	f.config.HomeAssistant.AgentID = "another"
+	f.config.save(f.configPath)
+	d, err := newDaemon(Options{StateDir: filepath.Dir(f.configPath)}, &fakeSystem{})
+	if err != nil || d.config.AllowUnlock || d.config.HomeAssistant != nil {
+		t.Errorf("configuration of another computer: %+v, %v", d.config, err)
 	}
 }
 

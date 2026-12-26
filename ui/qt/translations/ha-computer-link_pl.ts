@@ -459,8 +459,8 @@
         <translation>Ostrzeżenie: połączenie z adresem http:// nie jest szyfrowane. Inni w sieci mogliby je przejąć i wyłączyć lub uruchomić ponownie ten komputer. Jeśli możesz, użyj https://.</translation>
     </message>
     <message>
-        <source>Warning: anyone who controls Home Assistant can then get into your session without the password.</source>
-        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistant, będzie mógł wtedy dostać się do Twojej sesji bez hasła.</translation>
+        <source>Warning: anyone who controls Home Assistant can then get into your session without the password. Pairing with another address or disconnecting turns this off.</source>
+        <translation>Ostrzeżenie: każdy, kto ma kontrolę nad Home Assistant, będzie mógł wtedy dostać się do Twojej sesji bez hasła. Sparowanie z innym adresem lub rozłączenie wyłącza tę opcję.</translation>
     </message>
     <message>
         <source>This doesn&apos;t work with an http:// address, because others on the network could use it too. To turn it on, pair this computer with an https:// address.</source>

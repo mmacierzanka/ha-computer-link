@@ -117,7 +117,7 @@ func newDaemon(opts Options, sys system) (*daemon, error) {
 	}
 	if ha := d.config.HomeAssistant; ha != nil && ha.AgentID != d.agentID {
 		log.Print("the configuration comes from another computer, forgetting its pairing")
-		d.config.HomeAssistant = nil
+		d.config = d.config.withPairing(nil)
 		if err := d.config.save(d.configPath); err != nil {
 			return nil, err
 		}
@@ -357,8 +357,7 @@ func (d *daemon) unpair(ctx context.Context) error {
 
 func (d *daemon) setPairing(ha *pairing) error {
 	return d.relink(byeUnpaired, websocket.StatusNormalClosure, func() error {
-		next := d.config
-		next.HomeAssistant = ha
+		next := d.config.withPairing(ha)
 		if err := next.save(d.configPath); err != nil {
 			return err
 		}

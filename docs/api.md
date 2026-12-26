@@ -335,7 +335,7 @@ Takes any subset of the fields above and returns `200` with the complete setting
 - `restart_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart`. Applies to the next restart, not to a pending one.
 - `restart_into_delay_seconds`: integer, 5–600, `15` by default (inherits `shutdown_delay_seconds` on upgrade from 0.6.0), otherwise `422 invalid_delay`. Countdown for `restart_into`. Applies to the next restart into another system, not to a pending one.
 - `allow_notifications`: boolean, `true` by default. Whether `notify` commands from Home Assistant are shown on this computer. When `false`, `notify` isn't sent to `/v1/notifications` streams and returns `notifications_disabled` to Home Assistant; `clear_notification`, `unlocked` and countdown warnings still work. Already-shown notifications stay until closed, answered or cleared.
-- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays when the computer is paired again. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
+- `allow_unlock`: boolean, `false` by default. Whether Home Assistant may unlock the screen, which lets whoever controls it into the session [without the password](protocol.md#security). While the computer is paired over `http://` it can be changed, but has no effect. It stays only when the computer is paired again with the same `url`. [Pairing](#post-v1pairing) with any other address, or after a time without a pairing, and [disconnecting](#delete-v1pairing) turn it off, because the administrator has allowed it for the previous Home Assistant. A GUI reads the settings again then. A service that doesn't return this field in `GET` treats it like any unknown field: `400 invalid_request`, and nothing is changed.
 - `boot_entries`: object, `{}` by default. Which boot entry a restart from Home Assistant into another system [uses](protocol.md#boot-entries). It replaces the whole object, so a system that is left out loses its choice. A choice that is already stored is accepted as it is. A new one must have an `agent_id` and an `id` that `GET /v1/systems` returns now, otherwise `422 invalid_boot_entry`, and nothing is changed. For a restart that is already pending the new choice counts.
 
 ### `POST /v1/pairing`
@@ -349,7 +349,7 @@ Pairs the computer with Home Assistant, or pairs it again. The code comes from H
 - `url`: `http://` or `https://`, a host, optionally a port and a path. No user name, query or fragment. White space around it and trailing slashes are removed.
 - `code`: 8 digits, with spaces and hyphens anywhere.
 
-`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
+`204` when Home Assistant has issued a key and it is saved. The connection opens right after that, and its result appears in `home_assistant`. Unless the computer was already paired with the same address, this also turns off `allow_unlock` in the [settings](#patch-v1settings). `boot_entries` stay. When the request fails, an existing pairing usually stays as it was. Only when the answer of Home Assistant got lost, the old key may already be invalid, and `home_assistant` then shows `invalid_key`.
 
 A rejected value returns `422` with `invalid_url` or `invalid_code`, no matter who rejected it. Any other failure to pair returns `502` with its code of [pairing and connection](protocol.md#pairing-and-connection). After the authorization the answer comes within 15 seconds. Simultaneous requests are handled one after another, and the 15 seconds of each start with its turn. A request whose client disconnects before its turn is dropped.
 
@@ -376,4 +376,4 @@ $pipe.Write($request, 0, $request.Length)
 
 ### `DELETE /v1/pairing`
 
-Deletes the address and the key, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown or restart stays.
+Deletes the address and the key and turns off `allow_unlock`, then tells Home Assistant if it is connected. `204`, also when the computer wasn't paired. A pending shutdown or restart stays.

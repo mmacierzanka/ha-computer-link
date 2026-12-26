@@ -563,6 +563,8 @@ void SettingsWindow::updateState()
     if (url != m_address->text()) {
         m_address->setText(url);
         m_address->setCursorPosition(0);
+        if (wasConnected && connected) // another pairing turns off allow_unlock
+            loadSettings();
     }
     m_homeAssistantForm->setRowVisible(m_address, !url.isEmpty());
     if (!url.isEmpty() && m_message->text() == Texts::pairingNeeded())

@@ -1839,11 +1839,14 @@ private Q_SLOTS:
         QVERIFY(allow->isChecked());
 
         // Over http:// it can still be turned off, but not on again.
+        m_daemon->responses[u"GET /v1/settings"_s] = {200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
         m_daemon->setStatus(homeAssistant(u"connected"_s, u"http://homeassistant.local:8123"_s));
         QTRY_VERIFY(shows(&app.window, u"doesn't work with an http://"_s));
-        QVERIFY(allow->isEnabled());
+        QTRY_VERIFY(journal.contains(u"GET /v1/settings"));
+        QTRY_VERIFY(allow->isEnabled());
         QVERIFY(allow->isChecked());
         journal.clear();
+        m_daemon->responses[u"GET /v1/settings"_s] = {200, Settings};
         m_daemon->responses[u"PATCH /v1/settings"_s] = {200, Settings};
         allow->click();
         button(&app.window, u"Save"_s)->click();
@@ -1859,6 +1862,28 @@ private Q_SLOTS:
         QTRY_VERIFY(!allow->isEnabled());
         QVERIFY(!allow->isChecked());
         QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
+    }
+
+    // The service turns it off, whoever has paired or disconnected the computer.
+    void anotherPairingTurnsUnlockingOff()
+    {
+        const FakeDaemon::Response allowed{200, R"({"shutdown_delay_seconds":15,"allow_unlock":true})"};
+        const FakeDaemon::Response off{200, Settings};
+        m_daemon->responses[u"GET /v1/settings"_s] = allowed;
+        Fixture app;
+        app.window.present();
+        const auto *allow = checkBox(&app.window, u"unlock"_s);
+        QTRY_VERIFY(allow->isChecked());
+        for (const QJsonObject &status : {homeAssistant(u"connecting"_s, u"https://other.example.com"_s), NotPaired}) {
+            m_daemon->responses[u"GET /v1/settings"_s] = off;
+            m_daemon->setStatus(status);
+            QTRY_VERIFY(!allow->isChecked());
+            QVERIFY(!button(&app.window, u"Save"_s)->isEnabled());
+
+            m_daemon->responses[u"GET /v1/settings"_s] = allowed;
+            m_daemon->setStatus(homeAssistant(u"connected"_s));
+            QTRY_VERIFY(allow->isChecked());
+        }
     }
 
     void pairs()

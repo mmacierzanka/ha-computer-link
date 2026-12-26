@@ -77,6 +77,16 @@ func loadConfig(path string) (config, error) {
 	return cfg, nil
 }
 
+// withPairing returns c paired with ha, or not paired for nil. Unlocking stays allowed only for the
+// address that the administrator has allowed it for.
+func (c config) withPairing(ha *pairing) config {
+	if ha == nil || c.HomeAssistant == nil || ha.URL != c.HomeAssistant.URL {
+		c.unlockSettings = unlockSettings{}
+	}
+	c.HomeAssistant = ha
+	return c
+}
+
 func (c config) save(path string) error { return saveFile(path, c) }
 
 // loadExtraSettings returns defaults when settings.json is missing or can't be trusted.
