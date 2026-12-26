@@ -22,10 +22,13 @@ func TestPendingShutdown(t *testing.T) {
 			t.Errorf("%q: %+v", kind, got)
 		}
 	}
-	for _, usec := range []uint64{5_000_000, math.MaxUint64} {
-		if got := pendingShutdown("poweroff", usec); time.Since(got.At).Abs() > time.Minute {
-			t.Errorf("powering off with time %d: %s", usec, got.At)
+	for _, usec := range []uint64{0, 5_000_000, math.MaxUint64} {
+		if got := pendingShutdown("reboot", usec); time.Since(got.At).Abs() > time.Minute || got.orphan {
+			t.Errorf("restarting with time %d: %+v", usec, got)
 		}
+	}
+	if !pendingShutdown("reboot", uint64(at.UnixMicro())).orphan || pendingShutdown("poweroff", uint64(at.UnixMicro())).orphan {
+		t.Error("only a restart may be left by a crash")
 	}
 }
 
@@ -79,12 +82,12 @@ func TestRestartIntoKeepsItsSystem(t *testing.T) {
 		"another type": {&shutdownStatus{At: at, Type: typePowerOff}, false},
 		"cancelled":    {nil, false},
 	} {
-		b := &systemBus{restart: next}
-		if got := b.withSystem(tc.pending); tc.same && (got == nil || *got != next) || !tc.same && got != tc.pending {
+		b := &systemBus{own: next}
+		if got := b.withOwn(tc.pending); tc.same && (got == nil || *got != next) || !tc.same && got != tc.pending {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if forgotten := b.restart == (shutdownStatus{}); forgotten == tc.same {
-			t.Errorf("%s: still known %+v", name, b.restart)
+		if forgotten := b.own == (shutdownStatus{}); forgotten == tc.same {
+			t.Errorf("%s: still known %+v", name, b.own)
 		}
 	}
 }

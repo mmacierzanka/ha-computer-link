@@ -404,22 +404,3 @@ func (w *windowsSystem) preparing(context.Context) (sleep bool, shutdown string,
 
 // delaySleep returns nil, because Windows waits for the answer to its signal instead.
 func (w *windowsSystem) delaySleep(context.Context) (io.Closer, error) { return nil, nil }
-
-// reportStatus gives Home Assistant a second to get the present status.
-func (d *daemon) reportStatus() {
-	d.mu.Lock()
-	var s *session
-	if d.run != nil {
-		s = d.run.session
-	}
-	d.mu.Unlock()
-	if s == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, time.Second)
-	go func() {
-		defer cancel()
-		s.sendStatus(ctx)
-	}()
-	<-ctx.Done()
-}

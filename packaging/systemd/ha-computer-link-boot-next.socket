@@ -1,0 +1,12 @@
+[Unit]
+Description=HA Computer Link: helper for restarting into another system
+Documentation=https://github.com/mmacierzanka/ha-computer-link
+PartOf=ha-computer-linkd.service
+
+[Socket]
+ListenStream=/run/ha-computer-link-boot-next.sock
+SocketUser=ha-computer-link
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes

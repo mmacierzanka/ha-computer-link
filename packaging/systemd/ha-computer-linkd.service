@@ -2,7 +2,8 @@
 Description=HA Computer Link
 Documentation=https://github.com/mmacierzanka/ha-computer-link
 # Stopping goes the other way round: the network is still up to tell Home Assistant about the shutdown.
-After=dbus.service systemd-logind.service network.target
+After=dbus.service systemd-logind.service network.target ha-computer-link-boot-next.socket
+Wants=ha-computer-link-boot-next.socket
 
 [Service]
 ExecStart=/usr/bin/ha-computer-linkd

@@ -149,6 +149,8 @@ On a computer with several operating systems, Home Assistant can restart it from
 
 The choice stays on this computer: Home Assistant can only start a system for which you have chosen an entry. If an entry is changed or replaced, e.g. by a new installation, choose it again. Without the GUI use [`GET /v1/systems`](api.md#get-v1systems) and `boot_entries` in the [settings](api.md#patch-v1settings).
 
+The usual order of the systems doesn't change, only the next start does. If the restart fails, the computer stays on, and `journalctl -u ha-computer-linkd -u 'ha-computer-link-boot-next@*'` shows why. The second unit is the helper of the service that writes to the firmware.
+
 ## Own certificate authority
 
 If the certificate of Home Assistant comes from your own CA, add the certificate of that CA to the system. The service has no option to skip the check.
@@ -290,7 +292,7 @@ sudo systemctl daemon-reload
 
 For the service alone use `sudo make uninstall-daemon`.
 
-This leaves the settings and the key for Home Assistant in `/var/lib/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
+Disabling the service also stops the socket of its helper `ha-computer-link-boot-next`. This leaves the settings and the key for Home Assistant in `/var/lib/ha-computer-link` and the `ha-computer-link` account, so a later installation continues where you left off. To remove them too:
 
 ```sh
 sudo rm -r /var/lib/ha-computer-link

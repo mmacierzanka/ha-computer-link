@@ -40,24 +40,39 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("system bus: %w", err)
 	}
 	defer conn.Close()
-	bus := &systemBus{conn: conn, dryRun: opts.DryRun, countdown: newLock()}
-	return serve(ctx, opts, bus, bus.watch, func(*daemon) {})
+	bus := newSystemBus(conn.Object(logindName, logindPath).CallWithContext, opts.DryRun)
+	bus.conn = conn
+	return serve(ctx, opts, bus, bus.watch, bus.finish)
 }
 
 type systemBus struct {
 	conn        *dbus.Conn
+	call        func(ctx context.Context, method string, flags dbus.Flags, args ...any) *dbus.Call // of the manager in logind
+	bootNext    func(id string) (undo func(), err error)                                           // never called in a dry run
 	dryRun      bool
 	polkitCalls atomic.Uint64
 
+	ending  context.Context // done when the service is stopping
+	end     context.CancelFunc
+	endings lock // held by restartAtEnd while it runs
+
 	countdown lock           // held while asking logind about it
-	restart   shutdownStatus // into another system, as last scheduled, empty when there is none
+	own       shutdownStatus // as this process has last scheduled it, empty once it is gone
+	begun     bool           // Reboot of logind has been called for own
 }
 
-// bootVariables returns nil, because nothing here can restart into another system yet.
-func (b *systemBus) bootVariables() bootVariables { return nil }
+func newSystemBus(call func(context.Context, string, dbus.Flags, ...any) *dbus.Call, dryRun bool) *systemBus {
+	b := &systemBus{call: call, dryRun: dryRun, endings: newLock(), countdown: newLock()}
+	b.bootNext = func(id string) (func(), error) { return askHelper(bootNextSocket, id) }
+	b.ending, b.end = context.WithCancel(context.Background())
+	return b
+}
+
+func (b *systemBus) bootVariables() bootVariables { return efivarsDir }
 
 // watch tells the daemon what happens in logind, and returns when the bus connection is lost.
 func (b *systemBus) watch(d *daemon) error {
+	go b.restartAtEnd(d)
 	signals := make(chan *dbus.Signal, 64)
 	b.conn.Signal(signals)
 	manager := []dbus.MatchOption{dbus.WithMatchSender(logindName), dbus.WithMatchObjectPath(logindPath)}
@@ -88,12 +103,25 @@ func (b *systemBus) watch(d *daemon) error {
 		log.Printf("logind isn't running: %v", err)
 	}
 	d.syncSystem()
+	b.follow(d, logind, signals)
+	return errors.New("lost the connection to the system bus")
+}
+
+// follow handles the signals of the system bus. logind is its unique name there.
+func (b *systemBus) follow(d *daemon, logind string, signals <-chan *dbus.Signal) {
 	for signal := range signals {
 		// Any local user can send this service a signal with any name, but not with any sender.
 		if signal.Name == "org.freedesktop.DBus.NameOwnerChanged" && signal.Sender == "org.freedesktop.DBus" &&
 			len(signal.Body) == 3 && signal.Body[0] == logindName {
 			if logind, _ = signal.Body[2].(string); logind != "" {
+				b.scheduleAgain(d)
 				d.syncSystem()
+			}
+		}
+		if signal.Sender == logind && signal.Path == logindPath && signal.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" {
+			// When a shutdown is cancelled in its last seconds, logind announces only that ScheduledShutdown has changed.
+			if _, reason, err := b.preparing(context.Background()); err == nil {
+				d.prepareForShutdown(reason)
 			}
 		}
 		if signal.Sender == logind && len(signal.Body) == 1 {
@@ -111,16 +139,21 @@ func (b *systemBus) watch(d *daemon) error {
 		}
 		d.notify()
 	}
-	return errors.New("lost the connection to the system bus")
 }
 
 func (b *systemBus) preparing(ctx context.Context) (sleep bool, shutdown string, err error) {
-	var metadata map[string]dbus.Variant
-	err = errors.Join(b.property(ctx, "PreparingForSleep", &sleep), b.property(ctx, "PreparingForShutdownWithMetadata", &metadata))
-	if metadata["preparing"].Value() == true {
-		shutdown = byeReason(metadata["type"].Value())
+	active, kind, err := b.shutdownInProgress(ctx)
+	if active {
+		shutdown = byeReason(kind)
 	}
-	return sleep, shutdown, err
+	return sleep, shutdown, errors.Join(b.property(ctx, "PreparingForSleep", &sleep), err)
+}
+
+// shutdownInProgress returns the type that logind has begun, e.g. "reboot".
+func (b *systemBus) shutdownInProgress(ctx context.Context) (active bool, kind any, err error) {
+	var metadata map[string]dbus.Variant
+	err = b.property(ctx, "PreparingForShutdownWithMetadata", &metadata)
+	return metadata["preparing"].Value() == true, metadata["type"].Value(), err
 }
 
 // shutdownReason is for the moment when logind has just announced a shutdown.
@@ -155,7 +188,7 @@ func (b *systemBus) delaySleep(ctx context.Context) (io.Closer, error) {
 func (b *systemBus) logind(ctx context.Context, method string, args ...any) *dbus.Call {
 	ctx, cancel := context.WithTimeout(ctx, logindTimeout)
 	defer cancel()
-	return b.conn.Object(logindName, logindPath).CallWithContext(ctx, method, 0, args...)
+	return b.call(ctx, method, 0, args...)
 }
 
 func (b *systemBus) property(ctx context.Context, name string, value any) error {
@@ -178,23 +211,44 @@ func (b *systemBus) scheduled(ctx context.Context) (*shutdownStatus, error) {
 	if err := b.property(ctx, "ScheduledShutdown", &shutdown); err != nil {
 		return nil, err
 	}
-	return b.withSystem(pendingShutdown(shutdown.Type, shutdown.Usec)), nil
+	switch shutdown.Type {
+	case "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate", "sleep":
+		// While the computer is going to sleep, logind shows that instead of the countdown. A program that
+		// asks for sleep drops the countdown, and logind then shows the sleep for good. After others,
+		// e.g. a closed lid, the countdown is there again.
+		var sleep bool
+		if err := b.property(ctx, "PreparingForSleep", &sleep); err != nil {
+			return nil, err
+		}
+		if own := b.own; sleep && own.agentID != "" {
+			return &own, nil
+		}
+		if sleep {
+			return nil, nil
+		}
+		// It may have woken up between the two reads.
+		if err := b.property(ctx, "ScheduledShutdown", &shutdown); err != nil {
+			return nil, err
+		}
+	}
+	return b.withOwn(pendingShutdown(shutdown.Type, shutdown.Usec)), nil
 }
 
-// withSystem adds the system that the pending restart goes into, which logind doesn't know. b.countdown must be held.
-func (b *systemBus) withSystem(pending *shutdownStatus) *shutdownStatus {
-	if b.restart.agentID == "" {
-		return pending
+// withOwn returns the countdown of this process as it was scheduled, because logind doesn't know
+// the system that a restart goes into. b.countdown must be held.
+func (b *systemBus) withOwn(pending *shutdownStatus) *shutdownStatus {
+	own := b.own
+	if pending != nil && pending.Type == own.Type && pending.At.Equal(own.At) {
+		return &own
 	}
-	if pending != nil && pending.Type == typeReboot && pending.At.Equal(b.restart.At) {
-		restart := b.restart
-		return &restart
+	if b.begun && pending != nil && pending.Type == typeReboot {
+		return &own // logind has another time after Reboot, also when that has failed
+	}
+	if own.agentID != "" && pending == nil && !time.Now().Before(own.At) {
+		return &own // until restartAtEnd has finished with it, so that its end isn't seen without the reason
 	}
 	// It has ended, or someone has cancelled or replaced it.
-	if b.dryRun && !time.Now().Before(b.restart.At) {
-		log.Printf("dry run: %s would begin now", b.restart.describe())
-	}
-	b.restart = shutdownStatus{}
+	b.own, b.begun = shutdownStatus{}, false
 	return pending
 }
 
@@ -211,9 +265,9 @@ func pendingShutdown(kind string, usec uint64) *shutdownStatus {
 	at := time.UnixMicro(int64(usec))
 	if at.Year() < 2000 {
 		// Already shutting down: logind then reports a monotonic or infinite time.
-		at = time.Now()
+		return &shutdownStatus{At: time.Now(), Type: kind}
 	}
-	return &shutdownStatus{At: at, Type: kind}
+	return &shutdownStatus{At: at, Type: kind, orphan: kind == typeReboot}
 }
 
 func (b *systemBus) schedule(ctx context.Context, next shutdownStatus) error {
@@ -221,19 +275,31 @@ func (b *systemBus) schedule(ctx context.Context, next shutdownStatus) error {
 		return err
 	}
 	defer b.countdown.release()
+	if next.agentID != "" && b.ending.Err() != nil {
+		return errStopping
+	}
+	if err := b.ask(ctx, next); err != nil {
+		return err
+	}
+	b.own, b.begun = next, false
+	return nil
+}
+
+// ask gives a countdown to logind. b.countdown must be held.
+func (b *systemBus) ask(ctx context.Context, next shutdownStatus) error {
 	kind := next.Type
 	if b.dryRun || next.agentID != "" { // logind would restart into the default system
 		kind = "dry-" + kind
 	}
-	err := b.logind(ctx, logindManager+".ScheduleShutdown", kind, uint64(next.At.UnixMicro())).Err
-	if err == nil {
-		b.restart = shutdownStatus{}
-		if next.agentID != "" {
-			b.restart = next
-		}
-		return nil
+	if err := b.logind(ctx, logindManager+".ScheduleShutdown", kind, uint64(next.At.UnixMicro())).Err; err != nil {
+		return b.refusal(ctx, err)
 	}
-	// logind answers with the same error for an inhibitor and for a missing polkit rule.
+	return nil
+}
+
+// refusal finds out why logind hasn't carried out a shutdown or a restart. It answers with the same
+// error for an inhibitor and for a missing polkit rule.
+func (b *systemBus) refusal(ctx context.Context, err error) error {
 	for _, name := range []string{"BlockInhibited", "BlockWeakInhibited"} {
 		var what string
 		if b.property(ctx, name, &what) == nil && strings.Contains(":"+what+":", ":shutdown:") {
@@ -251,7 +317,7 @@ func (b *systemBus) cancel(ctx context.Context) error {
 	if err := b.logind(ctx, logindManager+".CancelScheduledShutdown").Err; err != nil {
 		return fmt.Errorf("logind: %w", err)
 	}
-	b.restart = shutdownStatus{}
+	b.own, b.begun = shutdownStatus{}, false
 	return nil
 }
 
