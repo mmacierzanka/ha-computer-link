@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
@@ -138,6 +139,19 @@ private:
         setIcon(QIcon(isLight ? u":/icons/GitHub_Invertocat_White.svg"_s : u":/icons/GitHub_Invertocat_Black.svg"_s));
     }
 };
+
+// The style of Windows 10 moves the labels of the other tabs down by this much, but adds no height for it, so it cuts
+// off the bottom of the letters.
+class UnshiftedTabStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        return metric == PM_TabBarTabShiftVertical ? 0 : QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
 }
 
 SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWidget *parent)
@@ -150,9 +164,10 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     m_restartError = new MessageArea;
     m_message = new MessageArea;
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close);
-    m_apply = buttons->button(QDialogButtonBox::Apply);
-    connect(m_apply, &QPushButton::clicked, this, &SettingsWindow::applyChanges);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Close);
+    m_save = buttons->button(QDialogButtonBox::Save);
+    m_save->setText(tr("Sa&ve")); // in Plasma the standard text has the same mnemonic as the service button
+    connect(m_save, &QPushButton::clicked, this, &SettingsWindow::applyChanges);
     m_close = buttons->button(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -160,6 +175,11 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     connect(m_systems, &SystemsTab::edited, this, &SettingsWindow::updateButtons);
 
     m_tabs = new QTabWidget;
+    if (const QString name = style()->name(); name == u"windowsvista") {
+        auto *tabStyle = new UnshiftedTabStyle(name);
+        tabStyle->setParent(m_tabs);
+        m_tabs->tabBar()->setStyle(tabStyle);
+    }
     m_scrolls = {createTab({createServiceSection(), createHomeAssistantSection()}),
                  createTab({createShutdownSection(), createScreenSection(), createWakeOnLanSection()}),
                  createTab({m_systems}), createTab({createAboutSection()})};
@@ -191,7 +211,7 @@ SettingsWindow::SettingsWindow(AgentClient *client, ServiceControl *service, QWi
     layout->addWidget(m_restartError);
     layout->addWidget(m_message);
     layout->addWidget(buttons);
-    m_apply->setDefault(true); // works only once the button is in the window
+    m_save->setDefault(true); // works only once the button is in the window
 
     m_clock.setInterval(250ms); // once a second would skip some seconds
     connect(&m_clock, &QTimer::timeout, this, &SettingsWindow::updateTimes);
@@ -237,7 +257,7 @@ QWidget *SettingsWindow::createServiceSection()
     m_serviceButton = new QPushButton;
     connect(m_serviceButton, &QPushButton::clicked, this, &SettingsWindow::changeService);
     auto *note = createValueLabel();
-    note->setText(tr("Once enabled, the service starts with the computer and the tray icon appears after you log in."));
+    note->setText(tr("The service starts with the computer and the tray icon appears after you log in."));
     auto *form = createForm(section);
     addRow(form, tr("State:"), m_serviceState, m_serviceButton);
     form->addRow(note);
@@ -482,7 +502,7 @@ void SettingsWindow::updateState()
     m_action = service.action;
     m_serviceState->setText(service.text);
     if (m_action == ServiceAction::Enable)
-        m_serviceButton->setText(tr("Enable &service"));
+        m_serviceButton->setText(service.untilRestart ? tr("&Enable permanently") : tr("Enable &service"));
     else if (m_action == ServiceAction::Disable)
         m_serviceButton->setText(tr("Disable &service"));
     else
@@ -603,7 +623,7 @@ void SettingsWindow::updateButtons()
     if (!canAllow)
         m_allowUnlock->setChecked(false);
     m_allowUnlock->setEnabled(editable && canAllow);
-    m_apply->setEnabled(editable && !changes().isEmpty());
+    m_save->setEnabled(editable && !changes().isEmpty());
 }
 
 void SettingsWindow::focusNextStep()

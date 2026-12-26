@@ -150,7 +150,7 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X DELETE http://localh
 
 From version 0.5.0 Home Assistant can also unlock the screen, but only after you have allowed it on the computer. **Anyone who controls Home Assistant can then get into your session without the password**, so it is off by default.
 
-To turn it on, select **Allow Home Assistant to unlock the screen** on the **Power & Lock** tab of the window of the GUI and apply it with the password of an administrator, or use a terminal:
+To turn it on, select **Allow Home Assistant to unlock the screen** on the **Power & Lock** tab of the window of the GUI and save it with the password of an administrator, or use a terminal:
 
 ```sh
 sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localhost/v1/settings \
@@ -169,7 +169,7 @@ sudo curl --unix-socket /run/ha-computer-link/agent.sock -X PATCH http://localho
 On a computer with several operating systems, Home Assistant can restart it from one into another. It needs version 0.6.0 of the program and of the integration, a computer that starts with UEFI, and both systems paired as [one device](https://github.com/mmacierzanka/ha-computer-link-integration#dual-boot).
 
 1. Open the **Other systems** tab of the window of the GUI. For each other system choose the boot entry that starts it directly, as in the boot menu of the mainboard. One may be marked as suggested, but nothing is chosen until you do it.
-2. Apply it with the password of an administrator. The button **Restart into …** of the system then works in Home Assistant.
+2. Save it with the password of an administrator. The button **Restart into …** of the system then works in Home Assistant.
 3. To get back the same way, do this in the other system too.
 
 The choice stays on this computer: Home Assistant can only start a system for which you have chosen an entry. If an entry is changed or replaced, e.g. by a new installation, choose it again. Without the GUI use [`GET /v1/systems`](api.md#get-v1systems) and `boot_entries` in the [settings](api.md#patch-v1settings).

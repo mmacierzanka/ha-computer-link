@@ -83,5 +83,6 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
   - GUI: `ui/qt/translations/ha-computer-link_pl.ts`. `cmake --build build/gui --target update_translations` adds the new texts from the sources of both systems and marks them as `unfinished`. Fill them in and remove the mark.
   - Not covered by the test: `[pl]` in `ui/qt/data`, `xml:lang="pl"` in `packaging/polkit` and `pl.` in the installer script.
   - Use the terms of `translations/pl.json` in the integration, and the labels of Home Assistant itself where a text names them.
+  - “Home Assistant” is never inflected in Polish, e.g. “Połączony z Home Assistant”.
 - Prefer the standard library. A new dependency needs a reason in the PR description, and a Go module also its license in `packaging/debian/copyright`.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
