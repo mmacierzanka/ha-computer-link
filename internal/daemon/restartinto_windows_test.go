@@ -104,6 +104,22 @@ func TestRestartIntoAnotherSystem(t *testing.T) {
 	}
 }
 
+func TestSlowFirmwareDoesNotShortenTheTwoMinutes(t *testing.T) {
+	c, p := newDualBoot(t)
+	c.startInto(0)
+	p.firmware.onRead = func(name string) error {
+		if name == "BootOrder" {
+			c.pass(5 * time.Second)
+		}
+		return nil
+	}
+	c.advance()
+	c.pass(2*time.Minute - time.Millisecond)
+	c.advance()
+	c.expectInto("almost 2 minutes later")
+	p.expectBootNext(t, "almost 2 minutes later", []byte{1, 0})
+}
+
 func TestBootNextStaysWhenTheServiceIsStopped(t *testing.T) {
 	c, p := newDualBoot(t)
 	c.startInto(0)

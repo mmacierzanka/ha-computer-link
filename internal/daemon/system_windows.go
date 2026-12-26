@@ -35,7 +35,7 @@ var (
 	errSuspending = errors.New("the computer is going to sleep")
 	errGoingDown  = errors.New("the computer is already shutting down or restarting")
 	errSlept      = errors.New("the computer was asleep")
-	errStillOn    = errors.New("Windows has begun it, but the computer is still on")
+	errStillOn    = errors.New("it began 2 minutes ago, but the computer is still on")
 )
 
 func osName() string { return "Windows" }
@@ -182,6 +182,7 @@ func (w *windowsSystem) advance() time.Duration {
 	} else {
 		p.undo, err = w.daemon.restartInto(context.Background(), p.agentID,
 			func(id string) (func(), error) { return setBootNext(w.calls, id) }, begin)
+		boot, _ = w.clocks() // the firmware may be slow
 	}
 	switch {
 	case err == nil:
