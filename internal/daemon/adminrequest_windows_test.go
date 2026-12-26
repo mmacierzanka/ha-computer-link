@@ -87,7 +87,7 @@ func TestAdminRequest(t *testing.T) {
 	defer server.Close()
 
 	for _, tc := range []struct{ request, answer string }{
-		{`{"method":"PATCH","path":"/v1/settings","body":{"shutdown_delay_seconds":60}}`, `{"status":200,"body":{"shutdown_delay_seconds":60,"boot_entries":{}}}` + "\n"},
+		{`{"method":"PATCH","path":"/v1/settings","body":{"shutdown_delay_seconds":60}}`, `{"status":200,"body":{"shutdown_delay_seconds":60,"restart_delay_seconds":15,"restart_into_delay_seconds":15,"allow_notifications":true,"boot_entries":{}}}` + "\n"},
 		{`{"method":"PATCH","path":"/v1/settings","body":{"shutdown_delay_seconds":1}}`, `{"status":422,"body":{"error":{"code":"invalid_delay","message":"shutdown_delay_seconds must be between 5 and 600"}}}` + "\n"},
 		{`{"method":"DELETE","path":"/v1/pairing","body":null}`, `{"status":204,"body":null}` + "\n"},
 		{`{"method":"DELETE","path":"/v1/shutdown","body":null}`, ""},

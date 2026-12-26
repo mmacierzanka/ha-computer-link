@@ -316,19 +316,27 @@ func TestCancelShutdown(t *testing.T) {
 func TestSettings(t *testing.T) {
 	f := newFixture(t)
 	for body, want := range map[string]string{
-		`{"shutdown_delay_seconds": 4}`:     "invalid_delay",
-		`{"shutdown_delay_seconds": 601}`:   "invalid_delay",
-		`{"shutdown_delay_seconds": "60"}`:  "invalid_request",
-		`{"shutdown_delay_seconds": 6.5}`:   "invalid_request",
-		`{"shutdown_delay_seconds": null}`:  "invalid_request",
-		`{"delay": 60}`:                     "invalid_request",
-		`{"port": 80}`:                      "invalid_request",
-		`{"shutdown_delay_seconds": 60} {}`: "invalid_request",
-		`{"shutdown_delay_seconds": 60`:     "invalid_request",
-		``:                                  "invalid_request",
-		`{"home_assistant": {}}`:            "invalid_request",
-		`{"allow_unlock": 1}`:               "invalid_request",
-		`{"allow_unlock": null}`:            "invalid_request",
+		`{"shutdown_delay_seconds": 4}`:       "invalid_delay",
+		`{"shutdown_delay_seconds": 601}`:     "invalid_delay",
+		`{"restart_delay_seconds": 4}`:        "invalid_delay",
+		`{"restart_delay_seconds": 601}`:      "invalid_delay",
+		`{"restart_into_delay_seconds": 4}`:   "invalid_delay",
+		`{"restart_into_delay_seconds": 601}`: "invalid_delay",
+		`{"shutdown_delay_seconds": "60"}`:    "invalid_request",
+		`{"shutdown_delay_seconds": 6.5}`:     "invalid_request",
+		`{"shutdown_delay_seconds": null}`:    "invalid_request",
+		`{"restart_delay_seconds": null}`:     "invalid_request",
+		`{"restart_into_delay_seconds": "6"}`: "invalid_request",
+		`{"allow_notifications": 1}`:          "invalid_request",
+		`{"allow_notifications": null}`:       "invalid_request",
+		`{"delay": 60}`:                       "invalid_request",
+		`{"port": 80}`:                        "invalid_request",
+		`{"shutdown_delay_seconds": 60} {}`:   "invalid_request",
+		`{"shutdown_delay_seconds": 60`:       "invalid_request",
+		``:                                    "invalid_request",
+		`{"home_assistant": {}}`:              "invalid_request",
+		`{"allow_unlock": 1}`:                 "invalid_request",
+		`{"allow_unlock": null}`:              "invalid_request",
 	} {
 		code, result := f.local("PATCH", "/v1/settings", body)
 		if errorCode(result) != want || (code != 400 && code != 422) || (code == 400) != (want == "invalid_request") {
@@ -338,11 +346,19 @@ func TestSettings(t *testing.T) {
 	if _, err := os.Stat(f.configPath); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a rejected change was saved: %v", err)
 	}
+	if _, err := os.Stat(f.settingsPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a rejected change created settings.json: %v", err)
+	}
 
 	for _, delay := range []string{"5", "600"} {
 		if code, _ := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": `+delay+`}`); code != 200 {
 			t.Errorf("delay %s: %d", delay, code)
 		}
+	}
+	if code, body := f.local("PATCH", "/v1/settings", `{"restart_delay_seconds": 45, "restart_into_delay_seconds": 90, "allow_notifications": false}`); code != 200 ||
+		body["shutdown_delay_seconds"] != 600.0 || body["restart_delay_seconds"] != 45.0 ||
+		body["restart_into_delay_seconds"] != 90.0 || body["allow_notifications"] != false {
+		t.Errorf("patch extra settings: %d %v", code, body)
 	}
 	want := settings{ShutdownDelaySeconds: 600}
 	saved, err := loadConfig(f.configPath)
@@ -350,11 +366,104 @@ func TestSettings(t *testing.T) {
 		t.Errorf("saved %+v (%v), in memory %+v, want %+v", saved, err, f.config, want)
 	}
 	checkPrivate(t, f.configPath)
+	checkPrivate(t, f.settingsPath)
+	wantExtra := extraSettings{RestartDelaySeconds: 45, RestartIntoDelaySeconds: 90, AllowNotifications: false}
+	if savedExtra, exists, err := readExtraSettings(f.settingsPath, 600); err != nil || !exists || savedExtra != wantExtra || f.extra != wantExtra {
+		t.Errorf("saved extra %+v (exists=%t, %v), in memory %+v, want %+v", savedExtra, exists, err, f.extra, wantExtra)
+	}
 
 	os.RemoveAll(filepath.Dir(f.configPath))
 	if code, _ := f.local("PATCH", "/v1/settings", `{"shutdown_delay_seconds": 40}`); code != 500 || f.config.ShutdownDelaySeconds != 600 {
 		t.Errorf("failed save: %d, delay %d", code, f.config.ShutdownDelaySeconds)
 	}
+	if code, _ := f.local("PATCH", "/v1/settings", `{"allow_notifications": true}`); code != 500 || f.extra.AllowNotifications != false {
+		t.Errorf("failed extra save: %d, allow_notifications %t", code, f.extra.AllowNotifications)
+	}
+}
+
+func TestExtraSettingsUpgradeAndDowngrade(t *testing.T) {
+	dir := t.TempDir()
+	// Upgrade from 0.6.0: config.json has shutdown_delay_seconds, no settings.json yet.
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"shutdown_delay_seconds": 60}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(Options{StateDir: dir}, &fakeSystem{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := extraSettings{RestartDelaySeconds: 60, RestartIntoDelaySeconds: 60, AllowNotifications: true}
+	if d.extra != want || d.settingsSaved {
+		t.Fatalf("upgrade from 0.6.0: got %+v (saved=%t), want %+v", d.extra, d.settingsSaved, want)
+	}
+	// Changing only shutdown_delay_seconds persists settings.json so the inherited values survive a restart.
+	if _, err := d.updateSettings(context.Background(), []byte(`{"shutdown_delay_seconds": 30}`)); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := newDaemon(Options{StateDir: dir}, &fakeSystem{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2.config.ShutdownDelaySeconds != 30 || d2.extra != want {
+		t.Errorf("after restart: shutdown=%d extra=%+v, want 30 and %+v", d2.config.ShutdownDelaySeconds, d2.extra, want)
+	}
+	// config.json remains strictly valid for 0.6.0 (no extra fields).
+	if cfg, err := loadConfig(filepath.Join(dir, "config.json")); err != nil || cfg.ShutdownDelaySeconds != 30 {
+		t.Errorf("config.json: %+v (%v)", cfg, err)
+	}
+
+	// Downgrade from a future version: unknown fields in settings.json are ignored.
+	settingsPath := filepath.Join(dir, settingsFileName)
+	os.WriteFile(settingsPath, []byte(`{"restart_delay_seconds": 25, "allow_notifications": false, "future_setting": {"a": 1}}`), 0o600)
+	got, exists := loadExtraSettings(settingsPath, 30)
+	if !exists || got != (extraSettings{RestartDelaySeconds: 25, RestartIntoDelaySeconds: 30, AllowNotifications: false}) {
+		t.Errorf("future settings.json: %+v (exists=%t)", got, exists)
+	}
+
+	// Corrupt settings.json falls back to defaults without preventing startup.
+	for _, content := range []string{
+		``, `{`, `null`, `[]`, `{} {}`,
+		`{"restart_delay_seconds": 4}`,
+		`{"restart_delay_seconds": null}`,
+		`{"restart_into_delay_seconds": 601}`,
+		`{"allow_notifications": "no"}`,
+		`{"allow_notifications": null}`,
+	} {
+		os.WriteFile(settingsPath, []byte(content), 0o600)
+		got, exists := loadExtraSettings(settingsPath, 42)
+		if exists || got != defaultExtraSettings(42) {
+			t.Errorf("%q: got %+v (exists=%t), want defaults for 42", content, got, exists)
+		}
+	}
+}
+
+func TestSeparateCountdowns(t *testing.T) {
+	f, c, _ := chosenFixture(t)
+
+	if code, _ := f.local("PATCH", "/v1/settings",
+		`{"shutdown_delay_seconds": 10, "restart_delay_seconds": 60, "restart_into_delay_seconds": 180}`); code != 200 {
+		t.Fatalf("patch settings: %d", code)
+	}
+
+	expectDelay := func(id int, cmd string, wantSeconds int) {
+		t.Helper()
+		before := time.Now()
+		c.send(cmd)
+		s := c.receive("status")
+		c.result(id, nil)
+		at, err := time.Parse(time.RFC3339, s["shutdown"].(map[string]any)["at"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := at.Sub(before)
+		want := time.Duration(wantSeconds) * time.Second
+		if got < want-time.Second || got > want+3*time.Second {
+			t.Errorf("command %d: scheduled in %v, want ~%v", id, got, want)
+		}
+	}
+
+	expectDelay(1, `{"type": "command", "id": 1, "action": "shutdown"}`, 10)
+	expectDelay(2, `{"type": "command", "id": 2, "action": "restart"}`, 60)
+	expectDelay(3, `{"type": "command", "id": 3, "action": "restart_into", "agent_id": "`+windowsID+`"}`, 180)
 }
 
 func TestCorruptConfig(t *testing.T) {

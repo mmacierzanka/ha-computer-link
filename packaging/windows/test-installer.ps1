@@ -11,6 +11,7 @@ $activator = '{3C18C890-24E6-41D3-825E-97F006AB2619}'
 $directory = "$env:ProgramFiles\HA Computer Link"
 $tray = "$directory\ha-computer-link-tray.exe"
 $configuration = "$env:ProgramData\ha-computer-link\config.json"
+$settings = "$env:ProgramData\ha-computer-link\settings.json"
 $systems = "$env:ProgramData\ha-computer-link\systems.json"
 $log = "$env:RUNNER_TEMP\installer.log"
 $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$service"
@@ -155,7 +156,7 @@ check-privilege
 
 Write-Host '== Update'
 Stop-Service $service
-Set-Content $configuration, $systems '{}' -Encoding Ascii
+Set-Content $configuration, $settings, $systems '{}' -Encoding Ascii
 # As a version before 0.6.0 registered it.
 sc.exe privs $service SeTcbPrivilege/SeAssignPrimaryTokenPrivilege/SeIncreaseQuotaPrivilege/SeShutdownPrivilege/SeImpersonatePrivilege
 assert (-not $LASTEXITCODE) 'The list of privileges was not changed'
@@ -211,7 +212,7 @@ Start-Sleep 5
 assert (-not $program.HasExited) 'The tray program ended, although the service runs'
 run-setup "$directory\unins000.exe" 0
 check-removed
-foreach ($file in $configuration, $systems) { same (Get-Content -Raw $file).Trim() '{}' $file }
+foreach ($file in $configuration, $settings, $systems) { same (Get-Content -Raw $file).Trim() '{}' $file }
 
 Write-Host '== A service that does not start is reported'
 icacls.exe $configuration /setowner '*S-1-5-32-545'

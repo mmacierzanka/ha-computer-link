@@ -96,7 +96,7 @@ func loadChoices(path string) choices {
 
 func readSystemsFile(path string) (file systemsFile, err error) {
 	var data []byte
-	if err = checkSystemsFile(path); err == nil {
+	if err = checkExtraFile(path); err == nil {
 		data, err = os.ReadFile(path)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
