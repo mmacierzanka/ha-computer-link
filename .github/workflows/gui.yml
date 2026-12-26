@@ -33,7 +33,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates cmake dbus-daemon desktop-file-utils g++ make \
             libkf6notifications-dev libkf6statusnotifieritem-dev qt6-base-dev qt6-svg-dev qt6-svg-plugins \
             qt6-tools-dev qt6-translations-l10n
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cmake -S ui/qt -B build/gui -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build build/gui --parallel
       - run: ctest --test-dir build/gui --output-on-failure
@@ -46,8 +46,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
       - run: sed -n 's/^VERSION ?= /VERSION=/p' Makefile >> "$GITHUB_ENV"
@@ -85,7 +85,7 @@ jobs:
       - run: cmake --install build/gui --config Release --prefix build/ha-computer-link
       - run: cp build/daemon/ha-computer-linkd.exe build/ha-computer-link/
       # The license texts and copyright notices of Qt and of what it contains, at the commit of its version.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: qt/qtbase
           ref: 5af1a37e31a869cd6eb8a73d82e2c71a450e6634 # v6.12.1
@@ -97,7 +97,7 @@ jobs:
             /src/**/COPYING*
             /src/**/COPYRIGHT*
             /src/**/qt_attribution.json
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: qt/qtsvg
           ref: ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00 # v6.12.1
@@ -142,7 +142,7 @@ jobs:
           $null = $tray.Handle # without it the exit code gets lost
           if (-not $tray.WaitForExit(30000)) { $tray.Kill(); throw 'It still runs, although the service is not installed' }
           if ($tray.ExitCode -ne 0) { throw "It ended with code $($tray.ExitCode)" }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ha-computer-link-windows
           path: build/ha-computer-link
@@ -156,8 +156,8 @@ jobs:
       run:
         shell: powershell
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ha-computer-link-windows
           path: build/ha-computer-link
@@ -167,7 +167,7 @@ jobs:
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:VERSION" packaging\windows\ha-computer-link.iss'
       - name: Install, update and uninstall
         run: packaging\windows\test-installer.ps1 "build\ha-computer-link-$env:VERSION-setup.exe" $env:VERSION
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ha-computer-link-windows-installer
           path: build/ha-computer-link-*-setup.exe
@@ -181,7 +181,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ha-computer-link-windows-installer
       - name: Attach it if its version and commit match the tag
