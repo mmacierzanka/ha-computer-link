@@ -186,6 +186,25 @@ func (d *daemon) stop() {
 	})
 }
 
+// reportStatus gives Home Assistant a second to get the present status.
+func (d *daemon) reportStatus() {
+	d.mu.Lock()
+	var s *session
+	if d.run != nil {
+		s = d.run.session
+	}
+	d.mu.Unlock()
+	if s == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, time.Second)
+	go func() {
+		defer cancel()
+		s.sendStatus(ctx)
+	}()
+	<-ctx.Done()
+}
+
 func (d *daemon) changes() <-chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
