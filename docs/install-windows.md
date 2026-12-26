@@ -7,7 +7,7 @@ Setup and the program follow the language of Windows: Polish, or English everywh
 ## Installing
 
 1. Download `ha-computer-link-<version>-setup.exe` from the [releases](https://github.com/mmacierzanka/ha-computer-link/releases). Windows is supported from version 0.6.0.
-2. Run it. It isn't signed, because the project has no code signing certificate, so Windows warns you: in the SmartScreen window select **More info**, then **Run anyway**, and the prompt of User Account Control (UAC) shows an unknown publisher. Without a signature nothing proves who built the file, so take it only from the address above. With Smart App Control on, which Windows 11 has, an unsigned program is blocked and there is no **Run anyway**.
+2. Run it. It isn't signed, because the project has no code signing certificate, so Windows warns you: in the SmartScreen window select **More info**, then **Run anyway**, and the prompt of User Account Control (UAC) shows an unknown publisher. Take the file only from the address above. From version 0.6.3 you can also [check where it comes from](#checking-the-file). With Smart App Control on, which Windows 11 has, an unsigned program is blocked and there is no **Run anyway**.
 
 Setup installs the service `ha-computer-linkd` and the tray program for all users into `Program Files\HA Computer Link`. The folder can't be changed. The service starts right away and with the computer, and connects to Home Assistant without a logged-in user.
 
@@ -26,6 +26,14 @@ The exit code is one of these, or another [one of Inno Setup](https://jrsoftware
 | `5` | A file couldn't be replaced. |
 | `7` | Setup refused to install, the service couldn't be set up, or it didn't stop. |
 | `100` | Installed, but the service didn't start. |
+
+### Checking the file
+
+From version 0.6.3 you can check before the installation that GitHub Actions built the file from this repository. It needs [GitHub CLI](https://cli.github.com) 2.49 or newer, logged in with `gh auth login`:
+
+```powershell
+gh attestation verify ha-computer-link-<version>-setup.exe --repo mmacierzanka/ha-computer-link
+```
 
 ## First run
 

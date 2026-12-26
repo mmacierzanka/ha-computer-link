@@ -152,12 +152,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ha-computer-link-*
           merge-multiple: true
-      - name: Attach them if their version and commit match the tag
+      - name: Check that their version and commit match the tag
         run: |
           version=${TAG#v}
           for file in ha-computer-link{,-tray}_*.deb ha-computer-link{,-tray}-[0-9]*.pkg.tar.zst; do
@@ -171,8 +177,10 @@ jobs:
             echo "::error::The tag $TAG is now at $commit, but this run built $GITHUB_SHA. Nothing was attached. The run of the newer release attaches its own files."
             exit 1
           fi
-          gh release upload "$TAG" ./*.deb ./*.pkg.tar.zst --clobber
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            *.deb
+            *.pkg.tar.zst
+      - name: Attach them
+        run: gh release upload "$TAG" ./*.deb ./*.pkg.tar.zst --clobber
