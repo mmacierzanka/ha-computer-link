@@ -24,6 +24,7 @@ type access int
 
 const (
 	everyone access = iota
+	localCancel
 	localRestart
 	administrator
 )
@@ -39,7 +40,7 @@ func (d *daemon) routes() []route {
 		{"GET", "/v1/ping", everyone, d.ping},
 		{"GET", "/v1/status", everyone, d.getStatus},
 		{"GET", "/v1/events", everyone, d.getEvents},
-		{"DELETE", "/v1/shutdown", everyone, d.deleteShutdown},
+		{"DELETE", "/v1/shutdown", localCancel, d.deleteShutdown},
 		{"POST", "/v1/restart-into", localRestart, d.postRestartInto},
 		{"GET", "/v1/notifications", everyone, d.getNotifications},
 		{"POST", "/v1/notifications/action", everyone, d.postNotificationAction},
@@ -94,15 +95,8 @@ func (d *daemon) dispatch(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fail(http.StatusBadRequest, "invalid_request", err.Error())
 		}
-		switch rt.access {
-		case administrator:
-			if err := d.checkAdministrator(r); err != nil {
-				return err
-			}
-		case localRestart:
-			if err := d.checkRestart(r); err != nil {
-				return err
-			}
+		if err := d.check(r, rt.access); err != nil {
+			return err
 		}
 		return rt.handle(w, r, body)
 	}
@@ -124,7 +118,11 @@ func callerConn(r *http.Request) net.Conn {
 	return r.Context().Value(connKey{}).(net.Conn)
 }
 
-func (d *daemon) checkAdministrator(r *http.Request) error {
+// check returns an error unless the caller may use an endpoint with this access.
+func (d *daemon) check(r *http.Request, to access) error {
+	if to == everyone {
+		return nil
+	}
 	conn := callerConn(r)
 	user, err := peerUser(conn)
 	if err != nil {
@@ -133,31 +131,12 @@ func (d *daemon) checkAdministrator(r *http.Request) error {
 	if user == superuser || user == d.ownUser {
 		return nil
 	}
-	ok, err := d.system.authorize(r.Context(), conn)
+	ok, err := d.system.authorize(r.Context(), conn, to)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return fail(http.StatusForbidden, "forbidden", "Administrator authorization was refused")
-	}
-	return nil
-}
-
-func (d *daemon) checkRestart(r *http.Request) error {
-	conn := callerConn(r)
-	user, err := peerUser(conn)
-	if err != nil {
-		return err
-	}
-	if user == superuser || user == d.ownUser {
-		return nil
-	}
-	ok, err := d.system.authorizeRestart(r.Context(), conn)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fail(http.StatusForbidden, "forbidden", "Restart authorization was refused")
+		return fail(http.StatusForbidden, "forbidden", "Authorization was refused")
 	}
 	return nil
 }
@@ -241,7 +220,11 @@ func (d *daemon) getStatus(w http.ResponseWriter, r *http.Request, _ []byte) err
 }
 
 func (d *daemon) deleteShutdown(w http.ResponseWriter, r *http.Request, _ []byte) error {
-	if err := d.cancelShutdown(r.Context(), func() error { return nil }); err != nil {
+	user, err := peerUser(callerConn(r))
+	if err != nil {
+		return err
+	}
+	if err := d.cancelShutdown(r.Context(), "user "+user, func() error { return nil }); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,7 +239,7 @@ func TestAuthorizeRestartLinux(t *testing.T) {
 				return tc.polkitAllow, tc.polkitErr
 			}
 
-			ok, err := b.authorizeRestart(context.Background(), srv)
+			ok, err := b.authorize(context.Background(), srv, localRestart)
 			if (err != nil) != tc.wantErr || ok != tc.wantOK {
 				t.Errorf("got (%t, %v), want (%t, err=%t)", ok, err, tc.wantOK, tc.wantErr)
 			}
@@ -249,5 +250,56 @@ func TestAuthorizeRestartLinux(t *testing.T) {
 				t.Errorf("polkit(%q, %d), want (%q, 0)", gotAction, gotFlags, tc.wantAction)
 			}
 		})
+	}
+}
+
+func TestPolkitActions(t *testing.T) {
+	policy, err := os.ReadFile("../../packaging/polkit/io.github.mmacierzanka.ha-computer-link.policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, dial := listenTest(t)
+	defer l.Close()
+	client, err := dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	caller, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer caller.Close()
+	for to, want := range map[access]struct {
+		action   string
+		flags    uint32
+		defaults [3]string // any, inactive, active
+	}{
+		administrator: {polkitAction, allowUserPrompt, [3]string{"auth_admin", "auth_admin", "auth_admin_keep"}},
+		// The sessions of other users don't matter, so logind isn't even asked.
+		localCancel: {polkitCancelAction, 0, [3]string{"no", "no", "yes"}},
+	} {
+		b := newSystemBus(func(_ context.Context, method string, _ dbus.Flags, _ ...any) *dbus.Call {
+			t.Errorf("%s: called %s", want.action, method)
+			return &dbus.Call{Err: errors.New("unexpected")}
+		}, false)
+		for _, allowed := range []bool{true, false} {
+			b.polkitCheck = func(_ context.Context, _ uint32, _ int, action string, flags uint32) (bool, error) {
+				if action != want.action || flags != want.flags {
+					t.Errorf("polkit(%q, %d), want (%q, %d)", action, flags, want.action, want.flags)
+				}
+				return allowed, nil
+			}
+			if ok, err := b.authorize(context.Background(), caller, to); err != nil || ok != allowed {
+				t.Errorf("%s: %t, %v", want.action, ok, err)
+			}
+		}
+		_, action, _ := strings.Cut(string(policy), `<action id="`+want.action+`">`)
+		action, _, _ = strings.Cut(action, "</action>")
+		for i, name := range []string{"any", "inactive", "active"} {
+			if line := "<allow_" + name + ">" + want.defaults[i] + "</allow_" + name + ">"; !strings.Contains(action, line) {
+				t.Errorf("%s: no %s in the policy", want.action, line)
+			}
+		}
 	}
 }

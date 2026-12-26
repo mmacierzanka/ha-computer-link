@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -101,7 +102,7 @@ type windowsSystem struct {
 	clocks         func() (boot, monotonic time.Duration)
 	now            func() time.Time
 	consoleSession func() uint32
-	callerRestart  func(net.Conn) (callerRestartInfo, error)
+	caller         func(net.Conn) (callerInfo, error)
 	changed        chan struct{} // gets a value when the status may have changed
 	signals        chan sleepSignal
 	calls          *windowsCalls // nil in a dry run
@@ -128,7 +129,7 @@ func newWindowsSystem() *windowsSystem {
 		clocks:         clocks,
 		now:            time.Now,
 		consoleSession: windows.WTSGetActiveConsoleSessionId,
-		callerRestart:  peerRestartInfo,
+		caller:         peerInfo,
 		changed:        make(chan struct{}, 1),
 		signals:        make(chan sleepSignal),
 	}
@@ -397,12 +398,44 @@ func (w *windowsSystem) lockScreen(_ context.Context, id string) error {
 
 func (w *windowsSystem) unlockScreen(context.Context, string) error { return errUnlockNotAllowed }
 
-func (w *windowsSystem) authorize(_ context.Context, conn net.Conn) (bool, error) {
+func (w *windowsSystem) authorize(_ context.Context, conn net.Conn, to access) (bool, error) {
+	switch to {
+	case localCancel:
+		return w.authorizeCancel(conn)
+	case localRestart:
+		return w.authorizeRestart(conn)
+	}
 	return peerElevated(conn)
 }
 
-func (w *windowsSystem) authorizeRestart(_ context.Context, conn net.Conn) (bool, error) {
-	info, err := w.callerRestart(conn)
+// authorizeCancel allows the user of any active session, also over remote desktop.
+func (w *windowsSystem) authorizeCancel(conn net.Conn) (bool, error) {
+	info, err := w.caller(conn)
+	if err != nil || info.elevated {
+		return info.elevated, err
+	}
+	if info.sessionID == 0 { // only services run there
+		return false, nil
+	}
+	sessions, err := w.listSessions()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(sessions, func(s windowsSession) bool {
+		return s.id == info.sessionID && s.loggedIn && s.state == windows.WTSActive
+	}), nil
+}
+
+// listSessions also works in a dry run.
+func (w *windowsSystem) listSessions() ([]windowsSession, error) {
+	if w.calls == nil {
+		return readSessions()
+	}
+	return w.calls.sessions()
+}
+
+func (w *windowsSystem) authorizeRestart(conn net.Conn) (bool, error) {
+	info, err := w.caller(conn)
 	if err != nil {
 		return false, err
 	}
@@ -416,11 +449,7 @@ func (w *windowsSystem) authorizeRestart(_ context.Context, conn net.Conn) (bool
 	if console == noConsoleSession || info.sessionID != console {
 		return false, nil
 	}
-	list := readSessions
-	if w.calls != nil {
-		list = w.calls.sessions
-	}
-	sessions, err := list()
+	sessions, err := w.listSessions()
 	if err != nil {
 		return false, err
 	}

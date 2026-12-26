@@ -522,7 +522,8 @@ void SettingsWindow::updateState()
         loadSettings();
     m_wasConnected = connected;
     const bool wasRestart = std::exchange(m_wasRestart, m_client->isRestart());
-    if (m_message->text() == Texts::cancelFailed()
+    const QString shown = m_message->text();
+    if ((shown == Texts::cancelError(500) || shown == Texts::cancelError(403))
         && (!m_client->shutdownAt().isValid() || m_client->isRestart() != wasRestart))
         clearMessage();
 
@@ -738,7 +739,7 @@ void SettingsWindow::cancelShutdown()
     m_client->cancelShutdown([this](const AgentClient::Reply &reply) {
         // Something else may have cancelled it in the meantime.
         if (!reply.ok() && m_client->shutdownAt().isValid())
-            showMessage(MessageArea::Warning, Texts::cancelFailed());
+            showMessage(MessageArea::Warning, Texts::cancelError(reply.status));
     });
 }
 

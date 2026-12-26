@@ -205,7 +205,7 @@ func TestRestartAtEnd(t *testing.T) {
 			e.change(func() { e.logind.kind = "" })
 		}, calls: []string{bootNextSet, bootNextBack}},
 		"cancelled by the service": {left: soon, during: func(e *ending) {
-			e.cancelShutdown(context.Background(), func() error { return nil })
+			e.cancelShutdown(context.Background(), "a test", func() error { return nil })
 		}, calls: []string{bootNextSet, "cancel", bootNextBack}},
 		"cancelled without a signal": {left: soon, during: func(e *ending) {
 			e.logind.set(func() { e.logind.kind = "" })

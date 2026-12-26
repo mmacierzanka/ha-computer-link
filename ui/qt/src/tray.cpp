@@ -397,7 +397,7 @@ void Tray::cancelShutdown()
         if (m_cancelFailed)
             m_cancelFailed->close();
         m_cancelFailed = new DesktopNotification(DesktopNotification::Kind::CancelFailed,
-                                                 tr("Couldn't cancel the countdown"), Texts::cancelFailed());
+                                                 tr("Couldn't cancel the countdown"), Texts::cancelError(reply.status));
         m_cancelFailed->setUrgency(DesktopNotification::Urgency::Critical);
         m_cancelFailed->show();
     });

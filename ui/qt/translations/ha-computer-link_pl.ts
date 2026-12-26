@@ -655,6 +655,10 @@
         <translation>Brak uprawnień do ponownego uruchomienia tego komputera, np. dlatego, że zalogowany jest inny użytkownik.</translation>
     </message>
     <message>
+        <source>No permission to cancel the countdown. Only the user whose session is on the screen or an administrator can cancel it.</source>
+        <translation>Brak uprawnień do anulowania odliczania. Może je anulować tylko użytkownik, którego sesja jest na ekranie, albo administrator.</translation>
+    </message>
+    <message>
         <source>The service didn&apos;t respond.</source>
         <translation>Usługa nie odpowiedziała.</translation>
     </message>

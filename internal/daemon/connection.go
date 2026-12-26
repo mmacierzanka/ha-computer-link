@@ -675,7 +675,7 @@ func (s *session) carryOut(ctx context.Context, c command) error {
 		}
 		return s.d.scheduleShutdown(ctx, next, "Home Assistant", s.checkFresh)
 	case "cancel_shutdown":
-		return s.d.cancelShutdown(ctx, s.checkFresh)
+		return s.d.cancelShutdown(ctx, "Home Assistant", s.checkFresh)
 	case "lock":
 		return s.d.lockScreens(ctx, s.checkFresh)
 	case "unlock":

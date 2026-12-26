@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -31,6 +33,7 @@ type fakeSystem struct {
 	allowRestart        bool
 	authorizeRestartErr error
 	askedRestart        int
+	refuseCancel        bool
 	scheduledErr        error
 	hang                bool // logind doesn't answer
 	sleep               bool
@@ -97,20 +100,19 @@ func (f *fakeSystem) unlockScreen(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeSystem) authorize(_ context.Context, conn net.Conn) (bool, error) {
+func (f *fakeSystem) authorize(_ context.Context, conn net.Conn, to access) (bool, error) {
 	if err := checkPeer(conn); err != nil {
 		return false, err
+	}
+	switch to {
+	case localCancel:
+		return !f.refuseCancel, nil
+	case localRestart:
+		f.askedRestart++
+		return f.allowRestart, f.authorizeRestartErr
 	}
 	f.asked++
 	return f.allow, f.authorizeErr
-}
-
-func (f *fakeSystem) authorizeRestart(_ context.Context, conn net.Conn) (bool, error) {
-	if err := checkPeer(conn); err != nil {
-		return false, err
-	}
-	f.askedRestart++
-	return f.allowRestart, f.authorizeRestartErr
 }
 
 func (f *fakeSystem) preparing(context.Context) (bool, string, error) {
@@ -326,6 +328,27 @@ func TestCancelShutdown(t *testing.T) {
 		if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 || !f.system.at.IsZero() {
 			t.Errorf("%d, %s still scheduled for %s", code, kind, f.system.at)
 		}
+	}
+}
+
+func TestCancelIsAuthorizedAndLogged(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	f := newFixture(t)
+	at := time.Now().Add(time.Minute)
+	f.system.at, f.system.refuseCancel = at, true
+	if ownUser() != superuser {
+		if code, body := f.local("DELETE", "/v1/shutdown", ""); code != 403 || errorCode(body) != "forbidden" || f.system.at != at {
+			t.Errorf("refused: %d %v, scheduled for %s", code, body, f.system.at)
+		}
+	}
+	f.ownUser = ownUser()
+	if code, _ := f.local("DELETE", "/v1/shutdown", ""); code != 204 || !f.system.at.IsZero() {
+		t.Errorf("own user: %d, scheduled for %s", code, f.system.at)
+	}
+	if want := "poweroff cancelled by user " + ownUser() + "\n"; !strings.Contains(logged.String(), want) {
+		t.Errorf("logged %q, want %q", logged.String(), want)
 	}
 }
 

@@ -480,7 +480,7 @@ func (d *daemon) scheduleShutdown(ctx context.Context, next shutdownStatus, by s
 	return nil
 }
 
-func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
+func (d *daemon) cancelShutdown(ctx context.Context, by string, check func() error) error {
 	if err := d.scheduling.acquire(ctx); err != nil {
 		return err
 	}
@@ -499,7 +499,7 @@ func (d *daemon) cancelShutdown(ctx context.Context, check func() error) error {
 	if err := d.system.cancel(ctx); err != nil {
 		return err
 	}
-	log.Printf("%s cancelled", pending.describe())
+	log.Printf("%s cancelled by %s", pending.describe(), by)
 	return nil
 }
 

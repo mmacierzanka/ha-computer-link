@@ -232,6 +232,14 @@ QString Texts::restartNotAuthorized()
     return tr("No permission to restart this computer, e.g. because another user is logged in.");
 }
 
+QString Texts::cancelError(int status)
+{
+    if (status != 403)
+        return cancelFailed();
+    return tr("No permission to cancel the countdown. Only the user whose session is on the screen or an administrator "
+              "can cancel it.");
+}
+
 QString Texts::breakable(const QString &text)
 {
     static const QRegularExpression longWord(u"(\\S{30})"_s);

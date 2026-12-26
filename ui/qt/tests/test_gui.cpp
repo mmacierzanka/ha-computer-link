@@ -331,9 +331,19 @@ private Q_SLOTS:
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
 
+    void failedCancelIsReported_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("failed") << 500 << u"shutdown -c"_s;
+        QTest::newRow("refused") << 403 << u"No permission to cancel"_s;
+    }
+
     void failedCancelIsReported()
     {
-        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        QFETCH(const int, status);
+        QFETCH(const QString, text);
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {status, apiError(status == 403 ? "forbidden" : "internal")};
         AgentClient client(socketPath());
         ServiceControl service(&client);
         const Tray tray(&client, &service);
@@ -342,7 +352,7 @@ private Q_SLOTS:
         QTRY_COMPARE(m_notifications->visible.size(), 1);
         m_notifications->click(m_notifications->visible.firstKey(), u"Cancel"_s);
         QTRY_COMPARE(m_notifications->visible.size(), 1);
-        QVERIFY(m_notifications->visible.first().text.contains(u"shutdown -c"));
+        QVERIFY(m_notifications->visible.first().text.contains(text));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
         QTRY_VERIFY(m_notifications->visible.isEmpty());
     }
@@ -1685,18 +1695,28 @@ private Q_SLOTS:
         QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
     }
 
+    void failedCancelMessageGoesAway_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("failed") << 500 << u"couldn't be cancelled"_s;
+        QTest::newRow("refused") << 403 << u"No permission to cancel"_s;
+    }
+
     void failedCancelMessageGoesAway()
     {
+        QFETCH(const int, status);
+        QFETCH(const QString, text);
         m_daemon->setStatus(pending(60));
-        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {500, apiError("internal")};
+        m_daemon->responses[u"DELETE /v1/shutdown"_s] = {status, apiError(status == 403 ? "forbidden" : "internal")};
         Fixture app;
         app.window.present();
         QTRY_COMPARE(currentTab(&app.window), u"Power & Lock"_s);
         QTRY_VERIFY(button(&app.window, u"Cancel shutdown"_s)->isEnabled());
         button(&app.window, u"Cancel shutdown"_s)->click();
-        QTRY_VERIFY(shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_VERIFY(shows(&app.window, text));
         m_daemon->setStatus({{u"shutdown"_s, QJsonValue::Null}});
-        QTRY_VERIFY(!shows(&app.window, u"couldn't be cancelled"_s));
+        QTRY_VERIFY(!shows(&app.window, text));
     }
 
     void readyAndCountingDown()

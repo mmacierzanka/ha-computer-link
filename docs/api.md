@@ -13,7 +13,7 @@ HTTP over the Unix socket `/run/ha-computer-link/agent.sock`, open to every loca
 | `GET /v1/ping` | everyone |
 | `GET /v1/status` | everyone |
 | `GET /v1/events` | everyone |
-| `DELETE /v1/shutdown` | everyone |
+| `DELETE /v1/shutdown` | caller who can cancel a countdown |
 | `POST /v1/restart-into` | caller who can restart this computer |
 | `GET /v1/notifications` | everyone, but each user gets only their own |
 | `POST /v1/notifications/action` | a user who got the notification |
@@ -29,6 +29,8 @@ The service identifies the calling process and its user by the peer credentials 
 
 For other callers it asks polkit whether the process may perform `io.github.mmacierzanka.ha-computer-link.configure`. The request stays open while the user types the password, so clients must not time out before 5 minutes. A refused or dismissed prompt returns `403 forbidden`.
 
+**caller who can cancel a countdown**: root and the service's own uid are allowed without polkit. For other callers the service checks `io.github.mmacierzanka.ha-computer-link.cancel-shutdown` with polkit, without ever showing a password prompt. `allow_active` is `yes`, `allow_inactive` and `allow_any` are `no`. So the user at the screen can cancel without a password, also while other users are logged in, and anyone else, e.g. a caller over SSH, in the background or in a system service, gets `403 forbidden`. The service cancels with its own permission in logind, also what root has scheduled, so logind itself wouldn't ask the caller.
+
 **caller who can restart this computer**: root and the service's own uid are allowed without polkit. For other callers the service checks polkit non-interactively (never showing a password prompt), following logind's reboot policy:
 
 - `io.github.mmacierzanka.ha-computer-link.restart-into` when no other user has a logged-in `user` session in logind (`allow_active` is `yes`, `allow_inactive` and `allow_any` are `no`).
@@ -41,6 +43,8 @@ So a local active desktop user on a single-user computer succeeds without a pass
 The same HTTP over the named pipe `\\.\pipe\ProtectedPrefix\Administrators\ha-computer-link`, a byte stream like the socket.
 
 **administrator**: LocalSystem, a caller whose token has the group Administrators enabled, i.e. a program that runs elevated, and the service's own user. Anyone else gets `403 forbidden` at once, without a prompt. A GUI then repeats the request through the [elevated helper](#elevated-helper-on-windows).
+
+**caller who can cancel a countdown**: LocalSystem, the service's own user, an elevated administrator, or a caller in a session with a logged-in user that is `WTSActive`, at the console or over remote desktop. Anyone else, i.e. a caller in session 0 or in a disconnected session, gets `403 forbidden` at once. A GUI doesn't repeat `DELETE /v1/shutdown` through the elevated helper.
 
 **caller who can restart this computer**: LocalSystem, the service's own user, an elevated administrator, or a non-elevated caller whose token holds `SeShutdownPrivilege` (enabled or disabled) in the active console session (`WTSGetActiveConsoleSessionId`) while no other session on the computer has a logged-in user. Anyone else — such as a remote desktop user, a background or Session 0 service, a restricted/AppContainer process, a user without the "Shut down the system" right, or a non-elevated user while another user is logged in — gets `403 forbidden` at once, without a UAC prompt. A GUI does not repeat `POST /v1/restart-into` through the elevated helper.
 
@@ -114,7 +118,7 @@ To enable, disable or restart the service, a GUI starts the same program, also w
 - Errors use the HTTP status and one body shape. `code` is stable and meant for programs, `message` is English text for logs. All codes are in [one list](protocol.md#error-codes).
 
 ```json
-{ "error": { "code": "forbidden", "message": "Administrator authorization was refused" } }
+{ "error": { "code": "forbidden", "message": "Authorization was refused" } }
 ```
 
 ## Endpoints
@@ -193,7 +197,7 @@ A comment line (`: keepalive`) is sent every 15 seconds. Clients that receive no
 
 ### `DELETE /v1/shutdown`
 
-Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
+Cancels the pending power-off or restart. `204`, also when nothing was pending. A scheduled halt is left alone. The service logs the user who cancelled, as a uid or a SID. `403 forbidden` when the caller isn't allowed to cancel, also when nothing is pending. On Windows it is `500 internal` when the countdown has ended and the computer is already going down.
 
 There is no endpoint that schedules a general power-off or restart, locks or unlocks the screen, or sends a notification: only Home Assistant does that through the service. Only restarting into another system that already has an administrator-chosen boot entry is available locally.
 
