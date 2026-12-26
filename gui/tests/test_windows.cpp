@@ -7,6 +7,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMessageBox>
@@ -15,6 +16,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QVersionNumber>
 
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/base.h>
@@ -661,6 +663,48 @@ private Q_SLOTS:
         QCOMPARE(first.state(), QProcess::Running);
         first.kill();
         QVERIFY(first.waitForFinished());
+    }
+
+    // What Windows shows about the program, e.g. in the list of startup apps.
+    void versionInformation()
+    {
+        const std::wstring program = QDir::toNativeSeparators(QStringLiteral(TRAY_BINARY)).toStdWString();
+        std::vector<std::byte> data(GetFileVersionInfoSizeW(program.c_str(), nullptr));
+        QVERIFY(!data.empty());
+        QVERIFY(GetFileVersionInfoW(program.c_str(), 0, DWORD(data.size()), data.data()));
+        const auto query = [&data](const QString &name, UINT *size) {
+            void *value = nullptr;
+            return VerQueryValueW(data.data(), name.toStdWString().c_str(), &value, size) ? value : nullptr;
+        };
+
+        UINT size = 0;
+        const auto *language = static_cast<const WORD *>(query(uR"(\VarFileInfo\Translation)"_s, &size));
+        QVERIFY(language);
+        QCOMPARE(size, 4U);
+        const QString block = uR"(\StringFileInfo\%1%2\)"_s.arg(language[0], 4, 16, QChar(u'0'))
+                                  .arg(language[1], 4, 16, QChar(u'0'));
+        const QString version = QStringLiteral(APP_VERSION);
+        const QMap<QString, QString> expected{{u"CompanyName"_s, u"Marcin Macierzanka"_s},
+                                              {u"FileDescription"_s, u"HA Computer Link"_s},
+                                              {u"FileVersion"_s, version},
+                                              {u"OriginalFilename"_s, u"ha-computer-link-tray.exe"_s},
+                                              {u"ProductName"_s, u"HA Computer Link"_s},
+                                              {u"ProductVersion"_s, version}};
+        for (auto field = expected.begin(); field != expected.end(); ++field) {
+            const auto *text = static_cast<const wchar_t *>(query(block + field.key(), &size));
+            QVERIFY2(text, qPrintable(field.key()));
+            QCOMPARE(QString::fromWCharArray(text), field.value());
+        }
+
+        const auto *fixed = static_cast<const VS_FIXEDFILEINFO *>(query(uR"(\)"_s, &size));
+        QVERIFY(fixed);
+        const QVersionNumber number = QVersionNumber::fromString(version);
+        const DWORD high = MAKELONG(number.minorVersion(), number.majorVersion());
+        const DWORD low = MAKELONG(0, number.microVersion());
+        QCOMPARE(fixed->dwFileVersionMS, high);
+        QCOMPARE(fixed->dwFileVersionLS, low);
+        QCOMPARE(fixed->dwProductVersionMS, high);
+        QCOMPARE(fixed->dwProductVersionLS, low);
     }
 
     void backgroundNeedsTheService()
