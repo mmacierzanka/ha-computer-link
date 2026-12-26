@@ -8,6 +8,7 @@ Connects your computer to Home Assistant.
 - **Shut down or restart** after a countdown (15 seconds by default) that you can see and cancel.
 - **Lock the screen** and see whether it is locked. On Linux this needs KDE Plasma, GNOME or another desktop that tells systemd about it.
 - **Unlock the screen** (Linux only), only if you [allow it on the computer](docs/install.md#unlocking-the-screen). Off by default.
+- **Restart into another system** of a dual boot from Home Assistant, set up on [Linux](docs/install.md#restarting-into-another-system) or [Windows](docs/install-windows.md#restarting-into-another-system).
 - **Notifications from Home Assistant** on the desktop, with a priority, with links and with buttons that automations can react to.
 - **State in Home Assistant:** what the computer is doing, also whether it is asleep, and the name of its operating system.
 - **Countdown on the desktop:** a notification with a Cancel button, a tray icon that shows the countdown, and a settings window.

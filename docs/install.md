@@ -250,9 +250,10 @@ Then build and install it.
 
 Arch Linux and derivatives: `makepkg -sif` in `packaging/arch`, or for the service alone the same two commands as for installing it. The service restarts only if it was running.
 
-Debian and Ubuntu, Fedora, openSUSE:
+Debian and Ubuntu, Fedora, openSUSE: a newer version may need more build dependencies, so first run the command from [step 1](#debian-and-ubuntu-fedora-opensuse) again. `make clean` removes the last build, which `make` can't always reuse.
 
 ```sh
+make clean
 make
 sudo make install
 sudo systemd-sysusers
