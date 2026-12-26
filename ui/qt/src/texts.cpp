@@ -139,8 +139,8 @@ QString Texts::error(const QString &code, const QString &message)
         return tr("This code is wrong, already used or expired. Check its 8 digits or get a new one in Home "
                   "Assistant.");
     if (code == u"already_paired")
-        return tr("This code is for another computer in Home Assistant, and this one is already there too. Get a code "
-                  "with Add integration or by reconfiguring this computer.");
+        return tr("This computer is already in Home Assistant. To pair it again, get a code there with Reconfigure > "
+                  "Pair again or replace a system. To use this code instead, first remove this computer there.");
     if (code == u"invalid_request")
         return tr("The request wasn't understood. Update HA Computer Link on this computer and in Home Assistant.");
     if (code == u"invalid_key")

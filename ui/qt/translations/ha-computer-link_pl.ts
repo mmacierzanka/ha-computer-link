@@ -51,6 +51,10 @@
         <translation>W Home Assistant otwórz Ustawienia &gt; Urządzenia oraz usługi &gt; Dodaj integrację i wybierz HA Computer Link. Wyświetlony kod działa raz, przez 10 minut.</translation>
     </message>
     <message>
+        <source>If this computer is still in Home Assistant, get the code there with Reconfigure &gt; Pair again or replace a system, otherwise with Add integration. It works once, for 10 minutes.</source>
+        <translation>Jeśli ten komputer jest nadal w Home Assistant, pobierz tam kod przez Rekonfiguracja &gt; Sparuj ponownie lub zastąp system, a jeśli nie, przez „Dodaj integrację”. Kod działa raz, przez 10 minut.</translation>
+    </message>
+    <message>
         <source>&amp;Pair</source>
         <translation>S&amp;paruj</translation>
     </message>
@@ -551,8 +555,8 @@
         <translation>Ten kod jest błędny, już użyty lub stracił ważność. Sprawdź wszystkie 8 cyfr albo pobierz nowy w Home Assistant.</translation>
     </message>
     <message>
-        <source>This code is for another computer in Home Assistant, and this one is already there too. Get a code with Add integration or by reconfiguring this computer.</source>
-        <translation>Ten kod jest dla innego komputera w Home Assistant, a ten komputer też już tam jest. Pobierz kod przez „Dodaj integrację” albo „Rekonfiguracja” przy tym komputerze.</translation>
+        <source>This computer is already in Home Assistant. To pair it again, get a code there with Reconfigure &gt; Pair again or replace a system. To use this code instead, first remove this computer there.</source>
+        <translation>Ten komputer jest już w Home Assistant. Aby sparować go ponownie, pobierz tam kod przez Rekonfiguracja &gt; Sparuj ponownie lub zastąp system. Aby zamiast tego użyć tego kodu, najpierw usuń tam ten komputer.</translation>
     </message>
     <message>
         <source>The request wasn&apos;t understood. Update HA Computer Link on this computer and in Home Assistant.</source>

@@ -187,7 +187,7 @@ private Q_SLOTS:
         QTest::newRow("invalid_boot_entry") << u"Choose again"_s;
         QTest::newRow("invalid_url") << u"https://ha.example.com"_s;
         QTest::newRow("invalid_code") << u"8 digits"_s;
-        QTest::newRow("already_paired") << u"another computer"_s;
+        QTest::newRow("already_paired") << u"Reconfigure > Pair again or replace a system"_s;
         QTest::newRow("invalid_request") << u"Update"_s;
         QTest::newRow("invalid_key") << u"Pair it once more"_s;
         QTest::newRow("not_ready") << u"still starting"_s;
@@ -973,6 +973,7 @@ private Q_SLOTS:
         QTRY_COMPARE(announced(), 1);
         button(&app.window, u"Pair again…"_s)->click();
         QTRY_COMPARE(announced(), 2);
+        QVERIFY(shows(pairingDialog(app.window), u"Reconfigure > Pair again"_s));
         pairingDialog(app.window)->close();
         QAccessible::installUpdateHandler(previous);
         QAccessible::setActive(false);
