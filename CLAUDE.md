@@ -78,6 +78,7 @@ HA_COMPUTER_LINK_SOCKET=/tmp/hacl/agent.sock build/gui/ha-computer-link-tray
 
 - The program and the integration always have the same version number, raised in both repositories together.
 - The maintainer publishes a release by hand, with the tag `v<VERSION in the Makefile>`. `gui.yml` then builds and tests the Windows installer from that tag and attaches it a few minutes later. `packaging.yml` does the same with the packages for Arch Linux and Debian. So check that all five files are there. If the run failed for a temporary reason, re-run all its jobs, not only the failed ones, because the built files are kept for only 5 days.
+- `release-check.yml` scans the source of the latest release every week with the Go its files were built with. If it is red, `main` may still be fine: only a new release fixes the published files. The version of govulncheck stands only in `daemon.yml`, Dependabot doesn't raise it.
 - Everything in the repository except the translations is in English. User-visible GUI strings go through `tr()`.
 - The program is also in Polish, chosen by the language of the system. A new or changed text needs its Polish one in the same commit, otherwise the test `translations` fails, which runs on Linux and covers the sources of both systems:
   - GUI: `ui/qt/translations/ha-computer-link_pl.ts`. `cmake --build build/gui --target update_translations` adds the new texts from the sources of both systems and marks them as `unfinished`. Fill them in and remove the mark.

@@ -1,0 +1,98 @@
+name: Release check
+
+# In a workflow of its own, because GitHub turns off a whole workflow with a schedule after 60 days without activity.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/daemon.yml # the version of govulncheck
+      - .github/workflows/release-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Known vulnerabilities in the latest release (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            cgo: 1
+          - system: Windows
+            runner: windows-latest
+            cgo: 0
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install the govulncheck that daemon.yml uses
+        run: |
+          package=$(grep -om1 'golang.org/x/vuln/cmd/govulncheck@[^ ]*' .github/workflows/daemon.yml)
+          go install "$package"
+      - name: Check out the source of the latest release
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          git fetch --depth 1 origin "refs/tags/$tag"
+          git checkout FETCH_HEAD
+      - name: Unpack the released packages
+        if: matrix.system == 'Linux'
+        run: |
+          gh release download "$TAG" --dir build/release --pattern 'ha-computer-link_*.deb' --pattern 'ha-computer-link-[0-9]*.pkg.tar.zst'
+          mkdir -p build/daemon/debian build/daemon/arch
+          dpkg-deb -x build/release/*.deb build/daemon/debian
+          tar -xf build/release/*.pkg.tar.zst -C build/daemon/arch
+      # Nothing else unpacks a current Inno Setup installer.
+      - name: Install the released program
+        if: matrix.system == 'Windows'
+        shell: powershell
+        run: |
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a runner that is thrown away' }
+          gh release download $env:TAG --dir build\release --pattern '*-setup.exe'
+          if ($LASTEXITCODE) { exit 1 }
+          $setup = Start-Process (Get-Item build\release\*.exe) '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+          if ($setup.ExitCode) { throw "The installer ended with $($setup.ExitCode)" }
+          New-Item build\daemon -ItemType Directory | Out-Null
+          Copy-Item "$env:ProgramFiles\HA Computer Link\ha-computer-linkd.exe" build\daemon
+      # The released programs are stripped, so govulncheck can't tell from them what they really call. It scans their
+      # source with the Go they were built with. The current Go would hide what an older one has.
+      - name: Scan it with the Go of the released files
+        run: |
+          built=$(go version build/daemon)
+          echo "$built"
+          mapfile -t versions < <(grep -oE '\bgo1\.[0-9.]+' <<< "$built" | sort -u)
+          if [ ${#versions[@]} = 0 ]; then
+            echo "::error::The released files don't say with which Go they were built."
+            exit 1
+          fi
+          vulnerable=
+          for go in "${versions[@]}"; do
+            echo "== $TAG with $go"
+            code=0
+            GOTOOLCHAIN=$go govulncheck ./... || code=$?
+            case $code in
+              0) ;;
+              3) vulnerable+=" $go" ;;
+              *) exit "$code" ;;
+            esac
+          done
+          if [ "$vulnerable" ]; then
+            echo "::error::The published release $TAG for ${{ matrix.system }}, built with$vulnerable, has known vulnerabilities that the service can reach. Publish a new release built with a current Go. If the log names a module, update it first."
+            exit 1
+          fi
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
