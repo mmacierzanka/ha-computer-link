@@ -53,9 +53,10 @@ jobs:
         if: matrix.system == 'Linux'
         run: |
           gh release download "$TAG" --dir build/release --pattern 'ha-computer-link_*.deb' --pattern 'ha-computer-link-[0-9]*.pkg.tar.zst'
-          mkdir -p build/daemon/debian build/daemon/arch
-          dpkg-deb -x build/release/*.deb build/daemon/debian
-          tar -xf build/release/*.pkg.tar.zst -C build/daemon/arch
+          mkdir build/debian build/arch build/daemon
+          dpkg-deb -x build/release/*.deb build/debian
+          tar -xf build/release/*.pkg.tar.zst -C build/arch
+          for package in debian arch; do cp build/$package/usr/bin/ha-computer-linkd build/daemon/$package; done
       # Nothing else unpacks a current Inno Setup installer.
       - name: Install the released program
         if: matrix.system == 'Windows'
@@ -72,13 +73,12 @@ jobs:
       # source with the Go they were built with. The current Go would hide what an older one has.
       - name: Scan it with the Go of the released files
         run: |
-          built=$(go version build/daemon)
+          # go version also succeeds for a file whose version it can't read.
+          built=$(for file in build/daemon/*; do
+            go version "$file" | grep ' go1\.' || { echo "::error::$file doesn't say with which Go it was built." >&2; exit 1; }
+          done)
           echo "$built"
           mapfile -t versions < <(grep -oE '\bgo1\.[0-9.]+' <<< "$built" | sort -u)
-          if [ ${#versions[@]} = 0 ]; then
-            echo "::error::The released files don't say with which Go they were built."
-            exit 1
-          fi
           vulnerable=
           for go in "${versions[@]}"; do
             echo "== $TAG with $go"
