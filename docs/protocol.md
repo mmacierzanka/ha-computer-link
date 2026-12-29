@@ -211,7 +211,7 @@ Always the complete state, sent right after connecting and whenever a field othe
 - `can_unlock`: whether `unlock` is allowed. `true` only when an administrator has turned on [`allow_unlock`](api.md#patch-v1settings) on the computer and the address of the pairing is `https://`, so never on Windows. A change of the setting sends a new status at once. A missing field, from an agent older than 0.5.0, means `false`.
 - `mac`: six lowercase bytes separated by colons, of the interface that the connection uses. An interface without such an address, e.g. a VPN tunnel, is replaced by the one with the default route. `null` when there is none.
 - `boot_entry`: the [ID of the boot entry](#boot-entries) that this system was started from, or `null` when it isn't known. The agent finds it out once, when it starts. A missing field, from an agent older than 0.6.0, means `null`.
-- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. The agent leaves out its own `agent_id`, but doesn't compare the others with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. At most 64, each 64 lowercase hexadecimal digits, otherwise it is a `protocol_error`. A missing field, from an agent older than 0.6.0, means an empty list.
+- `restart_targets`: the `agent_id` of every system for which an administrator has chosen a boot entry on this computer that still exists. Its own `agent_id` can be there too, an agent older than 0.6.4 leaves it out. The agent doesn't compare them with `systems`, so Home Assistant ignores an `agent_id` that isn't in the entry. At most 64, each 64 lowercase hexadecimal digits, otherwise it is a `protocol_error`. A missing field, from an agent older than 0.6.0, means an empty list.
 - `restart_into_error`: why the last countdown to a restart into another system ended without that restart, otherwise `null`:
 
   ```json
@@ -238,7 +238,7 @@ Home Assistant stores the last `mac` that wasn't `null` in the entry, whichever 
 
 - `shutdown`: schedules a power-off after the shutdown countdown (`shutdown_delay_seconds`) set on the computer. An earlier or equally early pending power-off stays, so repeating the command never extends the countdown. A pending restart is replaced, and the countdown starts again.
 - `restart`: the same for a restart, using `restart_delay_seconds`. It replaces a pending power-off and a pending restart into another system. On Linux an earlier restart that this process of the agent hasn't scheduled is scheduled again for the same time, because it may be [left by a crash](#restarting-into-another-system-on-linux) and do nothing.
-- `restart_into`: a restart into another system of the computer, whose `agent_id` is in the command next to `action`, a string, using `restart_into_delay_seconds`. Everything is as for `restart`, but only a pending restart into the same system stays, any other countdown is replaced. When this system isn't in `systems`, or no existing boot entry is chosen for it, the answer is `no_boot_entry` and a pending countdown stays as it was. The rest is in [Restarting into another system](#restarting-into-another-system).
+- `restart_into`: a restart into another system of the computer, or into [the running one](#restarting-into-another-system) again, whose `agent_id` is in the command next to `action`, a string, using `restart_into_delay_seconds`. Everything is as for `restart`, but only a pending restart into the same system stays, any other countdown is replaced. When this system isn't in `systems` and isn't the running one of a computer with several, or no existing boot entry is chosen for it, the answer is `no_boot_entry` and a pending countdown stays as it was. The rest is in [Restarting into another system](#restarting-into-another-system).
 - `cancel_shutdown`: cancels the pending power-off or restart, also one scheduled outside the agent. Succeeds when nothing is pending. A scheduled halt is left alone.
 - `lock`: locks every session covered by `locked` that isn't locked yet. Succeeds when all of them already are. It is `ok` only after the desktop has confirmed the lock by setting `LockedHint` in logind, for which it has 5 seconds.
 - `unlock`: unlocks the sessions covered by `locked` that a seat shows now and that are locked. Unlike `lock` it leaves those in the background alone, so it may have something to do also when `locked` is `false`. Succeeds when the ones shown are already unlocked. It is `ok` only after the desktop has confirmed it by clearing `LockedHint` in logind, for which it has 5 seconds. The agent checks right before unlocking that `can_unlock` is still `true`, whatever Home Assistant has been told, and otherwise answers `unlock_not_allowed`.
@@ -454,7 +454,7 @@ A system is shown as `my-pc (Windows)`. Without a known host name the title of t
 
 ### Restart buttons
 
-When an entry has several systems, each of them whose `os` is known has a button **Restart into …**. The button of the system that runs is there too, but never available, because `restart_targets` of that system doesn't contain it. An entry with one system has none.
+When an entry has several systems, each of them whose `os` is known has a button **Restart into …**. The button of the system that runs is there too, and available when `restart_targets` of that system contains it. An entry with one system has none.
 
 - **Only with a known `os`.** The button of a system is created once its `os` is known, normally with its first `status` right after pairing, so that its entity ID contains the name of the system. A button that already exists stays when `os` is missing for a while. A system whose agent never sends `os` (older than 0.5.0) has none.
 - **Name.** `Restart into {system}`, where `system` is the `os`, e.g. `Restart into Windows`. If another system of the entry has the same `os`, or it is missing for a while, it is the text from the menu of **Reconfigure**, e.g. `my-pc (Windows)`. `name` in `systems` of `hello` is the same text, also for a system without a button.
@@ -523,7 +523,7 @@ The agent knows an entry only if all of this is true:
 
 **Name of an entry.** Its description, without control characters and cut to 100 characters. Invalid UTF-16 becomes U+FFFD. If nothing is left, it is `Boot####`.
 
-**Choice.** An administrator chooses an entry for each other system in the [settings](api.md#patch-v1settings) of the running one. The agent stores the ID of the entry with the `agent_id` of the system in `systems.json` next to `config.json`, with the same permissions:
+**Choice.** An administrator chooses an entry for each other system in the [settings](api.md#patch-v1settings) of the running one, and for the running one itself if a restart should be able to come back to it. The agent stores the ID of the entry with the `agent_id` of the system in `systems.json` next to `config.json`, with the same permissions:
 
 ```json
 { "boot_entries": { "<agent_id>": "<ID of the entry>" } }
@@ -539,7 +539,7 @@ With `--dry-run` the agent neither reads nor writes any UEFI variable. Two made-
 
 #### Suggesting an entry
 
-Each system tells which entry it was started from, and Home Assistant passes it on to the others. The agent suggests this entry for a system when it knows it as an entry of the computer and neither this system nor another one in `systems` was started from the same. An entry shared by two systems belongs to a boot loader that has started both, e.g. GRUB.
+Each system tells which entry it was started from, and Home Assistant passes it on to the others. The agent suggests this entry for a system when it knows it as an entry of the computer and no other system of the computer, including the running one, was started from the same. For the running system it suggests its own `boot_entry` in the same way. An entry shared by two systems belongs to a boot loader that has started both, e.g. GRUB.
 
 Windows started from the menu of another boot loader isn't started by the entry of its own, which can make the TPM refuse the PIN of Windows Hello. So on Windows `boot_entry` is `null` unless the data of the entry contains `\EFI\Microsoft\Boot\bootmgfw.efi` in UTF-16LE, in any case of letters.
 
@@ -551,6 +551,8 @@ A suggestion is only marked in the settings window and never used until an admin
 ### Restarting into another system
 
 The countdown, the notification and cancelling are those of a restart, with its own length (`restart_into_delay_seconds`), and `shutdown` in the `status` has the type `reboot`. The local API adds [the name of the system](api.md#get-v1status), so that the user sees where the restart goes.
+
+**The running system** can be the target too, with a boot entry chosen for it like for the others. The computer then comes back to it, also when another system is first in the usual order, which a plain `restart` follows. The agent adds itself to the list from `hello` when that has at least one other system.
 
 **At the end of the countdown** the agent:
 

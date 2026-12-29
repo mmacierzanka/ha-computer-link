@@ -64,6 +64,8 @@ Home Assistant can restart the computer from Windows into another system, e.g. L
 
 On the **Other systems** tab of the window choose the boot entry that starts the other system directly, as in the boot menu of the mainboard, and select **Save**. The button **Restart into …** of that system then works in Home Assistant. For the way back choose the entry of Windows [in the other system](install.md#restarting-into-another-system).
 
+From version 0.6.4 Windows is on the tab too. Choose its entry to be able to restart from Windows back into Windows when another system is first in the boot order.
+
 The usual boot order doesn't change. If the restart fails, the computer stays on, and its next start is a usual one. The exception is a restart that Windows has begun but doesn't finish: for 2 minutes, or longer if the service is stopped during them, the next start still goes into the other system.
 
 ## UAC prompts

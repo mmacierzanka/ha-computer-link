@@ -77,7 +77,7 @@ type daemon struct {
 	shuttingDown  bool
 	stopped       bool
 
-	systems        []otherSystem // nil when not known
+	systems        []otherSystem // with this one, nil when not known
 	choices        choices
 	bootEntries    []bootEntry     // as last read, nil when they can't be read
 	restartFailure *restartFailure // of the last countdown to a restart into another system

@@ -208,7 +208,7 @@ There is no endpoint that schedules a general power-off or restart, locks or unl
 
 ### `POST /v1/restart-into`
 
-Schedules a restart into another system of this computer, using the same countdown (`restart_into_delay_seconds`), `BootNext` handling and cancellation as Home Assistant's [`restart_into`](protocol.md#command-from-home-assistant).
+Schedules a restart into another system of this computer, or into the running one again, using the same countdown (`restart_into_delay_seconds`), `BootNext` handling and cancellation as Home Assistant's [`restart_into`](protocol.md#command-from-home-assistant).
 
 ```json
 { "agent_id": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" }
@@ -272,7 +272,7 @@ Reports a click on a button.
 
 ### `GET /v1/systems`
 
-The other systems of this computer, and the [boot entries](protocol.md#boot-entries) that can be chosen for them. The choice itself is in the settings.
+The systems of this computer, and the [boot entries](protocol.md#boot-entries) that can be chosen for them. The choice itself is in the settings.
 
 `200`
 
@@ -282,7 +282,14 @@ The other systems of this computer, and the [boot entries](protocol.md#boot-entr
     {
       "agent_id": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
       "name": "Windows",
+      "current": false,
       "suggested_boot_entry": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
+    },
+    {
+      "agent_id": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+      "name": "Debian GNU/Linux",
+      "current": true,
+      "suggested_boot_entry": null
     }
   ],
   "boot_entries": [
@@ -295,7 +302,8 @@ The other systems of this computer, and the [boot entries](protocol.md#boot-entr
 }
 ```
 
-- `systems`: from Home Assistant, in its order. Empty when the computer has no other system there. `null` when the service doesn't know them: it isn't paired, hasn't been connected since its start, or the integration is older than 0.6.0. Names may repeat, `agent_id` never does.
+- `systems`: the other ones from Home Assistant, in its order, then the running one. Empty when the computer has no other system there. `null` when the service doesn't know them: it isn't paired, hasn't been connected since its start, or the integration is older than 0.6.0. Names may repeat, `agent_id` never does.
+  - `current`: whether it is the running system. Its `name` is the `os` of [`GET /v1/status`](#get-v1status). A service older than 0.6.4 has neither the field nor that system in the list.
   - `suggested_boot_entry`: the `id` of an entry from the list below, or `null`. A GUI [marks it in the list](protocol.md#suggesting-an-entry), but doesn't select it by itself, because saving another setting would then save it too.
 - `boot_entries`: in the order of the firmware. `null` when the service can't read them, e.g. because the computer doesn't start with UEFI. Nothing can be chosen then.
   - `number`: of `Boot####`, to tell entries with the same name apart, as `efibootmgr` shows it. It may change, so only `id` identifies the entry.
