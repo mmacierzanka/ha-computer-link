@@ -332,7 +332,7 @@ void Tray::updateSwitchMenu()
         const QString agentId = system[u"agent_id"].toString();
         const QString chosen = std::as_const(m_bootEntries)[agentId].toString();
         if (!agentId.isEmpty() && !chosen.isEmpty() && existingEntries.contains(chosen))
-            targets << SwitchTarget{agentId, system[u"name"].toString()};
+            targets << SwitchTarget{agentId, system[u"name"].toString(), system[u"current"].toBool()};
     }
     if (os.isEmpty() || targets.isEmpty()) {
         m_switchMenu->menuAction()->setVisible(false);
@@ -350,6 +350,14 @@ void Tray::updateSwitchMenu()
         current->setChecked(true);
         current->setEnabled(false);
         for (const SwitchTarget &target : std::as_const(targets)) {
+            if (target.current) {
+                current->setEnabled(true);
+                connect(current, &QAction::triggered, this, [this, current, id = target.agentId, os] {
+                    current->setChecked(true); // the click has removed the check mark
+                    restartInto(id, os);
+                });
+                continue;
+            }
             const QString label = target.name.isEmpty() ? tr("Another system") : target.name;
             m_switchMenu->addAction(Texts::shortName(label).replace(u'&', u"&&"_s), this,
                                     [this, id = target.agentId, label] { restartInto(id, label); });
