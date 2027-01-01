@@ -53,6 +53,7 @@ private:
     struct SwitchTarget {
         QString agentId;
         QString name;
+        bool current; // the running system
 
         bool operator==(const SwitchTarget &) const = default;
     };

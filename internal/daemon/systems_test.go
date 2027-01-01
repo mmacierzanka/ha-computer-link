@@ -116,21 +116,25 @@ func TestGetSystems(t *testing.T) {
 	own, other := entryID(t, 0), entryID(t, 1)
 	quoted := func(id string) string { return `"` + id + `"` }
 	for name, tc := range map[string]struct{ systems, suggestions []string }{
-		"one":                    {[]string{quoted(other)}, []string{other}},
-		"started by this entry":  {[]string{quoted(own)}, []string{""}},
-		"the same for both":      {[]string{quoted(other), quoted(other)}, []string{"", ""}},
-		"unknown entry":          {[]string{quoted(unknownID)}, []string{""}},
-		"one of two isn't known": {[]string{"null", quoted(other)}, []string{"", other}},
+		"one":                    {[]string{quoted(other)}, []string{other, own}},
+		"started by this entry":  {[]string{quoted(own)}, []string{"", ""}},
+		"the same for both":      {[]string{quoted(other), quoted(other)}, []string{"", "", own}},
+		"unknown entry":          {[]string{quoted(unknownID)}, []string{"", own}},
+		"one of two isn't known": {[]string{"null", quoted(other)}, []string{"", other, own}},
 		"none":                   {nil, nil},
 	} {
 		var hello []string
 		want := []any{}
 		for i, bootEntry := range tc.systems {
-			id := []string{linuxID, windowsID}[i]
-			hello = append(hello, systemJSON(id, name, bootEntry))
-			system := map[string]any{"agent_id": id, "name": name, "suggested_boot_entry": nil}
-			if tc.suggestions[i] != "" {
-				system["suggested_boot_entry"] = tc.suggestions[i]
+			hello = append(hello, systemJSON([]string{linuxID, windowsID}[i], name, bootEntry))
+		}
+		for i, suggestion := range tc.suggestions {
+			system := map[string]any{"agent_id": f.agentID, "name": f.os, "current": true, "suggested_boot_entry": nil}
+			if i < len(tc.systems) {
+				system = map[string]any{"agent_id": []string{linuxID, windowsID}[i], "name": name, "current": false, "suggested_boot_entry": nil}
+			}
+			if suggestion != "" {
+				system["suggested_boot_entry"] = suggestion
 			}
 			want = append(want, system)
 		}
@@ -151,7 +155,7 @@ func TestGetSystems(t *testing.T) {
 	c.send(`{"type": "command", "id": 1, "action": "cancel_shutdown"}`)
 	c.result(1, nil)
 	f.prepareForShutdown(byeShutdown)
-	if body := f.systems(); len(body["systems"].([]any)) != 1 {
+	if body := f.systems(); len(body["systems"].([]any)) != 2 {
 		t.Errorf("without a connection: %v", body)
 	}
 	f.local("DELETE", "/v1/pairing", "")
@@ -235,7 +239,9 @@ func TestRestartTargets(t *testing.T) {
 	f.withBootEntries()
 	entry := entryID(t, 1)
 	f.choices = choices{linuxID: entry, windowsID: entry, f.agentID: entry, unknownID: unknownID}
-	if got := f.restartTargets(); !slices.Equal(got, []string{windowsID, linuxID}) {
+	want := []string{windowsID, linuxID, f.agentID}
+	slices.Sort(want)
+	if got := f.restartTargets(); !slices.Equal(got, want) {
 		t.Errorf("%v", got)
 	}
 	for i := range maxRestartTargets {

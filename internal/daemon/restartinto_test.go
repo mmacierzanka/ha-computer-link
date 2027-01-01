@@ -95,6 +95,16 @@ func TestRestartInto(t *testing.T) {
 	c.send(helloWith("[" + systemJSON(windowsID, "", "null") + "]"))
 	c.send(restartInto(windowsID))
 	countdown("a system without a name isn't a plain restart", "")
+
+	f.local("PATCH", "/v1/settings", choice(f.agentID, entryID(t, 0)))
+	if s := c.receive("status"); !reflect.DeepEqual(s["restart_targets"], []any{f.agentID}) {
+		t.Errorf("chosen for this system: %v", s)
+	}
+	f.system.set(func() { f.system.at = earlier })
+	f.notify()
+	c.receive("status")
+	c.send(restartInto(f.agentID))
+	countdown("into this system again", f.os)
 }
 
 func TestRestartWithoutCertainEndIsScheduledAgain(t *testing.T) {

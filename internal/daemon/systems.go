@@ -24,7 +24,8 @@ const (
 // idPattern matches the ID of a system and that of a boot entry.
 var idPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// otherSystem is one of the systems of this computer that Home Assistant knows.
+// otherSystem is one of the systems of this computer that Home Assistant knows. In daemon.systems
+// it can also be this one, see withOwnSystem.
 type otherSystem struct {
 	agentID   string
 	name      string
@@ -64,6 +65,19 @@ func parseSystems(message map[string]json.RawMessage, ownID string) ([]otherSyst
 		systems = append(systems, otherSystem{id, cleanName(name), bootEntry})
 	}
 	return systems, nil
+}
+
+// withOwnSystem adds this system to the others, so that a restart can also come back to it. A
+// computer without others needs no choice.
+func (d *daemon) withOwnSystem(systems []otherSystem) []otherSystem {
+	if len(systems) == 0 {
+		return systems
+	}
+	own := otherSystem{agentID: d.agentID, name: d.os}
+	if d.bootEntry != nil {
+		own.bootEntry = *d.bootEntry
+	}
+	return append(systems, own)
 }
 
 // findSystem must be called with d.mu held.
@@ -136,7 +150,7 @@ func (d *daemon) checkChoices(next choices) error {
 func (d *daemon) restartTargets() []string {
 	targets := []string{}
 	for agentID, id := range d.choices {
-		if agentID != d.agentID && hasBootEntry(d.bootEntries, id) {
+		if hasBootEntry(d.bootEntries, id) {
 			targets = append(targets, agentID)
 		}
 	}
@@ -147,7 +161,7 @@ func (d *daemon) restartTargets() []string {
 // suggestion returns the entry that only this system was started from. d.mu must be held.
 func (d *daemon) suggestion(system otherSystem) *string {
 	id := system.bootEntry
-	if !hasBootEntry(d.bootEntries, id) || d.bootEntry != nil && *d.bootEntry == id ||
+	if !hasBootEntry(d.bootEntries, id) ||
 		slices.ContainsFunc(d.systems, func(s otherSystem) bool { return s.agentID != system.agentID && s.bootEntry == id }) {
 		return nil
 	}
@@ -158,6 +172,7 @@ func (d *daemon) getSystems(w http.ResponseWriter, r *http.Request, _ []byte) er
 	type system struct {
 		AgentID   string  `json:"agent_id"`
 		Name      string  `json:"name"`
+		Current   bool    `json:"current"`
 		Suggested *string `json:"suggested_boot_entry"`
 	}
 	var answer struct {
@@ -173,7 +188,7 @@ func (d *daemon) getSystems(w http.ResponseWriter, r *http.Request, _ []byte) er
 		answer.Systems = []system{}
 	}
 	for _, s := range d.systems {
-		answer.Systems = append(answer.Systems, system{s.agentID, s.name, d.suggestion(s)})
+		answer.Systems = append(answer.Systems, system{s.agentID, s.name, s.agentID == d.agentID, d.suggestion(s)})
 	}
 	d.mu.Unlock()
 	return writeJSON(w, http.StatusOK, answer)

@@ -179,6 +179,8 @@ On a computer with several operating systems, Home Assistant can restart it from
 2. Save it with the password of an administrator. The button **Restart into …** of the system then works in Home Assistant.
 3. To get back the same way, do this in the other system too.
 
+From version 0.6.4 the running system is on the tab too. Choose its entry to be able to restart back into it when another system is first in the boot order.
+
 The choice stays on this computer: Home Assistant can only start a system for which you have chosen an entry. If an entry is changed or replaced, e.g. by a new installation, choose it again. Without the GUI use [`GET /v1/systems`](api.md#get-v1systems) and `boot_entries` in the [settings](api.md#patch-v1settings).
 
 The usual order of the systems doesn't change, only the next start does. If the restart fails, the computer stays on, and `journalctl -u ha-computer-linkd -u 'ha-computer-link-boot-next@*'` shows why. The second unit is the helper of the service that writes to the firmware.

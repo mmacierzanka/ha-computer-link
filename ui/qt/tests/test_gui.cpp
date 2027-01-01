@@ -836,6 +836,23 @@ private Q_SLOTS:
         QCOMPARE(sub->actions()[1]->text(), u"Windows"_s);
         QCOMPARE(sub->actions()[2]->text(), u"R&&D"_s);
 
+        // With an entry of its own the running system can be started again, and stays checked.
+        const QString ownId(64, u'd');
+        QJsonArray withOwn = systems;
+        withOwn << QJsonObject{{u"agent_id"_s, ownId}, {u"name"_s, u"Debian & Linux"_s}, {u"current"_s, true},
+                               {u"suggested_boot_entry"_s, QJsonValue::Null}};
+        QJsonObject ownChosen = updatedChoices;
+        ownChosen[ownId] = u"e1"_s;
+        m_daemon->responses[u"GET /v1/systems"_s] = systemsResp(withOwn, bootEntries);
+        m_daemon->responses[u"GET /v1/settings"_s] = settingsResp(ownChosen);
+        Q_EMIT menu->aboutToShow();
+        QTRY_VERIFY(sub->actions()[0]->isEnabled());
+        QCOMPARE(sub->actions().size(), 3);
+        journal.clear();
+        sub->actions()[0]->trigger();
+        QTRY_VERIFY(journal.contains(u"POST /v1/restart-into {\"agent_id\":\"%1\"}"_s.arg(ownId)));
+        QVERIFY(sub->actions()[0]->isChecked());
+
         // Error notifications on failure: forbidden, blocked, no_boot_entry (refreshes menu), service didn't respond.
         const auto expectError = [&](const FakeDaemon::Response &resp, const QString &snippet) {
             m_notifications->visible.clear();

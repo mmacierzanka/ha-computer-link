@@ -436,7 +436,7 @@ func (s *session) receive(data []byte, greeting *time.Timer) error {
 		first := greeting.Stop()
 		s.d.mu.Lock()
 		if s.d.run == s.run {
-			s.d.systems = systems
+			s.d.systems = s.d.withOwnSystem(systems)
 		}
 		s.d.mu.Unlock()
 		page := s.run.to.URL
